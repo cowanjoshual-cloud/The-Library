@@ -175,7 +175,8 @@ def test_default_rag_does_not_index_inactive_release(blue, simulated):
     assert any(hit["path"] == str(green / "main.py") for hit in green_index.search("upgradetestprivatemarker"))
 
 
-def test_gui_and_gateway_core_boundaries_are_not_general_access_controls(tmp_path):
+def test_gui_and_gateway_core_boundaries_are_not_general_access_controls(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIBRARY_OPEN_ACCESS", "1")  # pinned: the test asserts the mode is unchanged
     from gui import app
     client = TestClient(app)
     code = "raise RuntimeError('must not execute in the live process')"

@@ -16,6 +16,7 @@ def desk(tmp_path, monkeypatch):
     monkeypatch.setattr(TheLibrarian, "start_background", lambda *_: None)
     monkeypatch.setattr(TheLibrarian, "schedule_maintenance", lambda *_: None)
     monkeypatch.setattr(hot_panels, "LIVE_DIR", str(tmp_path / "panels"))
+    monkeypatch.setenv("LIBRARY_OPEN_ACCESS", "1")  # test-world opt-in, as the host service sets
     monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL", "lead")
     monkeypatch.setenv("LIBRARY_CODING_MODEL", "worker")
     monkeypatch.setenv("LIBRARY_REVIEWER_MODEL", "check")

@@ -20,7 +20,7 @@ from library_parts.host_tools import HostTools
 class ToolGateway(WebTools, FileTools, Completion, HostTools):
     """Gateway that mediates between Panels and external capabilities.
 
-    Open-access mode (default ON): panel file actions may reach the entire
+    Open-access mode (default OFF): panel file actions may reach the entire
     filesystem. It may be disabled at runtime, but enabling it requires
     a restart. Python and shell subprocesses inherit the access mode unless
     explicitly configured. They run with the user's privileges. Mutating
@@ -34,7 +34,7 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
 
     def __init__(self):
         # Open access: no path sandbox, wildcard permissions honored.
-        self.open_access = os.environ.get("LIBRARY_OPEN_ACCESS", "1") != "0"
+        self.open_access = os.environ.get("LIBRARY_OPEN_ACCESS", "0") != "0"
         # Internal registry of permissions
         # Key: panel_id, Value: list of allowed action slugs
         self._permissions = {

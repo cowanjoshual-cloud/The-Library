@@ -120,7 +120,7 @@ Additional roots are saved in library/document_sources.json. SQLite FTS5 is used
 | :--- | :--- | :--- |
 | LIBRARY_HOME | Repository directory | Select persistent home and runtime data location. |
 | LIBRARY_GUI_HOST | 127.0.0.1 | GUI bind address. |
-| LIBRARY_OPEN_ACCESS | 1 | Set to 0 to opt into project-only gateway behavior. |
+| LIBRARY_OPEN_ACCESS | 0 | Project-only gateway behavior by default; hosts opt in to open access with 1 (the P920 service sets 1). |
 | LIBRARY_ALLOW_OUTSIDE_PROJECT | 1 | Set to 0 to opt into project-only self-modification. |
 | LIBRARY_ALLOW_CODE_EXECUTION | Inherit open access | Set to 0 to disable gateway Python execution or 1 to enable it. |
 | LIBRARY_ALLOW_TERMINAL_EXECUTION | Inherit open access | Set to 0 to disable gateway shell execution or 1 to enable it. |

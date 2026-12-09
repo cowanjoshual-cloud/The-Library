@@ -3,8 +3,11 @@ import os
 from gateway import ToolGateway
 
 
-def test_open_access_remains_the_default(monkeypatch):
+def test_project_access_is_the_default(monkeypatch):
+    # Secure by default (c50c24c lineage): open access is an opt-in a host sets.
     monkeypatch.delenv("LIBRARY_OPEN_ACCESS", raising=False)
+    assert ToolGateway().open_access is False
+    monkeypatch.setenv("LIBRARY_OPEN_ACCESS", "1")
     assert ToolGateway().open_access is True
 
 

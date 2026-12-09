@@ -142,7 +142,7 @@ def test_release_default_and_nonlocal_service_leave_panel_absent(stub, monkeypat
         registry = PanelRegistry(ModelRegistry(), gateway)
         assert registry.get("camofox_reader") is None
         assert registry.get("web_reader") is not None
-        assert gateway.open_access
+        assert not gateway.open_access  # release default: project-only unless a host opts in
     assert not stub.calls
 
 
