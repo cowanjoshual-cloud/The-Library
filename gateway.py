@@ -5,6 +5,7 @@ import sys
 import json
 import urllib.request
 import urllib.parse
+import urllib.error
 import datetime
 import re
 import subprocess
@@ -580,16 +581,41 @@ class ToolGateway:
                     "max_tokens": num_predict,
                     "stream": False,
                 }
+                # Qwen3/Qwen4-family Jinja templates reason by default; the
+                # OpenAI-compatible path has no `think` param, so the template
+                # knob is the only reliable suppressor (verified 2026-12-12:
+                # enable_thinking=False -> reasoning=0, content intact).
+                if not params.get("think", False):
+                    body["chat_template_kwargs"] = {"enable_thinking": False}
                 headers = {"Content-Type": "application/json"}
                 api_key = compatible_api_key()
                 if api_key:
                     headers["Authorization"] = f"Bearer {api_key}"
                 endpoint = f"{compatible_base}/chat/completions"
-                req = urllib.request.Request(
-                    endpoint, data=json.dumps(body).encode("utf-8"), headers=headers
-                )
-                with urllib.request.urlopen(req, timeout=300) as response:
-                    payload = json.loads(response.read().decode("utf-8"))
+                # The local llama-server flaps between 200 and 401 windows
+                # under slot load (same key, every endpoint affected);
+                # retry through the window instead of failing the turn.
+                payload = None
+                for attempt in range(6):
+                    req = urllib.request.Request(
+                        endpoint, data=json.dumps(body).encode("utf-8"), headers=headers
+                    )
+                    try:
+                        with urllib.request.urlopen(req, timeout=300) as response:
+                            payload = json.loads(response.read().decode("utf-8"))
+                        break
+                    except urllib.error.HTTPError as he:
+                        if he.code in (401, 408, 425, 429, 500, 502, 503, 504) and attempt < 5:
+                            time.sleep(2 + attempt * 3)
+                            continue
+                        raise
+                    except (urllib.error.URLError, TimeoutError, OSError):
+                        if attempt < 5:
+                            time.sleep(2 + attempt * 3)
+                            continue
+                        raise
+                if payload is None:  # unreachable: loop breaks or raises
+                    raise RuntimeError("Compatible provider returned no payload")
                 choices = payload.get("choices") or []
                 message = choices[0].get("message", {}) if choices else {}
                 answer = message.get("content") or ""
@@ -598,6 +624,10 @@ class ToolGateway:
                         str(part.get("text", "")) for part in answer if isinstance(part, dict)
                     )
                 answer = str(answer).strip()
+                if not answer:
+                    # Providers that ignored the suppressor may return the
+                    # answer only in reasoning_content; better late than empty.
+                    answer = str(message.get("reasoning_content") or "").strip()
                 return {
                     "status": "success", "provider": "openai-compatible",
                     "model": payload.get("model") or model, "response": answer,
