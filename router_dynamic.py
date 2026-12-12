@@ -458,6 +458,16 @@ class DynamicRouter:
                     decision.setdefault("action", "execute")
                     decision["confidence"] = "llm"
                     return decision
+                print(
+                    f" [AutonomousRouter] LLM reflection gave no usable decision "
+                    f"(is_complete={decision.get('is_complete')!r}, next_panel={np_id!r}). "
+                    f"Falling back to deterministic. Raw: {content[:300]!r}"
+                )
+            else:
+                print(
+                    f" [AutonomousRouter] LLM reflection returned no JSON. "
+                    f"Falling back to deterministic. Raw: {content[:300]!r}"
+                )
         except Exception as e:
             print(f" [AutonomousRouter] LLM reflection note: {e}. Using deterministic decision.")
         return None
@@ -706,8 +716,10 @@ class DynamicRouter:
                     "synthesis": f"Terminal output:\n{out}"
                 }
 
-        # 6. Check if a non-router worker panel (e.g. from LLM routing) already executed
-        worker_steps = [s for s in entry.steps if s.panel_id not in ("AutonomousRouter", "prompt_optimizer")]
+        # 6. Check if a non-router worker panel (e.g. from LLM routing) already executed.
+        # Soul is bookkeeping, not a worker: its state snapshot must never become
+        # the final answer.
+        worker_steps = [s for s in entry.steps if s.panel_id not in ("AutonomousRouter", "prompt_optimizer", "soul")]
         if worker_steps:
             last_worker = worker_steps[-1]
             return {
@@ -843,7 +855,11 @@ class DynamicRouter:
             prev_workers = [s for s in entry.steps if s.panel_id not in ("AutonomousRouter", "soul")]
             if prev_workers and prev_workers[-1].panel_id in ("search_panel", "web_reader", "librarian", "memory", "prompt_optimizer"):
                 return True
-        return False
+        # No real worker panel produced output (only soul / router / optimizer steps):
+        # the answer is a state artifact or a raw memory fallback. Compose a clean
+        # answer from recalled memory instead of leaking the dump through.
+        worker_steps = [s for s in entry.steps if s.panel_id not in ("AutonomousRouter", "soul", "prompt_optimizer")]
+        return not worker_steps
 
     def _format_step_output(self, step) -> str:
         """Extracts a clean human-readable string from any panel step's output_data."""
