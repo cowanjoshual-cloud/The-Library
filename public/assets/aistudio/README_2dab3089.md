@@ -139,8 +139,13 @@ The download requires the same Tailscale account as the room.
 
 For a private-only debug build that installs separately from Agent-Mesh, add
 -PsideBySidePrivate=true to the Gradle command. Its package ID ends in
-.private, and the launcher label is **Agent-Mesh Private**. Supply a local
-debug Firebase configuration that includes this package ID when building.
+.private, and the launcher label is **Agent-Mesh Private**. The private debug build
+uses the Jarvis bridge on the Library host. Firebase configuration is unnecessary.
+Use Voice with Jarvis selected for Android recognition and playback. The desktop
+and room clients share reviewed appearance changes when LIBRARY_APPEARANCE_FILE
+points to the host's library/appearance.json. Install library_appearance.py
+alongside the room server. Set LIBRARY_MESH_URL on the Library service to
+the existing private WebSocket endpoint. Keep Google credentials on that host.
 The private room uses Tailscale. To host both versions, pass the regular APK
 via --android-apk and the separate APK via --android-private-apk. The
 side-by-side download uses the same path with ?edition=private.

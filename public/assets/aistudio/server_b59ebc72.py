@@ -619,10 +619,11 @@ class Room:
         await self.dispatch(message, bridges)
 
     async def browser(self, client):
+        from library_appearance import appearance
         self.browsers.add(client)
         try:
             await self.send(client, {
-                "type": "room_snapshot", "messages": self.history.snapshot(), "participants": self.roster(),
+                "type": "room_snapshot", "appearance": appearance(), "messages": self.history.snapshot(), "participants": self.roster(),
                 "fleet_supported": True,
             })
             async for data in self.read_messages(client):
@@ -1133,6 +1134,9 @@ async def run(args, ui, history):
     process_request = handshake(
         args.host, args.port, web if proxy_mode else None, args.proxy_origin, args.tailscale_user,
     )
+    if os.getenv("LIBRARY_APPEARANCE_FILE"):
+        from library_appearance import follow
+        room.appearance_task = asyncio.create_task(follow(room))
     async with serve(room.connect, args.host, ws_port, process_request=process_request, max_size=128_000):
         if proxy_mode:
             LOG.info("room on %s:%d behind %s", args.host, args.port, args.proxy_origin)

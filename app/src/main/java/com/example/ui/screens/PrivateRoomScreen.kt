@@ -47,7 +47,7 @@ import com.example.ui.PrivateRoomViewModel
 @Composable
 fun PrivateRoomScreen(viewModel: PrivateRoomViewModel, onOpenWorkspace: (() -> Unit)?) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var target by rememberSaveable { mutableStateOf("@agents") }
+    var target by rememberSaveable { mutableStateOf("Jarvis") }
     var draft by rememberSaveable { mutableStateOf("") }
     var showTargets by rememberSaveable { mutableStateOf(false) }
     var showFleet by rememberSaveable { mutableStateOf(false) }
@@ -134,6 +134,7 @@ fun PrivateRoomScreen(viewModel: PrivateRoomViewModel, onOpenWorkspace: (() -> U
                         )
                     }
                 }
+                if (target == "Jarvis") LibraryVoice(state) { viewModel.send(it, "Jarvis") }
                 if (state.connected && !targetAvailable) {
                     Text(
                         if (target == "@agents") "No agents are online." else "$target is offline.",
@@ -151,7 +152,7 @@ fun PrivateRoomScreen(viewModel: PrivateRoomViewModel, onOpenWorkspace: (() -> U
                     OutlinedTextField(image, { if (it.length <= 256) image = it }, singleLine = true,
                         label = { Text("Image filename on ${agent?.name}") }, modifier = Modifier.fillMaxWidth())
                 }
-                if (state.fleetSupported) {
+                if (state.fleetSupported && !com.example.BuildConfig.PRIVATE_ROOM_ONLY) {
                     TextButton(
                         enabled = state.connected && draft.isNotBlank() && !state.planning,
                         onClick = { viewModel.proposePlan(draft) }

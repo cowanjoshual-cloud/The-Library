@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Configure Firebase App Check BEFORE Firebase AI Logic or Firestore initialization
-        configureAppCheck(this, intent)
+        if (!BuildConfig.PRIVATE_ROOM_ONLY) configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             val privateRoom: PrivateRoomViewModel = viewModel()
@@ -135,7 +135,17 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(BuildConfig.PRIVATE_ROOM_ONLY || privateRoom.state.value.address.isNotBlank())
             }
             if (showPrivateRoom) {
-                HermesMeshTheme(blueprint = LiveBlueprintState()) {
+                val roomState by privateRoom.state.collectAsStateWithLifecycle()
+                val colors = roomState.appearance
+                val defaults = LiveBlueprintState()
+                val style = defaults.copy(
+                    primaryHex = colors["accent"] ?: defaults.primaryHex,
+                    accentHex = colors["accent"] ?: defaults.accentHex,
+                    backgroundHex = colors["background"] ?: defaults.backgroundHex,
+                    surfaceHex = colors["panel"] ?: defaults.surfaceHex,
+                    fontScale = (colors["chatSize"]?.toFloatOrNull() ?: 14f) / 14f
+                )
+                HermesMeshTheme(blueprint = style) {
                     PrivateRoomScreen(
                         privateRoom,
                         onOpenWorkspace = if (BuildConfig.PRIVATE_ROOM_ONLY) null else ({ showPrivateRoom = false })

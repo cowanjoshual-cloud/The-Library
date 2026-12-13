@@ -15,12 +15,17 @@ android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
+  buildFeatures { resValues = true }
   defaultConfig {
+    if (sideBySidePrivate) {
+      // Compiled workspace sign-in code is unreachable in this local-only edition.
+      resValue("string", "default_web_client_id", "")
+    }
     applicationId = "com.aistudio.applet.qejzun"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "6.0"
+    versionCode = 7
+    versionName = "7.0"
     manifestPlaceholders["appLabel"] = "@string/app_name"
     buildConfigField("boolean", "PRIVATE_ROOM_ONLY", "false")
     val privateMeshRoomUrl = providers.gradleProperty("privateMeshRoomUrl").orElse("").get()
@@ -152,4 +157,10 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
+}
+
+
+// The private room runs on the operator's mesh without Firebase.
+if (sideBySidePrivate) {
+  tasks.matching { it.name == "processDebugGoogleServices" }.configureEach { enabled = false }
 }

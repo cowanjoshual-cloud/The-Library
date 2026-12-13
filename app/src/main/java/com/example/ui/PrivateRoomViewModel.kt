@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import okhttp3.WebSocket
 
 data class PrivateRoomState(
+    val appearance: Map<String, String> = emptyMap(),
     val address: String,
     val operator: String,
     val connected: Boolean = false,
@@ -161,7 +162,9 @@ class PrivateRoomViewModel(app: Application) : AndroidViewModel(app) {
 
 internal fun PrivateRoomState.withPacket(packet: PrivateRoomPacket): PrivateRoomState =
     when (packet.type) {
+        "room_appearance" -> copy(appearance = packet.appearance)
         "room_snapshot" -> copy(
+            appearance = packet.appearance,
             connected = true, status = "Connected", agents = packet.participants, fleetSupported = packet.fleetSupported,
             messages = packet.messages.filter { it.id != null && it.sender != null && it.body != null }.takeLast(200)
         )

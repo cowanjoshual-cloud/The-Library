@@ -59,6 +59,7 @@ internal data class FleetPost(val sender: String, val jobs: List<FleetJob>, val 
 
 @JsonClass(generateAdapter = true)
 data class PrivateRoomPacket(
+    val appearance: Map<String, String> = emptyMap(),
     val type: String? = null,
     val id: String? = null,
     val sender: String? = null,
