@@ -43,6 +43,10 @@ class PanelRegistry:
         self.register(TerminalPanel(self.model_registry, self.gateway))
         self.register(FileSystemPanel(self.model_registry, self.gateway))
         self.register(WebReaderPanel(self.model_registry, self.gateway))
+        from library_parts.panel_camofox import CamofoxReaderPanel
+        camofox_reader = CamofoxReaderPanel.configured()
+        if camofox_reader is not None:
+            self.register(camofox_reader)
         self.register(ModelSelectionPanel(self.model_registry))
         self.register(ComputerUsePanel(self.model_registry, self.gateway))
 

@@ -68,3 +68,37 @@ Use the desktop launcher or http://127.0.0.1:8765 on the Library machine. The P9
 Host processes inherit the ordinary operating system account. They can change real data. The trial tool instead starts a disposable Linux child with a minimal system-call allowlist, no filesystem opens or network access, and preloaded math libraries. This is intended for small pure calculations. Do not treat the ordinary code runner as isolated. Keep incoming control private. Internet access is outbound and independent of the room.
 
 To test without changing personal memory, use a separate source checkout and LIBRARY_HOME. Disable initiatives with LIBRARY_IDLE_SECONDS=0, omit the mesh environment, and run python3 -m pytest -q tests. Check the active index with DocumentRAG.status and a source query. Never clear personal folios to reset a test.
+
+### Optional Camofox page reader
+
+The local Research panel can read an approved HTTPS page through an existing
+[Camofox service](https://github.com/jo-inc/camofox-browser/blob/master/openapi.json)
+when rendering is useful. Adoption is optional: the panel is not registered
+unless both settings are valid in the Library process environment:
+
+```sh
+LIBRARY_CAMOFOX_URL=http://127.0.0.1:9377
+LIBRARY_CAMOFOX_ALLOWED_ORIGINS=https://example.com,https://docs.example.com
+```
+
+Use exact origins for sites you are authorized to automate and a service bound
+only to loopback. If that service requires a bearer access key, set
+`LIBRARY_CAMOFOX_ACCESS_KEY` in the Library's private environment, never in Git
+or prompt input. The adapter does not start or configure the service. It uses
+a fresh session for each read and cleans up only that session, including after
+a failed read. If cleanup fails, the result warns; the server's configured idle
+expiry is the fallback. It does not import cookies, adopt Hermes tabs, automate
+sign-in or submit forms. An offline service produces an error, not a fallback
+or claimed success.
+
+This is an additional read tool, not a change to the host-access settings.
+The origin checks limit the URL supplied to the browser and the evidence the
+adapter will return. Browser redirects and subresource requests still happen in
+the service, so this is not network isolation. The bounded snapshot is untrusted
+evidence and can be recorded in local activity and folios. Do not supply
+credential-bearing URLs. Review any service telemetry separately before enabling.
+
+Run `python -m pytest -q tests/test_camofox_reader.py` against the fake service
+before adoption. An optional live smoke test needs the existing service already
+running and an authorized test page: ask the Library to read it through
+`camofox_reader`, then verify the summary and that the temporary session closed.
