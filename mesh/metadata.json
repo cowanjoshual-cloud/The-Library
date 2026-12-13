@@ -1,0 +1,8 @@
+{
+  "name": "Agent-Mesh",
+  "description": "Real-time Tailscale multi-agent room for coordinating Hermes and Copilot CLI agents.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

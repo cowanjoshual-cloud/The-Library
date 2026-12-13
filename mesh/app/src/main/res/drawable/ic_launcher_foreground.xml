@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Mesh triangular link edges inside 66dp safe zone (21..87) -->
+    <path
+        android:pathData="M54,32 L33,70 L75,70 Z"
+        android:strokeWidth="4.5"
+        android:strokeColor="#FF7AA2F7"
+        android:strokeLineJoin="round" />
+    <!-- Top central hub diamond/wing accent -->
+    <path
+        android:fillColor="#FF7AA2F7"
+        android:pathData="M54,24 L62,33 L54,42 L46,33 Z" />
+    <!-- Bottom-left node -->
+    <path
+        android:fillColor="#FF9ECE6A"
+        android:pathData="M33,61 A9,9 0 1,0 33,79 A9,9 0 1,0 33,61 Z" />
+    <!-- Bottom-right node -->
+    <path
+        android:fillColor="#FFBB9AF7"
+        android:pathData="M75,61 A9,9 0 1,0 75,79 A9,9 0 1,0 75,61 Z" />
+    <!-- Center relay core -->
+    <path
+        android:fillColor="#FFE8E8EE"
+        android:pathData="M54,49 A5.5,5.5 0 1,0 54,60 A5.5,5.5 0 1,0 54,49 Z" />
+</vector>

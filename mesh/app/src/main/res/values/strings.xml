@@ -1,0 +1,38 @@
+<resources>
+    <string name="app_name">Agent-Mesh</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_agents">Computers</string>
+    <string name="nav_forge">Customize</string>
+
+    <string name="tailscale_on">Tailscale</string>
+    <string name="tailscale_off">Tailscale Off</string>
+    <string name="open_tailscale">Open Tailscale</string>
+
+    <string name="splash_title">Agent-Mesh</string>
+    <string name="splash_subtitle">Your computers and AI in one place</string>
+    <string name="splash_name_label">Your name</string>
+    <string name="splash_name_placeholder">Enter your name (e.g. Josh)</string>
+    <string name="splash_signin_cta">Sign in with Google</string>
+    <string name="splash_continue_cta">Continue as %s</string>
+
+    <string name="room_empty_title">Start a conversation</string>
+    <string name="room_empty_subtitle">Type a message below, or tap the mic to talk.</string>
+    <string name="composer_placeholder">Message %s…</string>
+    <string name="action_send">Send</string>
+    <string name="action_reconnect">Reconnect</string>
+    <string name="action_clear_history">Clear thread</string>
+    <string name="action_new_chat">New Chat</string>
+    <string name="action_jarvis_voice">Voice input</string>
+
+    <string name="agents_title">Computers</string>
+    <string name="agents_empty_title">No computers connected yet</string>
+    <string name="agents_empty_subtitle">Tap Find Computers to scan your network, or add one manually.</string>
+    <string name="action_add_agent">Add Computer</string>
+
+    <string name="status_online">Online</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_busy">Working</string>
+
+    <string name="notification_channel_service">Agent-Mesh Connection</string>
+    <string name="notification_channel_replies">Agent-Mesh Replies</string>
+</resources>

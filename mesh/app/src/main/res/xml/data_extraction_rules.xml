@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Device-bound encrypted credentials cannot be restored on another device. -->
+        <exclude domain="file" path="datastore/tailnet_settings.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="datastore/tailnet_settings.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Tailnet settings contain credentials encrypted with a device-bound Keystore key. -->
+    <exclude domain="file" path="datastore/tailnet_settings.preferences_pb" />
+</full-backup-content>

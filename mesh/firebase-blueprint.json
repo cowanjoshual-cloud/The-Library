@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated operator profile and Jarvis voice preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "operatorName": { "type": "string" },
+        "voiceEnabled": { "type": "boolean" },
+        "jarvisAutoBoot": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "operatorName", "voiceEnabled", "jarvisAutoBoot", "createdAt", "updatedAt"]
+    },
+    "AgentSlot": {
+      "title": "AgentSlot",
+      "description": "Configured Hermes agent node on the operator's Tailnet.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "slotIndex": { "type": "integer" },
+        "nickname": { "type": "string" },
+        "tailscaleIp": { "type": "string" },
+        "deviceLabel": { "type": "string" },
+        "modelName": { "type": "string" },
+        "colorIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "slotIndex", "nickname", "tailscaleIp", "deviceLabel", "modelName", "colorIndex", "createdAt", "updatedAt"]
+    },
+    "MeshThread": {
+      "title": "MeshThread",
+      "description": "Isolated conversation context (All Hands, Multi-Select Squad, Agent-to-Agent DM, or Jarvis).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "mode": {
+          "type": "string",
+          "enum": ["ALL_HANDS", "MULTI_SELECT", "AGENT_DM", "JARVIS"]
+        },
+        "participants": { "type": "array" },
+        "autoRelayTurns": { "type": "integer" },
+        "paused": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "mode", "participants", "autoRelayTurns", "paused", "createdAt", "updatedAt"]
+    },
+    "MeshMessage": {
+      "title": "MeshMessage",
+      "description": "Single message inside an isolated conversation thread.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "threadId": { "type": "string" },
+        "sender": { "type": "string" },
+        "target": { "type": "string" },
+        "body": { "type": "string" },
+        "messageType": {
+          "type": "string",
+          "enum": ["CHAT", "REPLY", "JARVIS", "SYSTEM", "AGENT_DM"]
+        },
+        "fromMe": { "type": "boolean" },
+        "timestampMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "threadId", "sender", "target", "body", "messageType", "fromMe", "timestampMs", "createdAt"]
+    },
+    "AppBlueprint": {
+      "title": "AppBlueprint",
+      "description": "Live AI-modifiable visual, layout, and Jarvis behavioral configuration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "themeName": { "type": "string" },
+        "primaryHex": { "type": "string" },
+        "backgroundHex": { "type": "string" },
+        "surfaceHex": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "layoutDensity": {
+          "type": "string",
+          "enum": ["COMPACT", "BALANCED", "SPACIOUS"]
+        },
+        "cornerRadiusDp": { "type": "integer" },
+        "fontScale": { "type": "number" },
+        "tabOrder": { "type": "array" },
+        "showTelemetryBar": { "type": "boolean" },
+        "showJarvisOrb": { "type": "boolean" },
+        "jarvisPersona": { "type": "string" },
+        "jarvisVoiceRate": { "type": "number" },
+        "jarvisVoicePitch": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "themeName", "primaryHex", "backgroundHex", "surfaceHex", "accentHex",
+        "layoutDensity", "cornerRadiusDp", "fontScale", "tabOrder", "showTelemetryBar",
+        "showJarvisOrb", "jarvisPersona", "jarvisVoiceRate", "jarvisVoicePitch", "createdAt", "updatedAt"
+      ]
+    },
+    "DynamicRule": {
+      "title": "DynamicRule",
+      "description": "Runtime trigger-condition-action automation rule modifiable by Jarvis or Hermes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "triggerType": {
+          "type": "string",
+          "enum": ["ON_MESSAGE_RECEIVED", "ON_KEYWORD", "ON_AGENT_ONLINE", "ON_MANUAL_BUTTON"]
+        },
+        "triggerFilter": { "type": "string" },
+        "actionType": {
+          "type": "string",
+          "enum": ["FORWARD_TO_AGENT", "SEND_PROMPT", "SPEAK_TTS", "START_AGENT_DM", "APPLY_THEME_PRESET"]
+        },
+        "actionTarget": { "type": "string" },
+        "actionPayload": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "triggerType", "triggerFilter", "actionType", "actionTarget", "actionPayload", "enabled", "createdAt", "updatedAt"]
+    },
+    "DynamicWidget": {
+      "title": "DynamicWidget",
+      "description": "Live Compose UI widget dynamically added or reshaped by Jarvis or Hermes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "widgetType": {
+          "type": "string",
+          "enum": ["QUICK_PROMPT", "STATUS_BANNER", "TELEMETRY_CARD", "MACRO_BUTTON"]
+        },
+        "targetAgent": { "type": "string" },
+        "commandText": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "widgetType", "targetAgent", "commandText", "accentHex", "orderIndex", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Operator profile and Jarvis preferences scoped by Firebase Auth UID."
+    },
+    "/users/{userId}/agents/{slotId}": {
+      "schema": { "$ref": "#/entities/AgentSlot" },
+      "description": "7-slot Hermes node registry synced per authenticated operator."
+    },
+    "/users/{userId}/threads/{threadId}": {
+      "schema": { "$ref": "#/entities/MeshThread" },
+      "description": "Context-isolated conversation threads and agent-to-agent DMs."
+    },
+    "/users/{userId}/threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/MeshMessage" },
+      "description": "Messages belonging to a specific context-isolated thread."
+    },
+    "/users/{userId}/blueprints/{blueprintId}": {
+      "schema": { "$ref": "#/entities/AppBlueprint" },
+      "description": "Live AI-modifiable visual, layout, and Jarvis configuration."
+    },
+    "/users/{userId}/rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/DynamicRule" },
+      "description": "Live trigger-action behavioral rules modifiable from inside the app."
+    },
+    "/users/{userId}/widgets/{widgetId}": {
+      "schema": { "$ref": "#/entities/DynamicWidget" },
+      "description": "Dynamic UI widgets injected or reshaped in real time by Jarvis or Hermes."
+    }
+  }
+}
