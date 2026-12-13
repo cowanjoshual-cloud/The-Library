@@ -192,33 +192,9 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
             return {"error": str(e)}
 
     def _do_module_reload(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Hot-reloads a Python module of the Library by dotted name.
-
-        If the module is already imported it is reloaded in place (all live
-        references to the *module* see new code; callers holding direct class
-        references should re-import after reload). Otherwise it is imported
-        fresh from the project directory.
-        """
-        import importlib
-        name = (params.get("module") or params.get("name") or "").strip()
-        if not name:
-            return {"error": "Missing 'module' parameter"}
-        sys.path.insert(0, self._BASE_DIR) if self._BASE_DIR not in sys.path else None
-        try:
-            if name in sys.modules:
-                mod = importlib.reload(sys.modules[name])
-                action_taken = "reloaded"
-            else:
-                mod = importlib.import_module(name)
-                action_taken = "imported"
-            return {
-                "status": "success",
-                "module": name,
-                "action": action_taken,
-                "file": getattr(mod, "__file__", None),
-            }
-        except Exception as e:
-            return {"status": "error", "module": name, "error": f"{type(e).__name__}: {e}"}
+        """Do not mix candidate modules into the serving source tree."""
+        from library_runtime.blue_green import CORE_UPGRADE
+        return {"status": "error", "error": CORE_UPGRADE + " Core modules are never reloaded in place."}
 
     def _do_gateway_config(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Read or change the gateway access mode for this process.

@@ -16,7 +16,7 @@ Environment=LIBRARY_ALLOW_OUTSIDE_PROJECT=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=%h/.config/the-library/unsloth.env
 EnvironmentFile=%h/.config/the-library/mesh.env
-ExecStart=%h/.local/share/the-library/voice-env/bin/python -m uvicorn gui:app --host 127.0.0.1 --port 8765 --no-access-log
+ExecStart=%h/.local/share/the-library/voice-env/bin/python %h/library_project/launch_library.py --host 127.0.0.1 --port 8765 --no-access-log
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30

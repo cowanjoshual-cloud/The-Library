@@ -13,7 +13,8 @@ import sys
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LIVE_DIR = os.path.join(HERE, "live_panels")
+PACKAGED_DIR = os.path.join(HERE, "live_panels")
+LIVE_DIR = os.environ.get("LIBRARY_LIVE_DIR") or PACKAGED_DIR
 
 
 def live_path(panel_id):
@@ -43,13 +44,13 @@ def compile_validate(code: str):
     return True, None
 
 
-def load_module(panel_id: str, namespace_ctx: dict):
+def load_module(panel_id: str, namespace_ctx: dict, source_dir=None):
     """Load (or reload) an existing live_panels/<panel_id>.py and build its panel.
 
     Returns (instance, None) or (None, error). Reload-safe: repeated calls re-exec
     the module fresh (importlib reload semantics).
     """
-    path = os.path.join(LIVE_DIR, f"{panel_id}.py")
+    path = os.path.join(source_dir or LIVE_DIR, f"{panel_id}.py")
     if not os.path.exists(path):
         return None, f"no live source for '{panel_id}'"
     mod_name = f"live_{panel_id}"
@@ -82,10 +83,9 @@ def load_all(registry, namespace_ctx: dict):
     """
     applied = []
     failed = []
-    if not os.path.isdir(LIVE_DIR):
-        return {"applied": applied, "failed": failed}
     import json as _json
-    models_file = os.path.join(HERE, "config", "models.json")
+    from library_runtime.local_config import config_path
+    models_file = config_path("models.json")
     saved_models = {}
     try:
         if os.path.exists(models_file):
@@ -96,11 +96,19 @@ def load_all(registry, namespace_ctx: dict):
                 if isinstance(_panels, dict) else {}
     except Exception:
         pass
-    for fname in sorted(os.listdir(LIVE_DIR)):
-        if not fname.endswith(".py"):
+    candidates = {}
+    for source_dir in dict.fromkeys((PACKAGED_DIR, LIVE_DIR)):
+        if not os.path.isdir(source_dir):
             continue
-        pid = fname[:-3]
-        inst, err = load_module(pid, namespace_ctx)
+        for fname in sorted(os.listdir(source_dir)):
+            pid = fname[:-3]
+            if not fname.endswith(".py") or not pid.isidentifier():
+                continue
+            if source_dir != PACKAGED_DIR and registry.is_core_panel(pid):
+                continue
+            candidates[pid] = source_dir
+    for pid, source_dir in sorted(candidates.items()):
+        inst, err = load_module(pid, namespace_ctx, source_dir)
         if err:
             failed.append({"panel_id": pid, "error": err})
             continue

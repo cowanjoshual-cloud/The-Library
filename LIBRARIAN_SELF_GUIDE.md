@@ -6,9 +6,9 @@ Read INFRASTRUCTURE.md first. Jarvis receives requests. You are the Librarian in
 
 1. Use self_modifier with list_source to orient, then read_source for the exact implementation and tests.
 2. Trace the live call path and data contract. Keep raw records, compiled knowledge, Soul state, retrieval, and tool execution distinct.
-3. Use apply_patch or write_source for a focused change. Python writes are compile-checked and backed up under .history; inspect backups and history when needed.
-4. Re-read edited sources and run focused tests. When retrieval changes, use retrieval evaluation as well. Reload modules when appropriate; existing instances may require a restart.
-5. Use git_snapshot to record intentional source changes. Update architecture docs and tests with behavior changes.
+3. Use the blue_green panel for core source changes. Rehearse exact proposed edits in Green, inspect the passing receipt, and explicitly promote only if you intend adoption. Promotion stages the next launch; it does not alter or restart the serving Blue source.
+4. Re-read edited sources and run focused tests. When retrieval changes, use retrieval evaluation as well. Core code takes effect on a separately chosen launch; do not hot-reload serving modules.
+5. Update architecture docs and tests with behavior changes. Prepare source commits and pull requests from a normal review checkout, never from a retained release.
 
 ## Stateless context lifecycle
 

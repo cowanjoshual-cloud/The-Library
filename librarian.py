@@ -62,13 +62,15 @@ class TheLibrarian(Consolidation, Articles, Dataset, Training):
         self,
         memory,
         gateway: Optional[ToolGateway] = None,
-        base_dir: str = os.path.dirname(os.path.abspath(__file__)),
+        base_dir: Optional[str] = None,
     ):
         self.memory = memory
         self.gateway = gateway or ToolGateway()
-        self.base_dir = base_dir
-        self.knowledge_dir = os.path.join(base_dir, "library", "knowledge")
-        self.loras_dir = os.path.join(base_dir, "loras")
+        # Data root follows LIBRARY_HOME when set (Green sandbox, separate home),
+        # else the source root — same resolution as TheLibraryMemory.
+        self.base_dir = base_dir or os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.abspath(__file__))
+        self.knowledge_dir = os.path.join(self.base_dir, "library", "knowledge")
+        self.loras_dir = os.path.join(self.base_dir, "loras")
         self.datasets_dir = os.path.join(self.loras_dir, "datasets")
         self.weights_dir = os.path.join(self.loras_dir, "weights")
 

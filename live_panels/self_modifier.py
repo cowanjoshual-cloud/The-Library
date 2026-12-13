@@ -1,26 +1,19 @@
-"""self_modifier: hot-reloadable panel that lets the LLM rewrite The Library itself.
+"""Inspect Library source and manage non-core files.
 
-Actions:
-  list_source   -> list project source files (optionally filtered by query)
-  read_source   -> {"path": ...}
-  write_source  -> {"path", "content"}: backs up, compile-checks .py, writes, rolls back on failure
-  apply_patch   -> {"path", "old", "new", "count"?}: exact-string replacement with same safety net
-  reload_module -> {"module": "panels"} hot-reloads a project module in the running process
-  history       -> {"path"} list of backups for a file
-  restore       -> {"backup_path", "to"?} restore a previous version
-  git_snapshot  -> {"message"} commit the whole tree (or given paths) to git
-
-Every write goes through: backup -> validate -> write -> (rollback on failure).
+Core write, patch, restore and reload requests are directed to Blue/Green.
+Non-core host files retain the operator's existing project-only/open setting.
+Git snapshot and source/history inspection remain available.
 """
+import hashlib
 import os
 import shutil
 import subprocess
-import sys
 import time
 from typing import Optional
+from library_runtime.blue_green import CORE_UPGRADE, is_source_target
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HISTORY_DIR = os.path.join(PROJECT_DIR, ".history")
+HISTORY_DIR = os.path.join(os.environ.get("LIBRARY_HOME") or PROJECT_DIR, ".history")
 
 
 def _guard_path(path: str, action: str) -> Optional[dict]:
@@ -69,10 +62,18 @@ def build(registry, gateway, memory, panel_id):
             path = (path or "").strip()
             return path if os.path.isabs(path) else os.path.join(PROJECT_DIR, path)
 
+        def _history_rel(self, path):
+            target = os.path.realpath(path)
+            rel = os.path.relpath(target, PROJECT_DIR)
+            if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+                digest = hashlib.sha256(os.fsencode(target)).hexdigest()
+                return os.path.join("external", digest, os.path.basename(target))
+            return rel
+
         def _backup(self, abs_path):
             if not os.path.exists(abs_path):
                 return None
-            rel = os.path.relpath(abs_path, PROJECT_DIR)
+            rel = self._history_rel(abs_path)
             stamp = time.strftime("%Y%m%d_%H%M%S")
             dest_dir = os.path.join(HISTORY_DIR, stamp, os.path.dirname(rel))
             os.makedirs(dest_dir, exist_ok=True)
@@ -85,6 +86,8 @@ def build(registry, gateway, memory, panel_id):
             err = _guard_path(abs_path, "write")
             if err:
                 return err
+            if is_source_target(abs_path):
+                return {"status": "error", "error": CORE_UPGRADE}
             backup = self._backup(abs_path)
             if abs_path.endswith(".py"):
                 try:
@@ -160,29 +163,10 @@ def build(registry, gateway, memory, panel_id):
             return res
 
         def _reload(self, d):
-            name = (d.get("module") or "").strip()
-            if not name:
-                return {"status": "error", "error": "Missing 'module'"}
-            if self.gateway is not None:
-                r = self.gateway._do_module_reload({"module": name})
-            else:
-                import importlib
-                sys.path.insert(0, PROJECT_DIR)
-                mod = importlib.reload(sys.modules[name]) if name in sys.modules else importlib.import_module(name)
-                r = {"status": "success", "module": name, "file": getattr(mod, "__file__", None)}
-            # Re-apply live panels so edited base classes take effect in hot panels.
-            if r.get("status") == "success" and self.registry is not None:
-                try:
-                    import hot_panels
-                    ctx = {"registry": self.registry, "gateway": self.gateway, "memory": self.memory}
-                    hot_panels.load_all(self.registry, ctx)
-                    r["live_panels_reapplied"] = True
-                except Exception as e:
-                    r["live_panels_reapply_error"] = str(e)
-            return r
+            return {"status": "error", "error": CORE_UPGRADE + " Core modules are never reloaded in place."}
 
         def _history(self, d):
-            rel = os.path.relpath(self._abs(d.get("path")), PROJECT_DIR)
+            rel = self._history_rel(self._abs(d.get("path")))
             backups = []
             if os.path.isdir(HISTORY_DIR):
                 for stamp in sorted(os.listdir(HISTORY_DIR), reverse=True):
@@ -207,13 +191,21 @@ def build(registry, gateway, memory, panel_id):
             err = _guard_path(src, "restore source") or _guard_path(dest, "restore target")
             if err:
                 return err
+            if is_source_target(dest):
+                return {"status": "error", "error": CORE_UPGRADE}
             shutil.copy2(src, dest)
             return {"status": "success", "restored": dest}
 
         def _git(self, d):
             msg = d.get("message") or "self-modification snapshot"
             try:
-                subprocess.run(["git", "add", "-A"], cwd=PROJECT_DIR, timeout=30)
+                git_root = subprocess.run(
+                    ["git", "rev-parse", "--show-toplevel"], cwd=PROJECT_DIR,
+                    check=True, capture_output=True, text=True, timeout=10,
+                ).stdout.strip()
+                if os.path.realpath(git_root) != os.path.realpath(PROJECT_DIR):
+                    return {"status": "error", "error": "Git snapshots require a normal source checkout, not a retained release."}
+                subprocess.run(["git", "add", "-A"], cwd=PROJECT_DIR, timeout=30, check=True)
                 proc = subprocess.run(["git", "commit", "-m", f"[Library self-mod] {msg}"],
                                       cwd=PROJECT_DIR, capture_output=True, text=True, timeout=30)
                 return {"status": "success" if proc.returncode == 0 else "noop",

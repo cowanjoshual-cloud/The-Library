@@ -7,7 +7,7 @@ if ! curl -fsS "$url/api/health" >/dev/null 2>&1; then
   if systemctl --user cat the-library.service >/dev/null 2>&1; then
     systemctl --user start the-library.service
   else
-    python3 -m uvicorn gui:app --host 127.0.0.1 --port "$port" &
+    python3 launch_library.py --host 127.0.0.1 --port "$port" &
     child=$!
     trap 'kill "$child" 2>/dev/null || true' EXIT
   fi
