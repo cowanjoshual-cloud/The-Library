@@ -2,7 +2,7 @@
 
 ## Current security posture
 
-Agent-Mesh is an active prototype. **Do not expose the Phone Hub to an untrusted network or treat a connected node as trusted merely because it can reach the Tailscale network.** The hub now binds only to a detected Tailscale IPv4 address and refuses to start if one is unavailable. HTTP responses also set no-sniff, no-framing, no-referrer, same-origin resource and restrictive content-security headers. These are defense-in-depth only, not client authentication. This is network-interface restriction, not per-device application authentication: every peer allowed by the tailnet network policy can still reach the unauthenticated protocol.
+The Library is an active prototype. **Do not expose the Phone Hub to an untrusted network or treat a connected node as trusted merely because it can reach the Tailscale network.** The hub now binds only to a detected Tailscale IPv4 address and refuses to start if one is unavailable. HTTP responses also set no-sniff, no-framing, no-referrer, same-origin resource and restrictive content-security headers. These are defense-in-depth only, not client authentication. This is network-interface restriction, not per-device application authentication: every peer allowed by the tailnet network policy can still reach the unauthenticated protocol.
 
 The following findings were confirmed by static source inspection on 2026-12-03. This is not a penetration test or a runtime audit.
 

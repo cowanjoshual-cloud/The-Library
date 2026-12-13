@@ -54,7 +54,7 @@ class CloudMeshRepository(
         var docPath = "users/unauthenticated"
         return try {
             val uid = requireUserId()
-            val cleanName = operatorName.trim().ifBlank { "Josh" }.take(32)
+            val cleanName = operatorName.trim().ifBlank { "You" }.take(32)
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
             val existing = docRef.get().await()

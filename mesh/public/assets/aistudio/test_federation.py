@@ -1,4 +1,4 @@
-"""Peer federation wiring tests for the Agent-Mesh room (issue #4 pieces P3+P4).
+"""Peer federation wiring tests for the The Library room (issue #4 pieces P3+P4).
 
 Covers the federation adapter over the job-dispatch plane: the peer_message
 shape gate, the /mesh/room paging endpoint (auth, cursor validation, presence),

@@ -16,6 +16,9 @@ concurrency:
 
 jobs:
   build-and-test:
+    defaults:
+      run:
+        working-directory: mesh
     name: Unit tests and debug build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -44,14 +47,14 @@ jobs:
       # The real Firebase config is intentionally not committed. Supply a
       # throwaway config so CI can compile auth resources without production secrets.
       - name: Provide placeholder Google Services config for CI
-        if: ${{ hashFiles('app/google-services.json') == '' }}
+        if: ${{ hashFiles('mesh/app/google-services.json') == '' }}
         run: |
           cat > app/google-services.json <<'EOF'
           {
             "project_info": {
               "project_number": "000000000000",
-              "project_id": "hermes-mesh-ci",
-              "storage_bucket": "hermes-mesh-ci.appspot.com"
+              "project_id": "the-library-ci",
+              "storage_bucket": "the-library-ci.appspot.com"
             },
             "client": [{
               "client_info": {
@@ -79,7 +82,7 @@ jobs:
       # The project intentionally references a local debug.keystore. Never commit a
       # signing key just to make CI green; create an isolated throwaway key on the runner.
       - name: Create CI-only debug keystore
-        if: ${{ hashFiles('debug.keystore') == '' }}
+        if: ${{ hashFiles('mesh/debug.keystore') == '' }}
         run: |
           keytool -genkeypair -v \
             -keystore debug.keystore \
@@ -100,13 +103,19 @@ jobs:
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: hermes-mesh-debug-${{ github.sha }}
-          path: app/build/outputs/apk/debug/*.apk
+          name: the-library-debug-${{ github.sha }}
+          path: mesh/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
 
+      - name: Verify private Android build
+        run: ./gradlew --no-daemon -PsideBySidePrivate=true testDebugUnitTest assembleDebug
+
 
   firestore-rules:
+    defaults:
+      run:
+        working-directory: mesh
     name: Firestore rules tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -132,7 +141,7 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: public/assets/aistudio
+        working-directory: mesh/public/assets/aistudio
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6

@@ -14,7 +14,7 @@ import com.google.firebase.firestore.ServerTimestamp
 data class UserProfileCloud(
     @DocumentId val id: String = "",
     val userId: String = "",
-    val operatorName: String = "Josh",
+    val operatorName: String = "You",
     val voiceEnabled: Boolean = true,
     val jarvisAutoBoot: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,

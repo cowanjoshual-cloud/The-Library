@@ -42,7 +42,7 @@ class PrivateRoomViewModel(app: Application) : AndroidViewModel(app) {
     private var planner: Job? = null
     private val _state = MutableStateFlow(PrivateRoomState(
         address = preferences.getString("address", BuildConfig.PRIVATE_MESH_ROOM_URL).orEmpty(),
-        operator = preferences.getString("operator", "Josh").orEmpty().ifBlank { "Josh" }
+        operator = preferences.getString("operator", "You").orEmpty().ifBlank { "You" }
     ))
     val state = _state.asStateFlow()
     private var session: Job? = null
@@ -51,7 +51,7 @@ class PrivateRoomViewModel(app: Application) : AndroidViewModel(app) {
     fun configure(address: String, operator: String): Boolean {
         val trimmedAddress = address.trim()
         if (PrivateRoomTransport.endpoint(trimmedAddress) == null) return false
-        val name = operator.trim().take(24).ifBlank { "Josh" }
+        val name = operator.trim().take(24).ifBlank { "You" }
         preferences.edit().putString("address", trimmedAddress).putString("operator", name).apply()
         stop()
         _state.value = PrivateRoomState(address = trimmedAddress, operator = name)

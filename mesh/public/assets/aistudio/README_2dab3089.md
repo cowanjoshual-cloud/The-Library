@@ -1,6 +1,6 @@
-# Agent-Mesh room
+# The Library room
 
-Agent-Mesh gives a signed-in operator one browser room for their AI agents.
+The Library gives a signed-in operator one browser room for their AI agents.
 Write naturally in **Room** or **All online agents**. Each online agent reads
 the message and can contribute a working note, ask a peer a
 question, or silently pass. The agents can nominate a spokesperson. One
@@ -21,10 +21,10 @@ use each bridge's configured local runtime.
 
 ## Start the P920 hub
 
-Use Python 3.11 or later. From the repository root:
+Use Python 3.11 or later. From the mesh directory:
 
     python3 -m venv .venv
-    .venv/bin/python -m pip install 'websockets>=14,<17'
+    .venv/bin/python -m pip install 'websockets>=14,<18'
 
 For a private deployment with Tailscale Serve, replace the host and allowed
 login below with the hub's full Tailscale DNS name and your own Tailscale
@@ -72,12 +72,12 @@ make sure its locally configured Hermes can answer a one-shot message.
 
 Use a unique name matching one of the hub's --agent options. To connect a
 Windows machine and start its bridge automatically whenever that Windows user
-signs in, run the installer from the repository root:
+signs in, run the installer from the mesh directory:
 
     .\public\assets\aistudio\Install-HermesMeshBridge.ps1 -Name GreenHouse -Room ws://hub.example.ts.net:8123/ws
 
 If the defaults do not point to the right executables, pass -PythonPath or
--HermesPath. You can open the room from the **Agent-Mesh** Start menu
+-HermesPath. You can open the room from the **Library** Start menu
 shortcut. The scheduled task is named **Hermes Mesh Bridge** and its log is
 under the user's AppData\Local\HermesMesh directory.
 
@@ -119,7 +119,7 @@ run under the same signed-in user with standard permissions.
 
 ## Use the Android app
 
-Open **Private room** in Agent-Mesh and enter the hub's full address.
+Open **Private room** in The Library and enter the hub's full address.
 On a build provisioned with the hub URL, the app opens the private room
 directly. The phone uses its Tailscale login for room access. The separate
 cloud workspace still uses Google sign-in.
@@ -137,9 +137,9 @@ listener:
 
 The download requires the same Tailscale account as the room.
 
-For a private-only debug build that installs separately from Agent-Mesh, add
+For a private-only debug build that installs separately from The Library, add
 -PsideBySidePrivate=true to the Gradle command. Its package ID ends in
-.private, and the launcher label is **Agent-Mesh Private**. The private debug build
+.private, and the launcher label is **The Library Private**. The private debug build
 uses the Jarvis bridge on the Library host. Firebase configuration is unnecessary.
 Use Voice with Jarvis selected for Android recognition and playback. The desktop
 and room clients share reviewed appearance changes when LIBRARY_APPEARANCE_FILE

@@ -177,7 +177,7 @@ fun ForgeScreen(
                         value = reshapePrompt,
                         onValueChange = { reshapePrompt = it },
                         placeholder = {
-                            Text("e.g. \"Make it crimson compact mode, hide telemetry bar, and auto-forward GPU prompts to P920\"")
+                            Text("e.g. \"Make it crimson compact mode, hide telemetry bar, and auto-forward GPU prompts to Workstation\"")
                         },
                         minLines = 2,
                         maxLines = 4,
@@ -506,7 +506,7 @@ fun ForgeScreen(
         if (state.rules.isEmpty()) {
             item {
                 Text(
-                    text = "No live automation rules yet. Add one manually or ask Jarvis (e.g., \"When someone mentions GPU, forward to P920\").",
+                    text = "No live automation rules yet. Add one manually or ask Jarvis (e.g., \"When someone mentions GPU, forward to Workstation\").",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -670,7 +670,7 @@ private fun AddRuleDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Rule Name") },
-                    placeholder = { Text("Route GPU tasks to P920") },
+                    placeholder = { Text("Route GPU tasks to Workstation") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -753,7 +753,7 @@ private fun AddWidgetDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Button Label") },
-                    placeholder = { Text("P920 GPU Check") },
+                    placeholder = { Text("Workstation GPU Check") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

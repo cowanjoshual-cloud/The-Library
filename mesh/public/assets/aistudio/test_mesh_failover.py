@@ -1,4 +1,4 @@
-"""Failover and federation acceptance tests for the Agent-Mesh room.
+"""Failover and federation acceptance tests for the The Library room.
 
 JournalTests pins the mesh_peer.Journal contract; HistoryPeerTests (issue #4
 piece P2) re-points those scenarios at History; MeshIntegrationTests (issue #4

@@ -18,10 +18,10 @@ _TEXT_SUFFIXES = {
     ".toml", ".ini", ".cfg", ".csv", ".tsv", ".html", ".htm", ".js",
     ".ts", ".tsx", ".jsx", ".sh", ".bash", ".bat", ".ps1", ".sql", ".xml",
     ".css", ".scss", ".java", ".c", ".h", ".cpp", ".hpp", ".go", ".rs",
-    ".rb", ".php", ".swift", ".kt", ".ex", ".exs", ".log", ".conf", ".properties",
+    ".rb", ".php", ".swift", ".kt", ".kts", ".rules", ".ex", ".exs", ".log", ".conf", ".properties",
 }
 _SKIP_DIRS = {".git", ".history", "__pycache__", ".pytest_cache", "node_modules",
-              ".venv", "venv", "build", "dist", "site-packages", "target"}
+              ".venv", "venv", ".gradle", ".kotlin", ".mesh-local", ".firebase", "build", "dist", "site-packages", "target"}
 _DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 
 
@@ -210,6 +210,8 @@ class DocumentRAG:
         return os.path.basename(path)
 
     def index_file(self, path: str, force=False):
+        if os.path.basename(path).lower() in {"google-services.json", "local.properties"}:
+            return False
         path = self._canonical(path)
         suffix = os.path.splitext(path)[1].lower()
         if suffix not in _TEXT_SUFFIXES and suffix not in {".pdf", ".docx"}:
@@ -269,6 +271,8 @@ class DocumentRAG:
             for current, dirs, files in os.walk(root, followlinks=False):
                 dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
                 for filename in files:
+                    if filename.lower() in {"google-services.json", "local.properties"}:
+                        continue
                     # Runtime snapshots duplicate old passages and leak unreviewed jobs into new requests.
                     if current == self.storage_dir and filename in ("jobs.json", "graph_state.json", "appearance.json"):
                         continue

@@ -283,7 +283,7 @@ fun TailnetSheet(
                 value = operatorName,
                 onValueChange = { operatorName = it },
                 label = { Text("What Jarvis Calls You") },
-                placeholder = { Text("Josh") },
+                placeholder = { Text("You") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -405,7 +405,7 @@ fun TailnetSheet(
                     onSaveSettings { current ->
                         current.copy(
                             connectionMode = selectedMode,
-                            operatorName = operatorName.ifBlank { "Josh" },
+                            operatorName = operatorName.ifBlank { "You" },
                             hubHost = hubHost.trim(),
                             hubToken = hubToken.trim(),
                             roomClientToken = roomClientToken.trim(),

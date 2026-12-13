@@ -1,4 +1,4 @@
-"""Connect an active ChatGPT Work session to direct Agent-Mesh requests."""
+"""Connect an active ChatGPT Work session to direct The Library requests."""
 import argparse
 import asyncio
 import json

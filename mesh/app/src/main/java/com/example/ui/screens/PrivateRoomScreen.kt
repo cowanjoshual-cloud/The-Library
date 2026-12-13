@@ -35,9 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
+import com.example.R
 import com.example.network.FleetJob
 import com.example.network.FleetModel
 import com.example.network.PrivateRoomAgent
@@ -81,7 +84,7 @@ fun PrivateRoomScreen(viewModel: PrivateRoomViewModel, onOpenWorkspace: (() -> U
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Agent-Mesh", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(if (BuildConfig.PRIVATE_ROOM_ONLY) R.string.app_name_private else R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(
                         state.status,
                         style = MaterialTheme.typography.bodySmall,
@@ -125,7 +128,16 @@ fun PrivateRoomScreen(viewModel: PrivateRoomViewModel, onOpenWorkspace: (() -> U
                         state.agents.forEach { agent ->
                             DropdownMenuItem(
                                 text = { Text(agent.name + if (agent.online) " · Online" else " · Offline") },
-                                onClick = { target = agent.name; showTargets = false }
+                                enabled = agent.online,
+                                onClick = {
+                                    if (target != agent.name) {
+                                        selectedProvider = null
+                                        selectedModel = null
+                                        image = ""
+                                    }
+                                    target = agent.name
+                                    showTargets = false
+                                }
                             )
                         }
                         DropdownMenuItem(

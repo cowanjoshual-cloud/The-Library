@@ -60,7 +60,7 @@ class TailnetPreferences(private val context: Context) {
             .getOrDefault(ConnectionMode.PHONE_HUB)
         TailnetSettings(
             connectionMode = mode,
-            operatorName = prefs[Keys.OPERATOR_NAME]?.ifBlank { "Josh" } ?: "Josh",
+            operatorName = prefs[Keys.OPERATOR_NAME]?.ifBlank { "You" } ?: "You",
             hubHost = prefs[Keys.HUB_HOST] ?: "",            hubToken = TailnetSecretCipher.decrypt(prefs[Keys.HUB_TOKEN].orEmpty()),
             httpPort = prefs[Keys.HTTP_PORT] ?: 8123,
             wsPort = prefs[Keys.WS_PORT] ?: 8124,
@@ -84,7 +84,7 @@ class TailnetPreferences(private val context: Context) {
 
             val current = TailnetSettings(
                 connectionMode = currentMode,
-                operatorName = prefs[Keys.OPERATOR_NAME] ?: "Josh",
+                operatorName = prefs[Keys.OPERATOR_NAME] ?: "You",
                 hubHost = prefs[Keys.HUB_HOST] ?: "",                hubToken = TailnetSecretCipher.decrypt(prefs[Keys.HUB_TOKEN].orEmpty()),
                 httpPort = prefs[Keys.HTTP_PORT] ?: 8123,
                 wsPort = prefs[Keys.WS_PORT] ?: 8124,
@@ -100,7 +100,7 @@ class TailnetPreferences(private val context: Context) {
             )
             val updated = transform(current)
             prefs[Keys.CONNECTION_MODE] = updated.connectionMode.name
-            prefs[Keys.OPERATOR_NAME] = updated.operatorName.ifBlank { "Josh" }.take(32)
+            prefs[Keys.OPERATOR_NAME] = updated.operatorName.ifBlank { "You" }.take(32)
             prefs[Keys.HUB_HOST] = updated.hubHost.trim()
             if (current.hubToken != updated.hubToken) {
                 prefs[Keys.HUB_TOKEN] = TailnetSecretCipher.encrypt(updated.hubToken.trim().take(256))

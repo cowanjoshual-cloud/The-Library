@@ -1,8 +1,8 @@
-# Agent-Mesh security model
+# The Library security model
 
 ## Security boundary
 
-Tailscale provides network reachability and an encrypted tailnet path. Binding a listener to a Tailscale address reduces exposure, but it does not authenticate the application-level device or authorize an operation. A connected tailnet peer is not automatically a trusted Agent-Mesh node.
+Tailscale provides network reachability and an encrypted tailnet path. Binding a listener to a Tailscale address reduces exposure, but it does not authenticate the application-level device or authorize an operation. A connected tailnet peer is not automatically a trusted The Library node.
 
 The Android Phone Hub requires a configured shared bearer token for room history and WebSocket connections. Installer downloads are available on the bound Tailscale address. HTTP and WebSocket traffic to the Phone Hub travels inside the tailnet. Do not expose these ports outside a trusted development environment. Do not treat a nickname, hostname, IP address, presence packet or successful TCP probe as identity.
 

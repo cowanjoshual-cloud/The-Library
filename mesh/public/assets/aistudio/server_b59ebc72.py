@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the private Agent-Mesh room and route requests to its bridges."""
+"""Serve the private The Library room and route requests to its bridges."""
 
 import argparse
 import asyncio
@@ -1042,7 +1042,7 @@ class DownloadHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         url = urlsplit(self.path)
-        if url.path not in {"/", "/download/hermes-mesh.apk"}:
+        if url.path not in {"/", "/download/the-library.apk", "/download/open-swarm.apk", "/download/hermes-mesh.apk"}:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         private_edition = parse_qs(url.query).get("edition") == ["private"]
@@ -1050,7 +1050,7 @@ class DownloadHandler(BaseHTTPRequestHandler):
         if apk_path is None:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        filename = "Agent-Mesh-Private.apk" if private_edition else "Agent-Mesh.apk"
+        filename = "The-Library-Private.apk" if private_edition else "The-Library.apk"
         try:
             apk = apk_path.open("rb")
         except OSError:
@@ -1181,7 +1181,7 @@ async def run(args, ui, history):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Agent-Mesh room")
+    parser = argparse.ArgumentParser(description="The Library room")
     parser.add_argument("--port", type=int, default=int(os.environ.get("HERMES_CHAT_PORT", "8123")))
     parser.add_argument("--ws-port", type=int, help="WebSocket port (standalone default: --port + 1)")
     parser.add_argument("--host", default=os.environ.get("HERMES_CHAT_HOST", "127.0.0.1"))

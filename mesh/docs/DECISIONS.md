@@ -6,7 +6,7 @@ These decisions capture the current operator direction. They are constraints for
 
 **Status:** Accepted
 
-The Lenovo ThinkStation P920 is the primary Agent-Mesh coordinator. It owns the durable node registry, task planning, delegation, operational history and project-level coordination.
+The Lenovo ThinkStation P920 is the primary The Library coordinator. It owns the durable node registry, task planning, delegation, operational history and project-level coordination.
 
 Other computers operate as independent worker nodes. They retain local autonomy and local state, but they do not silently elect themselves coordinator when the P920 is unreachable.
 

@@ -1,5 +1,6 @@
 <resources>
-    <string name="app_name">Agent-Mesh</string>
+    <string name="app_name">The Library</string>
+    <string name="app_name_private">The Library Private</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_agents">Computers</string>
     <string name="nav_forge">Customize</string>
@@ -8,10 +9,9 @@
     <string name="tailscale_off">Tailscale Off</string>
     <string name="open_tailscale">Open Tailscale</string>
 
-    <string name="splash_title">Agent-Mesh</string>
     <string name="splash_subtitle">Your computers and AI in one place</string>
     <string name="splash_name_label">Your name</string>
-    <string name="splash_name_placeholder">Enter your name (e.g. Josh)</string>
+    <string name="splash_name_placeholder">Enter your name</string>
     <string name="splash_signin_cta">Sign in with Google</string>
     <string name="splash_continue_cta">Continue as %s</string>
 
@@ -33,6 +33,6 @@
     <string name="status_offline">Offline</string>
     <string name="status_busy">Working</string>
 
-    <string name="notification_channel_service">Agent-Mesh Connection</string>
-    <string name="notification_channel_replies">Agent-Mesh Replies</string>
+    <string name="notification_channel_service">The Library Connection</string>
+    <string name="notification_channel_replies">The Library Replies</string>
 </resources>

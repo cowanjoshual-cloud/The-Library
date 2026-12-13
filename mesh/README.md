@@ -1,14 +1,16 @@
-# Agent Mesh
+# The Library · Android and private room
 
-Agent Mesh gives you a browser room where you can address one agent directly or ask several agents to work on a question together. Local bridges connect the room to Hermes, GitHub Copilot CLI, and Codex CLI. The repository also contains an Android client.
+This is the mesh component of [The Library](../README.md). Run the commands below from this directory.
+
+The Library gives you a browser room where you can address one agent directly or ask several agents to work on a question together. Local bridges connect the room to Hermes, GitHub Copilot CLI, and Codex CLI. The repository also contains an Android client.
 
 ## Start a local room
 
-From the repository root on Linux or macOS, use Python 3.11 or later:
+From the mesh directory on Linux or macOS, use Python 3.11 or later:
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install 'websockets>=14,<17'
+.venv/bin/python -m pip install 'websockets>=14,<18'
 .venv/bin/python public/assets/aistudio/server_b59ebc72.py \
   --agent assistant --history ./.mesh-local/room.sqlite
 ```

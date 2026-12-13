@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Join a private Agent-Mesh room with a local Hermes or Copilot CLI."""
+"""Join a private The Library room with a local Hermes, GitHub Copilot, or Codex CLI."""
 
 import argparse
 import asyncio
@@ -159,7 +159,7 @@ class RoomState:
 def make_prompt(name, request, participants, transcript, omitted, history_label=None):
     peers = ", ".join(participant for participant in participants if participant != name) or "none"
     lines = [
-        f"You are {name}, in a shared Agent-Mesh group chat with the operator and these peers: {peers}.",
+        f"You are {name}, in a shared The Library group chat with the operator and these peers: {peers}.",
         "Everyone in the room can read shared operator messages and Hermes discussion notes.",
     ]
     mode = request.get("mode", "direct")
@@ -525,7 +525,7 @@ async def relay(state, url, token, executable, fleet=None, backend="hermes"):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Join an Agent-Mesh room")
+    parser = argparse.ArgumentParser(description="Join an The Library room")
     parser.add_argument("name", nargs="?", default="hermes-1")
     parser.add_argument("--backend", choices=("hermes", "copilot", "codex"), default="hermes")
     parser.add_argument("--url", default=os.environ.get("HERMES_CHAT_URL"))

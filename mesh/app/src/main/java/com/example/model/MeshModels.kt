@@ -121,7 +121,7 @@ data class DiscoveredAgent(
 
 data class TailnetSettings(
     val connectionMode: ConnectionMode = ConnectionMode.PHONE_HUB,
-    val operatorName: String = "Josh",
+    val operatorName: String = "You",
     val hubHost: String = "",
     val hubToken: String = "",
     val roomClientToken: String = "",
@@ -150,7 +150,7 @@ data class LiveBlueprintState(
     val tabOrder: List<String> = listOf("MESH", "NODES", "FORGE"),
     val showTelemetryBar: Boolean = true,
     val showJarvisOrb: Boolean = true,
-    val jarvisPersona: String = "You are Jarvis, an articulate, composed AI orchestrator managing the user's Tailscale Hermes mesh (ThinkStation P920, laptops, and mobile hub). Be concise, insightful, and proactive.",
+    val jarvisPersona: String = "You are Jarvis, an articulate, composed AI orchestrator managing the user's The Library workspace. Be concise, insightful, and proactive.",
     val jarvisVoiceName: String = "Charon",
     val jarvisVoiceRate: Float = 1.04f,
     val jarvisVoicePitch: Float = 0.90f

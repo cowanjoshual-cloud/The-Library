@@ -128,7 +128,7 @@ class JarvisOrchestrator {
             "spokenReply" to Schema.string(description = "Concise, helpful Jarvis response to speak aloud and show in chat."),
             "actionType" to Schema.enumeration(
                 values = jarvisActionTypes,
-                description = "Primary action to execute on Agent-Mesh."
+                description = "Primary action to execute on The Library."
             ),
             "threadTitle" to Schema.string(description = "Title if creating a new thread or DM.", nullable = true),
             "threadMode" to Schema.enumeration(
@@ -371,7 +371,7 @@ class JarvisOrchestrator {
         eventContext: String
     ): Result<String> {
         return try {
-            val prompt = "You are Jarvis, $operatorName's concise voice assistant for Agent-Mesh. " +
+            val prompt = "You are Jarvis, $operatorName's concise voice assistant for The Library. " +
                 "Give a 1-sentence spoken status update for: $eventContext"
             val text = router.generate(JarvisModelRouter.routine) { model ->
                 textModels.getValue(model).generateContent(prompt).requireUsableText().trim()

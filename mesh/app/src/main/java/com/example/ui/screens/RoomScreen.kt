@@ -817,7 +817,7 @@ private fun NewConversationDialog(
                     label = { Text("Chat Name (optional)") },
                     placeholder = {
                         Text(
-                            if (mode == ThreadMode.AGENT_DM) "e.g. P920 & Laptop"
+                            if (mode == ThreadMode.AGENT_DM) "e.g. Workstation & Laptop"
                             else "e.g. Project Help"
                         )
                     },

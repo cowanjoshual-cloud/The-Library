@@ -21,12 +21,15 @@ $root = Join-Path $env:LOCALAPPDATA 'HermesMesh'
 $taskName = if ($Backend -eq 'copilot') { 'Agent-Mesh Copilot Bridge' } elseif ($Backend -eq 'codex') { "Agent-Mesh Codex Bridge ($Name)" } else { 'Hermes Mesh Bridge' }
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 
-$available = & $python -c 'import importlib.util,sys; print(sys.version_info >= (3,11) and importlib.util.find_spec(''websockets'') is not None)'
+& $python -c 'import sys; sys.exit(sys.version_info < (3,11))'
+if ($LASTEXITCODE -ne 0) { throw 'The Library requires Python 3.11 or later. Pass -PythonPath to select it.' }
+
+$available = & $python -c 'from importlib.metadata import distributions; print(any(d.name.lower() == ''websockets'' and 14 <= int(d.version.split(''.'')[0]) < 18 for d in distributions()))'
 if ($available -ne 'True') {
     & $python -m venv (Join-Path $root 'venv')
     if ($LASTEXITCODE -ne 0) { throw 'Could not create a Python environment for the bridge.' }
     $python = Join-Path $root 'venv\Scripts\python.exe'
-    & $python -m pip install 'websockets>=14,<17'
+    & $python -m pip install 'websockets>=14,<18'
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the bridge dependency.' }
 }
 $pythonw = Join-Path (Split-Path $python) 'pythonw.exe'
@@ -49,7 +52,7 @@ $action = New-ScheduledTaskAction -Execute $pythonw -Argument $actionArgs -Worki
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName $taskName -Description "Connect this signed-in $Backend CLI to the private Agent-Mesh room" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+Register-ScheduledTask -TaskName $taskName -Description "Connect this signed-in $Backend CLI to the private The Library room" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $taskName
 
 $web = [UriBuilder]::new($Room)
@@ -57,6 +60,6 @@ $web.Scheme = if ($Room.Scheme -eq 'wss') { 'https' } else { 'http' }
 $web.Port = $Room.Port
 $web.Path = '/'
 $web.Query = ''
-$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Agent-Mesh.url'
+$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\The Library.url'
 Set-Content -LiteralPath $shortcut -Value @('[InternetShortcut]', ('URL=' + $web.Uri.AbsoluteUri)) -Encoding ASCII
-Write-Output "Started the $Backend bridge for $Name in Agent-Mesh. Log: $log"
+Write-Output "Started the $Backend bridge for $Name in The Library. Log: $log"

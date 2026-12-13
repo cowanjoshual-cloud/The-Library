@@ -86,7 +86,7 @@ fun AuthSplashScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var operatorName by rememberSaveable(initialOperatorName) {
-        mutableStateOf(initialOperatorName.ifBlank { "Josh" })
+        mutableStateOf(initialOperatorName.ifBlank { "You" })
     }
     var isAuthenticating by remember { mutableStateOf(false) }
     var checkingAutoSignIn by remember { mutableStateOf(currentUser == null) }
@@ -113,7 +113,7 @@ fun AuthSplashScreen(
     }
 
     val launchSignIn: () -> Unit = {
-        val cleanName = operatorName.trim().ifBlank { "Josh" }
+        val cleanName = operatorName.trim().ifBlank { "You" }
         if (currentUser != null) {
             onConfirmAndBoot(cleanName, currentUser)
         } else {
@@ -171,7 +171,7 @@ fun AuthSplashScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = stringResource(R.string.splash_title),
+                    text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.headlineSmall,
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
@@ -292,7 +292,7 @@ fun AuthSplashScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (currentUser != null) {
-                                    stringResource(R.string.splash_continue_cta, operatorName.trim().ifBlank { "Josh" })
+                                    stringResource(R.string.splash_continue_cta, operatorName.trim().ifBlank { "You" })
                                 } else {
                                     stringResource(R.string.splash_signin_cta)
                                 },

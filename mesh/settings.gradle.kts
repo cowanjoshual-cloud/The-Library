@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Agent-Mesh"
+rootProject.name = "The Library"
 
 include(":app")

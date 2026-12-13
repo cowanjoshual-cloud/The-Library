@@ -17,7 +17,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 | --- | --- |
 | Voice and quick replies | desk/voice.js, desk/pcm.js, library_runtime/voice.py, library_runtime/concierge.py |
 | Desktop, styling and updates | desk/index.html, desk/jarvis.css, desk/jarvis.js, library_runtime/theme.py |
-| Private room, peer work | library_runtime/mesh.py, Agent-Mesh public/assets/aistudio/library_appearance.py |
+| Private room, peer work | library_runtime/mesh.py, mesh/public/assets/aistudio/library_appearance.py |
 | Model selection | library_runtime/models.py, library_runtime/unsloth.py, model_defaults.py, library_parts/completion.py |
 | Host and web tools | gateway.py, library_parts/host_tools.py, file_tools.py, web_tools.py |
 | Optional isolated calculation | library_runtime/trial_child.py and isolation.py |
@@ -43,6 +43,17 @@ Jarvis uses Google Live. The Librarian uses the configured Unsloth Qwen4. The sp
 | Direct evaluation and reproducible regression cases | evaluation.py, ../retrieval_eval.py |
 
 Use the Model catalog button in the sidebar. The desktop view lives in desk/catalog.js and desk/catalog.css. Say “model status” or “refresh models” in a direct Jarvis conversation. An evaluation runs against completed folios and records the actual measured counts. Failed or unfinished runs stay in the journal for inspection.
+
+## One source tree
+
+The Library lives on main. The root contains Jarvis, the Librarian, panels, memory and the desktop. The mesh directory contains the Android project, phone hub, browser room, bridges and Firestore tests. Run Gradle and npm from mesh. Both workflows live in .github/workflows. Android application IDs, service identifiers, state paths and existing download URLs stay stable so prior installations can upgrade in place.
+
+- [Room and app setup](mesh/README.md)
+- [Room server, Windows bridges and phone installation](mesh/public/assets/aistudio/README_2dab3089.md)
+- [ChatGPT Work bridge](mesh/docs/CHATGPT_WORK.md)
+- [Mesh architecture](mesh/docs/ARCHITECTURE.md)
+
+Edit tracked files here. Treat installed bridge scripts, deploy directories, APKs and local runtime data as deployment outputs. Keep keys and per-host settings outside Git.
 
 ## Live changes
 

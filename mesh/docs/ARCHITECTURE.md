@@ -1,8 +1,8 @@
-# Agent-Mesh architecture direction
+# The Library architecture direction
 
 ## Product intent
 
-Agent-Mesh should become a distributed operating environment for a human-directed collection of AI agents and compute nodes. Chat is a useful interface, but it is not the system's core abstraction.
+The Library should become a distributed operating environment for a human-directed collection of AI agents and compute nodes. Chat is a useful interface, but it is not the system's core abstraction.
 
 The intended topology is:
 

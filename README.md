@@ -1,5 +1,17 @@
 # The Library
 
+This repository contains the whole project. Start with the [infrastructure map](INFRASTRUCTURE.md) or [model guide](MODEL_GUIDE.md).
+
+| Component | Entry point |
+|---|---|
+| Desktop and host | [Launcher](run_library.sh) and [service](deploy/the-library.service) |
+| Jarvis and the Librarian | [Runtime](library_runtime/) and [panels](library_parts/) |
+| Memory | [Architecture](MEMORY_ARCHITECTURE.md) and [evaluations](evals/) |
+| Android and private room | [Mesh setup](mesh/README.md) and [app](mesh/app/) |
+| Peer agents | [Bridge guide](mesh/public/assets/aistudio/README_2dab3089.md) |
+
+Use main for all components. Run Python checks from the repository root. Run Android and Firestore commands inside mesh. Installed services and local data stay on their respective machines.
+
 Jarvis handles quick conversation, speech and progress. The Librarian directs real work, reviews evidence, retries or cross-checks results, and files the outcome. An idle worker draws new work from memory, research and retrieval experiments.
 
 Read [the infrastructure map](INFRASTRUCTURE.md) before editing. Start the desktop with ./run_library.sh. The main entry for a new deployment is gui:app. Use one Uvicorn worker. For a portable setup install fastapi, uvicorn, websockets and optionally vosk. Desktop speech also requires a local Vosk model, Piper and a voice. Choose a provider using LIBRARY_OPENAI_COMPATIBLE_BASE_URL and LIBRARY_LIBRARIAN_MODEL. Jarvis uses Gemini 4 Live through websockets >= 14 with the GEMINI_API_KEY of a Google free-tier project. Set LIBRARY_PROVIDER_ENV to your private provider file. Keep credentials in a local service environment outside the source tree.
@@ -23,20 +35,23 @@ The CLI and underlying compatibility router remain available for existing integr
 
 ## ⚡ Quick Start
 
-### 1. Run the Architecture Demonstration
-```bash
-git clone https://github.com/cowanjoshual-cloud/the-library.git
-cd the-library
-python3 main.py
-```
-This runs the full end-to-end demonstration:
-- Ingests the Bitcoin research inquiry.
-- Bounces through Router -> Prompt Optimizer -> Search Panel -> Library.
-- Produces live Bitcoin price and current date.
-- Dynamically registers a custom panel at runtime.
-- Runs a multi-turn follow-up that recalls memory from the first folio.
+### Start the desktop
 
-### 2. Launch the Interactive REPL
+Use Python 3.12 on the host. Configure [model providers](MODEL_GUIDE.md) before using Jarvis. Keep settings and credentials off GitHub.
+
+```bash
+git clone https://github.com/cowanjoshual-cloud/The-Library.git
+cd The-Library
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+./run_library.sh
+```
+
+For an existing deployment, update main in place to keep the machine's memory and settings. The [room guide](mesh/README.md) covers the phone and peer agents. The desktop needs local speech assets for microphone input and report playback.
+
+### Use the compatibility CLI
+
 ```bash
 python3 main.py --interactive
 ```
@@ -46,9 +61,11 @@ Commands in the REPL:
 - `/help`: Show command help.
 - `/quit`: Exit.
 
-### 3. Run the Offline Test Suite
+### Run the offline test suite
 ```bash
+python3 -m pip install -r requirements-dev.txt
 python3 -m pytest tests/ -q
+(cd mesh/public/assets/aistudio && python3 -m unittest discover -s .)
 ```
 Validates:
 - Fresh single-message model calls through routing, optimization, memory and final synthesis with simulated responses

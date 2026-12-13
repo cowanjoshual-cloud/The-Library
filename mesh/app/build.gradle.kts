@@ -24,8 +24,8 @@ android {
     applicationId = "com.aistudio.applet.qejzun"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "7.0"
+    versionCode = 8
+    versionName = "8.0"
     manifestPlaceholders["appLabel"] = "@string/app_name"
     buildConfigField("boolean", "PRIVATE_ROOM_ONLY", "false")
     val privateMeshRoomUrl = providers.gradleProperty("privateMeshRoomUrl").orElse("").get()
@@ -65,7 +65,7 @@ android {
     debug {
       if (sideBySidePrivate) {
         applicationIdSuffix = ".private"
-        manifestPlaceholders["appLabel"] = "Agent-Mesh Private"
+        manifestPlaceholders["appLabel"] = "@string/app_name_private"
         buildConfigField("boolean", "PRIVATE_ROOM_ONLY", "true")
       }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in

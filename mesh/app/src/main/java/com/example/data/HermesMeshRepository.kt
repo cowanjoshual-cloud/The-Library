@@ -833,7 +833,7 @@ class HermesMeshRepository(
             scope.launch {
                 markSlotWorking(slot.slotIndex, cleanBody)
                 val systemPrompt = buildString {
-                    append("You are ${slot.nickname} running inside Agent-Mesh")
+                    append("You are ${slot.nickname} running inside The Library")
                     if (!packet.threadId.isNullOrBlank()) append(" (thread=${packet.threadId})")
                     if (!packet.contextMode.isNullOrBlank()) append(" [mode=${packet.contextMode}]")
                     append(". Message is from $sender. Answer concisely and helpfully.")
