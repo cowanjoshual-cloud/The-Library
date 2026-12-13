@@ -1,3 +1,4 @@
+import com.google.gms.googleservices.GoogleServicesPlugin.GoogleServicesPluginConfig
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
 plugins {
@@ -5,11 +6,19 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
-  alias(libs.plugins.google.services)
+  alias(libs.plugins.google.services) apply false
   alias(libs.plugins.kotlin.serialization)
 }
 
 val sideBySidePrivate = providers.gradleProperty("sideBySidePrivate").orNull == "true"
+
+// Disabled tasks still contribute stale generated resources when switching editions.
+if (!sideBySidePrivate) {
+  pluginManager.apply("com.google.gms.google-services")
+  extensions.configure<GoogleServicesPluginConfig> {
+    missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN
+  }
+}
 
 android {
   namespace = "com.example"
@@ -96,8 +105,6 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
-
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
@@ -157,10 +164,4 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
-}
-
-
-// The private room runs on the operator's mesh without Firebase.
-if (sideBySidePrivate) {
-  tasks.matching { it.name == "processDebugGoogleServices" }.configureEach { enabled = false }
 }

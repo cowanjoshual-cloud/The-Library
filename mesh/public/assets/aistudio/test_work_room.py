@@ -1,9 +1,10 @@
 import asyncio
+from contextlib import ExitStack
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest import IsolatedAsyncioTestCase
+from unittest import IsolatedAsyncioTestCase, skipUnless
 
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
@@ -13,10 +14,11 @@ from work_room import run_room
 
 
 class WorkRoomTest(IsolatedAsyncioTestCase):
+    @skipUnless(hasattr(asyncio, "start_unix_server"), "ChatGPT Work uses a local Unix socket")
     async def test_address_and_reply(self):
-        with TemporaryDirectory() as root:
+        with TemporaryDirectory() as root, ExitStack() as cleanup:
             history = History(Path(root) / "room.sqlite")
-            self.addCleanup(history.close)
+            cleanup.callback(history.close)
             name = "ChatGPT-Work"
             room = Room(history, [name])
             async with serve(room.connect, "127.0.0.1", 0) as server:

@@ -1,4 +1,4 @@
-"""Failover and federation acceptance tests for the The Library room.
+"""Failover and federation acceptance tests for The Library room.
 
 JournalTests pins the mesh_peer.Journal contract; HistoryPeerTests (issue #4
 piece P2) re-points those scenarios at History; MeshIntegrationTests (issue #4
@@ -15,6 +15,7 @@ ReplyOutbox unit tests (test_bridge).
 """
 
 import asyncio
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -322,9 +323,9 @@ class HistoryPeerTests(unittest.TestCase):
     """
 
     def test_peer_page_cursors_and_gap_detection(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as files:
             history = History(Path(directory) / "history.sqlite")
-            self.addCleanup(history.close)
+            files.callback(history.close)
             self.assertEqual([], history.peer_page("peer-a", 0, "")["messages"])
             for index in range(30):
                 history.save({"id": str(index), "body": str(index)})
@@ -355,9 +356,9 @@ class HistoryPeerTests(unittest.TestCase):
             self.assertTrue(ahead["gap"])
             self.assertTrue(any("peer-a" in line for line in logs.output))
             # Applying a page to another room stores it once, idempotently.
-            with tempfile.TemporaryDirectory() as other:
+            with tempfile.TemporaryDirectory() as other, ExitStack() as cleanup:
                 receiver = History(Path(other) / "receiver.sqlite")
-                self.addCleanup(receiver.close)
+                cleanup.callback(receiver.close)
                 added = receiver.apply_peer_page(third["messages"], "source", third["cursor"], third["epoch"])
                 self.assertEqual([str(index) for index in range(24, 30)], [event["id"] for event in added])
                 self.assertEqual([], receiver.apply_peer_page(third["messages"], "source", third["cursor"],

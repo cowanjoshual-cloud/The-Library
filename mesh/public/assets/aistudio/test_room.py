@@ -1,4 +1,4 @@
-"""Protocol and persistence tests for the The Library room."""
+"""Protocol and persistence tests for The Library room."""
 
 import asyncio
 import json

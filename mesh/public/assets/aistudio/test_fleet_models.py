@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import ExitStack
 import json
 import tempfile
 import unittest
@@ -44,11 +45,11 @@ class FleetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(room.roster()[0]["last_model"], "actual-model")
 
     async def test_bridge_rechecks_catalog_and_uses_a_separate_session_for_selected_model(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
             root = Path(directory)
             (root / "diagram.png").write_bytes(b"test")
             state = RoomState(root / "room.db", "Home", "ws://room/ws")
-            self.addCleanup(state.db.close)
+            cleanup.callback(state.db.close)
             state.identify("room")
             state.remember("normal-room-session", 0)
             fleet = FleetState(root / "catalog.json", root)
