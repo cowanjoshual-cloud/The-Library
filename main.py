@@ -172,7 +172,9 @@ class TheLibrary:
         return self.panel_registry.modify(panel_id, **updates)
 
     def remove_panel(self, panel_id: str) -> bool:
-        """Removes a panel from the agent at runtime."""
+        """Removes a custom extension without modifying core source."""
+        if self.panel_registry.is_core_panel(panel_id):
+            return False
         import hot_panels
         hot_panels.remove(panel_id)
         return self.panel_registry.remove(panel_id)

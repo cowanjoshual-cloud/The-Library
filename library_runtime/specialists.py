@@ -14,7 +14,11 @@ TOOLS = """Return JSON with one tool and args. Never invent output. Supported fo
 web_fetch_page {url}, web_search {query}, papers {query}, terminal_execute {command,cwd?,timeout?},
 file_list {path}, file_read {path}, file_write {path,content}, code_execute {code},
 trial {code} for isolated calculations, system_info {}, memory {action:recall|search_documents|refresh,query},
-self_modifier {action:read_source|apply_patch|write_source,path,old?,new?,content?},
+self_modifier {action:list_source|read_source,path?} for inspection of core source,
+blue_green {action:status|rehearse|promote|rollback,changes?,receipt?} for core changes.
+For rehearse pass changes [{"path":"...", "old":"unique exact text", "new":"..."}] or
+[{"path":"...", "content":"complete file"}]. A passing receipt is required for promotion.
+Promote/rollback only select the next launch; no restart or hot reload takes place.
 mesh {target,task} to delegate a requested peer task, consolidate {}, archive_cold {}, evaluate {}, model_catalog {}, assessment {finding} for a reasoned cross-check only,
 appearance {accent?,background?,panel?,text?,chatSize?,buttonSize?,inputSize?} for live styling.
 Use #rrggbb hex colors and integer pixel sizes. For a color/font change choose appearance.
@@ -48,8 +52,8 @@ def _saved_panel_models():
     live under its "panels" section (panel_id -> model string).
     """
     import json
-    from .models import ROOT
-    path = ROOT / "config/models.json"
+    from .local_config import config_path
+    path = config_path("models.json")
     try:
         data = json.loads(path.read_text()) if path.exists() else {}
         saved = data.get("panels", {}) if isinstance(data, dict) else {}

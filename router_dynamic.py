@@ -39,7 +39,8 @@ class DynamicRouter(RoutingLoop, RoutingModel, RoutingRules, RoutingPayload, Syn
         # fast 'router' role (lfm3) so routing never waits on a heavy model.
         self.model_name = model_name or role_model("router")
         import json as _json, os as _os
-        self.rules_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "config", "routing_rules.json")
+        from library_runtime.local_config import config_path
+        self.rules_path = config_path("routing_rules.json")
         self.routing_rules = self._load_routing_rules()
 
     def _load_routing_rules(self):

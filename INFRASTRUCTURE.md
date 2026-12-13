@@ -68,3 +68,48 @@ Use the desktop launcher or http://127.0.0.1:8765 on the Library machine. The P9
 Host processes inherit the ordinary operating system account. They can change real data. The trial tool instead starts a disposable Linux child with a minimal system-call allowlist, no filesystem opens or network access, and preloaded math libraries. This is intended for small pure calculations. Do not treat the ordinary code runner as isolated. Keep incoming control private. Internet access is outbound and independent of the room.
 
 To test without changing personal memory, use a separate source checkout and LIBRARY_HOME. Disable initiatives with LIBRARY_IDLE_SECONDS=0, omit the mesh environment, and run python3 -m pytest -q tests. Check the active index with DocumentRAG.status and a source query. Never clear personal folios to reset a test.
+
+### Blue/Green core upgrades
+
+The Librarian can inspect source freely. For a core edit it must use the
+`blue_green` panel instead of rewriting or reloading the serving checkout.
+This workflow does not change open-host filesystem, shell, account, or network
+access. It is not enforcement against somebody using a raw terminal, Python,
+or direct filesystem access to change system state.
+
+1. Send `blue_green {action:"rehearse",changes:[{path,old,new}]}` (replace a
+   unique exact string), or supply `{path,content}` for an entire source file.
+   Up to sixteen bounded edits are tested together. The original Blue checkout
+   must match its tracked Git commit exactly, or be a verified retained release.
+2. Green boots the actual ASGI app and runs the baseline regression tests in a
+   disposable Linux bubblewrap namespace with no external network, real home,
+   provider credentials, production folios, or production index. Changed tests
+   also get their own run. Only the isolated candidate and read-only system and
+   Python dependency trees are mounted. Python runtime and test dependencies
+   must already be installed. A missing tool, blocked user/network namespace,
+   failed boot, or failing test produces no approval receipt and no unsandboxed
+   fallback. A passing result is bound to the tested source, current baseline
+   and selection; receipts are single-use, in-memory, and expire after 30
+   minutes.
+3. Review the result. Deliberately send `{action:"promote",receipt}` to keep the
+   tested candidate in a separate release and select it for the next supported
+   launch. This never edits or reloads the serving source, restarts a service,
+   pushes to GitHub, or switches an in-flight request. `{action:"status"}`
+   reports the running source and next-launch selection.
+4. Decide separately whether and when to restart. `launch_library.py` validates
+   the selected release before starting it with the same persistent Library
+   data and live operator settings. The standalone launcher and **repository
+   unit template** use it; a previously installed unit that still directly
+   invokes Uvicorn will ignore the selection until its operator adopts the
+   updated launcher. Do not make that deployment change automatically.
+5. `{action:"rollback"}` selects the previous source for the next launch.
+   If the app cannot start, run `python launch_library.py --rollback-release`
+   from stable Blue with the same `LIBRARY_HOME`. This does not restore mutated
+   runtime data or reverse schema migrations. Keep a backup before adopting a
+   release that changes persistent data.
+
+Green releases are runtime data under `library/.blue-green/`, not a second Git
+repository. Inactive release trees are excluded from normal document indexing.
+Mutable custom panels and model/routing preferences use separate Library data
+directories. Only tracked baseline source is copied to Green; local overlays and
+provider accounts are intentionally not part of rehearsal.
