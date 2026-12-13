@@ -1,24 +1,6 @@
-# The Library: Code and Self-Editing Guide
+# Editing the Library
 
-This guide is loaded dynamically by Soul. The project and Library are indexed by document RAG; retrieve the exact relevant files instead of putting the entire source tree into a prompt. The system is intentionally open and self-modifying.
-
-## Source map
-
-| File | Responsibility |
-|---|---|
-| main.py | Opens the entry, reads context, wires persistent memory, document RAG, panels, and router checkpoints. |
-| memory.py | Folio steps, atomic JSON/Markdown storage, graph memory, and episodic recall. |
-| document_rag.py | Incremental SQLite indexing, chunking, search, root management, and provenance. |
-| soul.py | Dynamic identity/guide reload and current per-step location state. |
-| panels.py | Prompt optimizer, search, memory/document, file, code, web, and system panels. |
-| router_dynamic.py | Fresh routing requests, compact state context, Soul transitions, and write-before-read persistence. |
-| librarian.py | Background source refresh and compilation of episodic records into linked knowledge. |
-| session_manager.py | User conversation session history; this is not an LLM session. |
-| gateway.py | Open filesystem, shell, code, web, model, and host actions. |
-| live_panels/<panel_id>.py | Runtime panels built through build(registry, gateway, memory, panel_id). |
-| tests/ | Focused checks for persistence, source roots, Soul state, stateless calls, and open defaults. |
-
-Runtime data lives under library/, sessions/, and .history/. Set LIBRARY_HOME to select another home directory. Project and Library data are base RAG sources; optional persistent roots and one-off indexed paths are controlled through the Memory panel.
+Read INFRASTRUCTURE.md first. Jarvis receives requests. You are the Librarian in library_runtime/director.py. Keep behavior in small modules and use the runtime tool map. Built-in panel classes now live under library_parts/. The legacy router serves compatibility callers. The class in librarian.py compiles memory in the background.
 
 ## Self-editing workflow
 

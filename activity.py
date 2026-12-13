@@ -9,7 +9,7 @@ import os
 import threading
 import time
 
-ACTIVITY_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library", "activity")
+ACTIVITY_DIR = os.path.join(os.getenv("LIBRARY_HOME") or os.path.dirname(os.path.abspath(__file__)), "library", "activity")
 _lock = threading.Lock()
 
 

@@ -23,22 +23,22 @@ class TheLibrary:
     """
     def __init__(self, base_dir: Optional[str] = None):
         self.base_dir = os.path.abspath(base_dir or os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.abspath(__file__)))
-        
+
         # 1. Open Memory Core (Markdown-backed)
         self.memory = TheLibraryMemory(storage_dir=os.path.join(self.base_dir, "library"))
         self.document_rag = DocumentRAG(project_root=os.path.dirname(os.path.abspath(__file__)), storage_dir=self.memory.storage_dir)
-        
+
         # 2. Infrastructure & Model Discovery
         self.model_registry = ModelRegistry()
         self.gateway = ToolGateway()
         self.lora_manager = LoRAManager(base_dir=self.base_dir)
-        
+
         # 3. Decoupled Panel System (can be modified and added at runtime)
         self.panel_registry = PanelRegistry(self.model_registry, self.gateway, memory=self.memory, document_rag=self.document_rag)
-        
+
         # 4. Session Manager
         self.session_manager = SessionManager(self.memory)
-        
+
         # 5. Dynamic Router (handles the bouncing coordination loop)
         self.router = DynamicRouter(self.gateway, self.panel_registry)
 
@@ -149,7 +149,7 @@ class TheLibrary:
         return {"id": record["id"], "content": record["content"], "type": record["type"],
                 "status": record["status"], "already_recorded": False}
 
-    def process_input(self, session_name: str, user_input: str, model: Optional[str] = None) -> Dict[str, Any]:
+    def process_input(self, session_name: str, user_input: str, model: Optional[str] = None, *, directed=False, progress=None) -> Dict[str, Any]:
         """
         Processes user input following The Library's architecture:
         1. Chat input arrives -> sends to The Library.
@@ -209,17 +209,30 @@ class TheLibrary:
             return context_data
 
         # Step 4: Route through the Dynamic Router & Bouncing Coordination Loop
-        print(f" [Library] Dispatching entry to Prompt Router for panel coordination...")
-        coord_result = self.router.coordinate_entry(
-            entry=entry,
-            session_history=session.get_recent_history(max_turns=4) if hasattr(session, "get_recent_history") else session.history[-4:],
-            synthesis_model=model,
-            checkpoint=checkpoint
-        )
+        print(" [Library] Starting Librarian review." if directed else " [Library] Starting legacy router.")
+        if directed:
+            from library_runtime.director import coordinate
+            try:
+                coord_result = coordinate(self, entry, checkpoint, model, progress)
+            except Exception as exc:
+                entry.status = "failed"
+                entry.synthesis = f"Work interrupted. {exc}"
+                coord_result = {"status": "failed", "final_answer": entry.synthesis}
+        else:
+            coord_result = self.router.coordinate_entry(
+                entry=entry,
+                session_history=session.get_recent_history(max_turns=4) if hasattr(session, "get_recent_history") else session.history[-4:],
+                synthesis_model=model,
+                checkpoint=checkpoint
+            )
 
         final_answer = coord_result.get("final_answer", "")
 
         # Persist the final folio and coalesce background index/compilation work.
+        if entry.status == "failed":
+            path = entry.save(self.memory.entries_dir)
+            return {"status": "failed", "entry_id": entry.id, "markdown_path": path,
+                    "steps_count": len(entry.steps), "final_answer": final_answer}
         entry_md_path = self.memory.save_entry(entry)
         memory_candidate = None
         memory_capture_error = None
@@ -427,4 +440,3 @@ if __name__ == "__main__":
             session_name="CryptoResearchSession",
             user_input="What was the price of bitcoin we just checked earlier?"
         )
-

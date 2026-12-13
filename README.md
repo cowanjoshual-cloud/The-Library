@@ -1,64 +1,10 @@
-# 🏛️ The Library
+# The Library
 
-> **An Agent Architecture Centered on an Open, Trackable Library of Memory and Decoupled Panels.**
+Jarvis handles quick conversation, speech and progress. The Librarian directs real work, reviews evidence, retries or cross-checks results, and files the outcome. An idle worker draws new work from memory, research and retrieval experiments.
 
----
+Read [the infrastructure map](INFRASTRUCTURE.md) before editing. Start the desktop with ./run_library.sh. The main entry for a new deployment is gui:app. Use one Uvicorn worker. For a portable setup install fastapi, uvicorn, websockets and optionally vosk. Desktop speech also requires a local Vosk model, Piper and a voice. Choose a provider using LIBRARY_OPENAI_COMPATIBLE_BASE_URL and LIBRARY_LIBRARIAN_MODEL. A separate local OpenAI-compatible endpoint at LIBRARY_JARVIS_URL can handle quick chat. Keep credentials in a local service environment outside the source tree.
 
-The canonical source is [cowanjoshual-cloud/the-library on main](https://github.com/cowanjoshual-cloud/the-library/tree/main). Start new work from main. Keep personal sessions, memory stores and local document roots out of Git.
-
-## 💡 The Philosophy & Vision
-
-Traditional agent architectures dump the entire conversation history along with a huge array of tools (JSON schemas) directly into a single LLM prompt. This creates context clutter, hallucinations, fragile reasoning, high token costs, and opaque black-box execution.
-
-**The Library flips this paradigm:**
-1. **The Agent IS the Library**: Memory is not an opaque vector database or hidden cache. Instead, the agent is a living, open library of human-readable Markdown folios (`library/entries/*.md`).
-2. **Every Step is Logged**: Not just input and output, but **every single step in between and how it functioned** is written into the active Markdown folio.
-3. **Decoupled Panels (No Tool Dumps)**: Capabilities (web search, prompt optimization, model selection, code execution) are isolated into independent **Panels** that can be added and modified dynamically from within the agent program. The LLM never sees a massive tool dump.
-4. **Stateful "Bounce Back and Forth" Coordination**: 
-   - A user prompt arrives and goes to **The Library**.
-   - The Library's goal is to **complete the Library Entry**.
-   - The Library recalls relevant prior folios/nodes from memory and adds them to the entry.
-   - The entry is dispatched to the **Prompt Router**.
-   - The Router bounces the task to the **Prompt Optimizer Panel**, which isolates the exact targeted query (e.g., recognizing that while conversational preamble is good context, the downstream search panel only needs `"current price of bitcoin"`).
-   - The Router bounces the optimized query to the **Search Panel**, which retrieves live data without the core LLM ever dealing with raw search tools.
-   - The Search Panel returns the exact response:
-     ```text
-     Todays price of bitcoin **November 2, 2026** is $76,727.89
-     ```
-   - The Library synthesizes the entry, closes the folio, and saves the open Markdown document to disk.
-
----
-
-## 🧠 Autonomous Router & Model Strategy (24GB VRAM Budget)
-
-The Router is an autonomous reasoning coordinator:
-- **No Hardcoded If/Else Trajectories**: At each bounce, the Router inspects the active `LibraryEntry`, reflects on what prior panels returned, decides the next panel and payload, and self-corrects if a panel fails.
-- **VRAM Efficiency**: The Router runs on a lightweight model (`qwen3.5:2b`, occupying only **2.8 GB VRAM**). This leaves **>21 GB of your 24GB VRAM** completely free for heavier reasoning or synthesis models (e.g. 14B/27B) or parallel panel workers.
-- **Why not `d3:4b`?**: `d3:4b` in Ollama is configured with a specialized classification/decision renderer (meant for single boolean questions like `--ask "Is this a refund?"`), whereas `qwen3.5:2b` or `lfm3:latest` (1.1 GB) handle structured JSON trajectory routing and reflection natively.
-
----
-
-## 📂 Project Architecture
-
-```
-the-library/
-├── main.py                 # Central orchestrator: 'TheLibrary' agent and interactive CLI
-├── memory.py               # Durable JSON/Markdown folios and episodic graph memory
-├── memory_ledger.py        # Provenance-linked typed memories and reversible lifecycle events
-├── document_rag.py         # Incremental SQLite FTS5 / lexical source retrieval
-├── soul.py                 # Dynamic identity and per-panel working state
-├── router_dynamic.py       # Fresh stateless routing with write-before-read checkpoints
-├── panels.py               # Memory, RAG, search, code, filesystem and system panels
-├── gateway.py              # Open ToolGateway for host and external capabilities
-├── session_manager.py      # Session management with JSON and Markdown transcript logs
-├── model_registry.py       # Local GGUF and Ollama model capability discovery
-├── test_suite.py           # Verification test suite (5 comprehensive suites)
-└── library/
-    ├── entries/            # Human-readable Markdown folios for every interaction
-    └── sessions/           # Session indexes and conversation graphs
-```
-
----
+The CLI and underlying compatibility router remain available for existing integrations. The Jarvis desktop uses the reviewed workflow.
 
 ## 🎛️ Built-in Core Functional Panels
 
@@ -124,7 +70,7 @@ The gateway and self-modifier are open by default. Project-only behavior is an e
     # Optional project-only gateway and self-modifier behavior
     LIBRARY_OPEN_ACCESS=0 LIBRARY_ALLOW_OUTSIDE_PROJECT=0 python3 main.py
 
-The GUI binds to 127.0.0.1:8765 by default. Set LIBRARY_GUI_HOST=0.0.0.0 only when you intend to expose it through your network and have arranged access controls.
+The GUI binds to 127.0.0.1:8765 by default. Use the private room to reach Jarvis remotely.
 
 Python and shell commands run with the host user's privileges. Their gateway switches inherit the current open access mode unless explicitly set. Open access can be switched off and back on at runtime. These controls do not isolate self-modifying code. Keep the unauthenticated GUI private.
 

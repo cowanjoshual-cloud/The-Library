@@ -23,6 +23,8 @@ jobs:
       - name: Run focused memory and access tests
         run: >-
           python -m pytest -q
+          tests/test_director.py
+          tests/test_host_modes.py
           tests/test_document_rag.py
           tests/test_memory_persistence.py
           tests/test_memory_graph.py

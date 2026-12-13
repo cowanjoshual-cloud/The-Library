@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>The Library</title>
+<link rel="stylesheet" href="/desk/base.css">
+<link rel="stylesheet" href="/desk/jarvis.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="col">
+    <header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg><h1>The Library</h1><span class="badge" id="health">…</span></header>
+    <main>
+      <div class="section-title">Panels</div>
+      <div class="list" id="panels"></div>
+      <div class="section-title">Add panel</div>
+      <div class="panel-form">
+        <input id="p-id" placeholder="panel_id"/>
+        <input id="p-name" placeholder="display name"/>
+        <input id="p-desc" placeholder="description"/>
+        <input id="p-caps" placeholder="capabilities (comma)"/>
+        <button class="btn" onclick="addPanel()">Register</button>
+      </div>
+  <!-- entries list removed; access via Librarian panel -->
+    </main>
+  </aside>
+  <section class="col">
+    <header><button class="btn ghost" id="panelsButton">Panels</button>
+      <h1>Jarvis</h1><span class="badge" id="mesh">Mesh</span>
+      <button class="btn ghost" id="pauseWork">Pause idle work</button></header>
+    <div class="chat" id="chatView" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="messages" id="messages"></div>
+    </div>
+    <div id="panelView" style="display:none;flex:1;overflow:auto;padding:14px"></div>
+    <div id="voiceBar"><button class="btn ghost" id="listen">Voice</button>
+      <button id="quiet" class="btn ghost" hidden>Mute</button><span id="heard"></span></div>
+      <div id="status" class="status" style="padding:4px 8px;font-size:12px;color:var(--muted)"></div>
+      <div class="composer">
+        <input id="inp" placeholder="Ask Jarvis…" onkeydown="if(event.key==='Enter')send()"/>
+        <button class="btn ghost" onclick="send(true)">Assign work</button>
+        <button class="btn" id="sendbtn" onclick="send()">Send</button>
+      </div>
+  </section>
+  <div class="right col">
+    <header><h1>The Librarian</h1><button id="home" class="btn ghost">Overview</button></header>
+    <main id="panelManager" style="overflow:auto;padding:14px">
+      <div id="folio"></div>
+    </main>
+  </div>
+</div>
+<script src="/desk/navigation.js"></script>
+<script src="/desk/editor.js"></script>
+<script src="/desk/forms.js"></script>
+<script src="/desk/tools.js"></script>
+<script src="/desk/records.js"></script>
+<script src="/desk/activity.js"></script>
+<script src="/desk/voice.js"></script>
+<script src="/desk/jarvis.js"></script>
+</body></html>

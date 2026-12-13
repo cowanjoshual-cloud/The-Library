@@ -14,13 +14,15 @@ _COMPAT_MODEL_ENV = "LIBRARY_OPENAI_COMPATIBLE_MODEL"
 
 def compatible_base_url() -> Optional[str]:
     """Return an explicitly configured OpenAI-compatible API base URL."""
-    base = os.environ.get(_COMPAT_BASE_ENV, "").strip().rstrip("/")
+    from library_runtime.models import provider
+    base = provider()[0]
     return base or None
 
 
 def compatible_api_key() -> Optional[str]:
     """Return the optional provider credential without logging or persisting it."""
-    key = os.environ.get(_COMPAT_KEY_ENV, "").strip()
+    from library_runtime.models import provider
+    key = provider()[1]
     return key or None
 
 
@@ -52,7 +54,7 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
 def default_model(refresh: bool = False) -> Optional[str]:
     """Select from the configured provider, or Ollama when none is configured."""
     if compatible_base_url():
-        explicit = os.environ.get(_COMPAT_MODEL_ENV, "").strip()
+        explicit = os.getenv("LIBRARY_LIBRARIAN_MODEL") or os.environ.get(_COMPAT_MODEL_ENV, "").strip()
         if explicit:
             return explicit
         models = _compatible_model_ids(refresh=refresh)
@@ -89,7 +91,7 @@ def role_model(role: str) -> Optional[str]:
         name = roles.get("universal")
 
     if compatible_base_url():
-        explicit = os.environ.get(_COMPAT_MODEL_ENV, "").strip()
+        explicit = os.getenv("LIBRARY_LIBRARIAN_MODEL") or os.environ.get(_COMPAT_MODEL_ENV, "").strip()
         if explicit:
             return explicit
         available = _compatible_model_ids()

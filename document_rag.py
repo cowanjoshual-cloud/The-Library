@@ -269,6 +269,21 @@ class DocumentRAG:
             for current, dirs, files in os.walk(root, followlinks=False):
                 dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
                 for filename in files:
+                    # Runtime snapshots duplicate old passages and leak unreviewed jobs into new requests.
+                    if current == self.storage_dir and filename in ("jobs.json", "graph_state.json", "appearance.json"):
+                        continue
+                    if current == os.path.join(self.storage_dir, "soul"):
+                        continue
+                    if current == os.path.join(self.storage_dir, "entries"):
+                        if filename.endswith(".json"):
+                            continue
+                        if filename.endswith(".md"):
+                            try:
+                                with open(os.path.join(current, filename), encoding="utf-8") as source:
+                                    if re.search(r"\| \*\*Status\*\* \| `(?:FAILED|IN PROGRESS)`", source.read(1200)):
+                                        continue
+                            except OSError:
+                                continue
                     path = os.path.realpath(os.path.join(current, filename))
                     suffix = os.path.splitext(filename)[1].lower()
                     if suffix not in _TEXT_SUFFIXES and suffix not in {".pdf", ".docx"}:

@@ -1,0 +1,43 @@
+# The Library on its host
+
+Jarvis is the point of contact. The Librarian is the decision maker. Each specialist can have its own model. The Library includes the machine, code, folios, knowledge, sources and working memory.
+
+## Follow a request
+
+1. A desktop send, microphone transcript or direct private-room message reaches library_runtime/concierge.py. Short conversation uses Jarvis. Assign work or /work forces a job. /chat forces conversation.
+2. library_runtime/queue.py writes the job to jobs.py before dispatch. It prioritizes people ahead of pending initiatives. One main worker owns the Librarian. Voice, chat and status stay available separately.
+3. main.py opens the folio. library_runtime/context.py writes before retrieval, rewrites Soul location and loads compact active claims, prior episodes and source excerpts. Each model request is fresh.
+4. library_runtime/director.py asks the Librarian to assign, retry, independently verify, accept or report a blocker. library_runtime/specialists.py defines coding, research, systems, archivist and reviewer. library_runtime/tools.py executes and records their concrete work. Evidence returns to the Librarian before acceptance. Review is a model judgment, not proof of correctness.
+5. The accepted folio enters memory. Failed work stays available for inspection. The desktop shows reports and the private room returns a reply tied to the original request. The room shares its transcript with its members.
+6. library_runtime/idle.py supplies starting points for autonomous work, using recent pages and previous results. The Librarian selects how to pursue them. Pause idle work stops new initiatives after the active job. A service restart preserves queued jobs and marks interrupted work for inspection before replay.
+
+## Find a component
+
+| Edit | Start here |
+| --- | --- |
+| Voice and quick replies | desk/voice.js, desk/pcm.js, library_runtime/voice.py, library_runtime/concierge.py |
+| Desktop, styling and updates | desk/index.html, desk/jarvis.css, desk/jarvis.js, library_runtime/theme.py |
+| Private room, peer work | library_runtime/mesh.py, Agent-Mesh public/assets/aistudio/library_appearance.py |
+| Model selection | library_runtime/models.py, library_runtime/unsloth.py, model_defaults.py, library_parts/completion.py |
+| Host and web tools | gateway.py, library_parts/host_tools.py, file_tools.py, web_tools.py |
+| Optional isolated calculation | library_runtime/trial_child.py and isolation.py |
+| New runtime panel | library_runtime/plugins.py, live_panels/<id>.py, panels.py |
+| Built-in panel | library_parts/panel_<name>.py |
+| Durable data | memory.py, library_parts/folios.py, graph_storage.py, graph_writes.py |
+| Search and learning | document_rag.py, memory_ledger.py, library_parts/recall.py, graph_evidence.py, tfidf.py |
+| Compilation, archive and datasets | librarian.py, library_parts/consolidation.py, articles.py, graph_links.py, dataset.py, training.py |
+| Compatibility router | router_dynamic.py, library_parts/routing_*.py and synthesis.py |
+
+## Live changes
+
+For a live visual change, coding stages a validated set of fields. The Librarian checks the proposal. Acceptance publishes library/appearance.json atomically. The browser follows changes while open, and the private room forwards supported fields to Android. Android scales text within its theme limits. The ordinary file and code tools remain available for larger edits.
+
+For a live Python panel, provide a build(registry, gateway, memory, panel_id) factory. Use the hotload action or panel editor. The new instance must build before replacing an existing one. Keep model assignments in config/panel_models.json. Use focused tests, verify the actual UI or output, and update this map. A change to an imported core module can require a service restart.
+
+## Operating the host
+
+Use the desktop launcher or http://127.0.0.1:8765 on the Library machine. The P920 service reads its local provider settings from ~/.config/the-library/. The Librarian uses Unsloth Studio's stable /v1 address. Studio owns loading, GPU configuration and worker ports. The queue waits when the requested model or quantization is unavailable. The reviewer can use jarvis-local. Desktop speech uses Vosk recognition and Piper playback locally. Android uses its device speech services.
+
+Host processes inherit the ordinary operating system account. They can change real data. The trial tool instead starts a disposable Linux child with a minimal system-call allowlist, no filesystem opens or network access, and preloaded math libraries. This is intended for small pure calculations. Do not treat the ordinary code runner as isolated. Keep incoming control private. Internet access is outbound and independent of the room.
+
+To test without changing personal memory, use a separate source checkout and LIBRARY_HOME. Disable initiatives with LIBRARY_IDLE_SECONDS=0, omit the mesh environment, and run python3 -m pytest -q tests. Check the active index with DocumentRAG.status and a source query. Never clear personal folios to reset a test.

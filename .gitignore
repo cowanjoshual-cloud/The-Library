@@ -33,3 +33,7 @@ library/document_sources.json
 # User-curated typed memory ledger (runtime evidence-linked state)
 library/memory_records.jsonl
 library/*.tmp
+
+library/jobs.json
+library/idle.paused
+library/appearance.json
