@@ -996,6 +996,12 @@ class TheLibraryMemory:
                 visited.add(nid)
                 node_copy = dict(node)
                 node_copy["recall_score"] = round(score_map.get(nid, 0.0), 3)
+                # Live nodes carry datetime timestamps; serialize the copies so
+                # recalled context survives JSON (SSE results, folio context).
+                for _ts_key in ("created_at", "last_accessed_at"):
+                    _ts_val = node_copy.get(_ts_key)
+                    if isinstance(_ts_val, datetime.datetime):
+                        node_copy[_ts_key] = _ts_val.isoformat()
                 results.append(node_copy)
                 for other_id, _w in adjacency.get(nid, [])[: self.GRAPH_MAX_FANOUT]:
                     if other_id < len(self.nodes) and other_id not in visited:

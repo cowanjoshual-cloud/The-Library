@@ -915,7 +915,7 @@ async def api_chat(req: Request):
         time.sleep(0.05)
         try:
             res = lib.process_input("GUI_Session", prompt, model=model)
-            yield "event: result\ndata: " + json.dumps(res) + "\n\n"
+            yield "event: result\ndata: " + json.dumps(res, default=str) + "\n\n"
         except Exception as e:
             yield "event: error\ndata: " + json.dumps({"error": str(e)}) + "\n\n"
 
