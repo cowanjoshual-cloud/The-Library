@@ -35,3 +35,24 @@ def test_chat_stream(monkeypatch):
     assert r.status_code == 200
     assert "event: result" in r.text and "final_answer" in r.text
     assert "event: error" not in r.text
+
+
+def test_reading_room_is_default_and_workshop_is_separate():
+    room = client.get("/")
+    assert room.status_code == 200
+    assert 'id="deskTitle">Jarvis' in room.text
+    assert 'The Librarian' in room.text and 'id="openJournal"' in room.text
+    assert 'href="/workshop"' in room.text
+    assert 'id="panels"' not in room.text and 'Model catalog' not in room.text
+
+    workshop = client.get("/workshop")
+    assert workshop.status_code == 200
+    assert 'Reading Room</a>' in workshop.text
+    assert 'id="panels"' in workshop.text and 'Model catalog' in workshop.text
+
+
+def test_reading_room_assets_and_local_boundary():
+    for path in ("reading-room.js", "reading-room.css", "reading-room.webp"):
+        assert client.get("/desk/" + path).status_code == 200
+    for path in ("/", "/workshop"):
+        assert client.get(path, headers={"Host": "external.example"}).status_code == 403
