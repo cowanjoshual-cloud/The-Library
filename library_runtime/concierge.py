@@ -2,7 +2,7 @@
 import re
 import threading
 from collections import defaultdict, deque
-from .models import ask, assigned
+from .google_live import chat
 
 WORK = re.compile(
     r"\b(?:please\s+)?(?:research|search|browse|fetch|download|look up|look into|investigate|"
@@ -14,7 +14,7 @@ HISTORY = defaultdict(lambda: deque(maxlen=4))
 LOCK = threading.Lock()
 
 
-def respond(desk, text, owner="jarvis", key=None, force=False):
+def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
     text = text.strip()
     low = text.lower().rstrip("?.!")
     if low in ("status", "work status", "what are you working on", "what is the librarian doing"):
@@ -32,15 +32,10 @@ def respond(desk, text, owner="jarvis", key=None, force=False):
     if not chat_only and (force or WORK.search(text) or re.search(
             r"\b(?:today|current|latest|yesterday|my files|memory|papers|codebase|on my|bigger|smaller|color|colou?r|again)\b", low)):
         return submit(desk, text, owner, key)
-    if low in ("hi", "hello", "hey", "hello jarvis", "hey jarvis", "are you there"):
-        return {"final_answer": "I'm here. What would you like to do?"}
     with LOCK:
         prior = "\n".join(HISTORY[owner])
-    prompt = ("You are Jarvis, the Library concierge. Reply briefly to casual chat or simple questions. "
-              "For actual work, live facts, memory, or any action reply only WORK. Never claim you "
-              "performed work.\n" + prior + "\nUser: " + text + "\nJarvis:")
-    answer = ask(desk.lib, assigned("jarvis"), prompt, 130, structured=False)
-    if not chat_only and answer.upper().startswith("WORK"):
+    answer = chat(prior + "\nUser: " + text, emit)
+    if not chat_only and answer.strip(" .!").upper() == "WORK":
         return submit(desk, text, owner, key)
     with LOCK:
         HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + answer[:400]))

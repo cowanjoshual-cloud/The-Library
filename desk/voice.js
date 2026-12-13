@@ -3,6 +3,7 @@ let mic, stream, audioCtx, socket, playback, generation = 0
 let speaking = false, muted = false, chain = Promise.resolve()
 function silence(){
   generation++
+  stopLiveAudio()
   if(playback){ playback.pause(); playback.onended?.() }
   speaking=false
 }
@@ -59,7 +60,7 @@ async function toggleVoice(){
         $('heard').textContent='Listening'
         source.connect(node);node.connect(audioCtx.destination)
         node.port.onmessage=event=>{
-          if(socket.readyState===1)socket.send(speaking?new Int16Array(1600):event.data)
+          if(socket.readyState===1)socket.send((speaking||liveAudio.size)?new Int16Array(1600):event.data)
         }
       } else if(data.text?.trim()){
         $('heard').textContent='Listening'

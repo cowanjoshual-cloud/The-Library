@@ -75,7 +75,7 @@ async function selectPanel(id){
     $('folio').innerHTML='<div style="display:flex;flex-direction:column;gap:10px">'
       +'<div id="deskInfo"></div>'
       +'<b>Librarian model</b><span id="curChatModel">'+esc(curModel||'none loaded')+'</span>'
-      +(selectable.length?'<select id="chatModel" onchange="changeChatModel()" style="padding:8px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border);width:100%">'+opts+'</select>':'')
+      +(!cur.pinned && selectable.length?'<select id="chatModel" onchange="changeChatModel()" style="padding:8px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border);width:100%">'+opts+'</select>':'')
       +'<h2>Work and reports</h2><div id="workList"></div></div>';
     if(lastState) renderJobs(lastState.jobs);
     return;

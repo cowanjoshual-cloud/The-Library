@@ -31,7 +31,33 @@ def speak(text):
     return data
 
 
-def mount(app):
+def mount(app, desk):
+    @app.websocket("/api/jarvis/talk")
+    async def talk(ws: WebSocket):
+        from .concierge import respond
+        if ws.headers.get("origin") != "http://" + ws.headers.get("host", ""):
+            await ws.close(1008)
+            return
+        await ws.accept()
+        try:
+            data = await ws.receive_json()
+            loop = asyncio.get_running_loop()
+
+            def emit(frame):
+                future = asyncio.run_coroutine_threadsafe(ws.send_json(frame), loop)
+                future.result(timeout=5)
+
+            result = await asyncio.to_thread(respond, desk, data["input"], force=data.get("work"), emit=emit)
+            await ws.send_json(result)
+        except WebSocketDisconnect:
+            return
+        except Exception:
+            if ws.client_state.name == "CONNECTED":
+                await ws.send_json({"error": "Google Live voice unavailable. Check service status."})
+        finally:
+            if ws.client_state.name == "CONNECTED":
+                await ws.close()
+
     @app.post("/api/jarvis/speech")
     def speech(body: dict):
         return Response(speak(str(body["text"])[:800]), media_type="audio/wav",

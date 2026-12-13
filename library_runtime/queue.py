@@ -96,7 +96,7 @@ class Desk:
                 self.store.dispatch(jid)
                 self.store.mark_working(jid)
             try:
-                model = job["payload"].get("model") or getattr(self.lib, "chat_model", None)
+                model = os.getenv("LIBRARY_LIBRARIAN_MODEL") or job["payload"].get("model") or getattr(self.lib, "chat_model", None)
                 res = self.lib.process_input(job["owner"], job["payload"]["text"],
                                              model=model or assigned("librarian"), directed=True,
                                              progress=lambda phase: setattr(self, "phase", phase))

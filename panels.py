@@ -69,7 +69,7 @@ class PanelRegistry:
                 with open(_f) as fh:
                     _saved = json.load(fh)
                 from model_defaults import compatible_base_url, list_models
-                available = set(list_models()) | {"jarvis-local"} if compatible_base_url() else None
+                available = set(list_models()) if compatible_base_url() else None
                 for pid, m in _saved.items():
                     if available is not None and m not in available:
                         continue

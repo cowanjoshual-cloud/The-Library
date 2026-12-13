@@ -156,6 +156,8 @@ async def api_chat(req: Request):
 
 @app.get("/api/chat/model")
 def api_chat_model_get():
+    if os.getenv("LIBRARY_LIBRARIAN_MODEL"):
+        return {"model": os.environ["LIBRARY_LIBRARIAN_MODEL"], "pinned": True}
     m = _load_chat_model() or getattr(lib, "chat_model", None) or default_model()
     if compatible_base_url() and (os.environ.get("LIBRARY_OPENAI_COMPATIBLE_MODEL") or m not in api_models()):
         m = default_model()
@@ -166,6 +168,8 @@ def api_chat_model_get():
 async def api_chat_model_set(req: Request):
     data = await req.json()
     m = data.get("model", getattr(lib, "chat_model", None) or default_model())
+    if os.getenv("LIBRARY_LIBRARIAN_MODEL") and m != os.environ["LIBRARY_LIBRARIAN_MODEL"]:
+        return JSONResponse({"error": "The Librarian is assigned to the local server."}, 400)
     pinned_model = os.environ.get("LIBRARY_OPENAI_COMPATIBLE_MODEL", "").strip()
     if compatible_base_url() and pinned_model and m != pinned_model:
         return JSONResponse({"error": "Model selection is pinned by LIBRARY_OPENAI_COMPATIBLE_MODEL."}, status_code=400)
@@ -251,7 +255,7 @@ def api_activity_recent(pid: str, limit: int = 50):
 
 @app.get("/api/models")
 def api_models():
-    return list_models() + (["jarvis-local"] if os.getenv("LIBRARY_JARVIS_URL") else [])
+    return list_models()
 
 @app.get("/api/panel/{pid}/code")
 def api_panel_code(pid: str):

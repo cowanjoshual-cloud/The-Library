@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from . import voice
+from . import voice, google_live
 from .concierge import respond
 from .models import ROOT, assigned
 from .queue import Desk
@@ -38,7 +38,7 @@ def create(lib):
     app = FastAPI(title="The Library", lifespan=lifetime)
     app.state.desk = desk
     app.mount("/desk", StaticFiles(directory=ROOT / "desk"), name="desk")
-    voice.mount(app)
+    voice.mount(app, desk)
 
     @app.middleware("http")
     async def local_client(request: Request, call_next):
@@ -69,7 +69,7 @@ def create(lib):
         jobs = desk.jobs()
         return {"phase": desk.phase, "provider": desk.provider, "running": desk.running, "mesh": desk.mesh,
                 "open_access": lib.gateway.open_access, "jarvis": assigned("jarvis"),
-                "librarian": getattr(lib, "chat_model", None) or assigned("librarian"),
+                "google": google_live.LAST, "librarian": assigned("librarian"),
                 "worker": bool(desk.thread and desk.thread.is_alive()),
                 "idle": desk.interval > 0 and not desk.pause_file.exists(),
                 "interval": desk.interval, "next_idle": desk.next_idle,

@@ -2,7 +2,7 @@
 
 Jarvis handles quick conversation, speech and progress. The Librarian directs real work, reviews evidence, retries or cross-checks results, and files the outcome. An idle worker draws new work from memory, research and retrieval experiments.
 
-Read [the infrastructure map](INFRASTRUCTURE.md) before editing. Start the desktop with ./run_library.sh. The main entry for a new deployment is gui:app. Use one Uvicorn worker. For a portable setup install fastapi, uvicorn, websockets and optionally vosk. Desktop speech also requires a local Vosk model, Piper and a voice. Choose a provider using LIBRARY_OPENAI_COMPATIBLE_BASE_URL and LIBRARY_LIBRARIAN_MODEL. A separate local OpenAI-compatible endpoint at LIBRARY_JARVIS_URL can handle quick chat. Keep credentials in a local service environment outside the source tree.
+Read [the infrastructure map](INFRASTRUCTURE.md) before editing. Start the desktop with ./run_library.sh. The main entry for a new deployment is gui:app. Use one Uvicorn worker. For a portable setup install fastapi, uvicorn, websockets and optionally vosk. Desktop speech also requires a local Vosk model, Piper and a voice. Choose a provider using LIBRARY_OPENAI_COMPATIBLE_BASE_URL and LIBRARY_LIBRARIAN_MODEL. Jarvis uses Gemini 4 Live through websockets >= 14 with the GEMINI_API_KEY of a Google free-tier project. Set LIBRARY_PROVIDER_ENV to your private provider file. Keep credentials in a local service environment outside the source tree.
 
 The CLI and underlying compatibility router remain available for existing integrations. The Jarvis desktop uses the reviewed workflow.
 

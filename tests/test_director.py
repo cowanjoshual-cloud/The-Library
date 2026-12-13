@@ -73,7 +73,8 @@ def test_tool_failure_cannot_be_approved(out):
     assert not success(out)
 
 
-def test_jarvis_stays_available_and_deduplicates_delivery(desk):
+def test_jarvis_stays_available_and_deduplicates_delivery(desk, monkeypatch):
+    monkeypatch.setattr(concierge, 'chat', lambda text, emit: 'Hi from Google')
     a=concierge.respond(desk,"Read /etc/hostname","mesh","same-id")
     b=concierge.respond(desk,"Read /etc/hostname","mesh","same-id")
     assert a==b and len(desk.jobs()) == 1

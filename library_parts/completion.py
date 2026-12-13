@@ -19,13 +19,6 @@ class Completion:
         compatible_base = compatible_base_url()
         compatible_override = os.environ.get("LIBRARY_OPENAI_COMPATIBLE_MODEL", "").strip()
         model = (params.get("model") or compatible_override or role_model("universal")) if compatible_base else (params.get("model") or role_model("universal"))
-        if model == "jarvis-local" and os.getenv("LIBRARY_JARVIS_URL"):
-            from library_runtime.models import ask
-            try:
-                answer = ask(None, model, prompt, params.get("num_predict", 300), structured=False)
-                return {"status": "success", "provider": "local", "model": model, "response": answer}
-            except Exception as exc:
-                return {"error": str(exc)}
         temperature = params.get("temperature", 0.0)
         num_predict = int(params.get("num_predict", 300))
 
