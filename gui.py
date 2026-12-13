@@ -3,6 +3,7 @@ from model_defaults import compatible_base_url, default_model, list_models
 
 Run:  python3 gui.py   -> http://localhost:8765
 """
+import asyncio
 import json
 import os
 import time
@@ -17,28 +18,30 @@ from main import TheLibrary
 
 BASE = str(Path(__file__).resolve().parent)
 from library_runtime.api import create
+from library_runtime.local_config import config_path
 lib = TheLibrary()
 import json as _json, os as _os
-_CHAT_MODEL_FILE = os.path.join(os.path.dirname(__file__), "config", "models.json")
 
 def _load_chat_model():
     try:
-        with open(_CHAT_MODEL_FILE) as f:
+        with open(config_path("models.json")) as f:
             return _json.load(f).get("chat_model")
     except Exception:
         return None
 
 def _save_chat_model(m):
     try:
-        os.makedirs(os.path.dirname(_CHAT_MODEL_FILE), exist_ok=True)
+        read_from = config_path("models.json")
+        target = config_path("models.json", write=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         data = {}
-        if os.path.exists(_CHAT_MODEL_FILE):
-            with open(_CHAT_MODEL_FILE) as f:
+        if read_from.exists():
+            with read_from.open(encoding="utf-8") as f:
                 data = _json.load(f)
         if not isinstance(data, dict):
             data = {}
         data["chat_model"] = m
-        with open(_CHAT_MODEL_FILE, "w") as f:
+        with target.open("w", encoding="utf-8") as f:
             _json.dump(data, f, indent=2)
     except Exception:
         pass
@@ -241,8 +244,9 @@ async def api_run_panel(pid: str, req: Request):
     activity.set_live(pid, "running")
     _ts = _t.time()
     try:
-        res = panel.execute(payload, context={"caller": "gui"})
-        return res
+        if pid == "blue_green":
+            return await asyncio.to_thread(panel.execute, payload, context={"caller": "gui"})
+        return panel.execute(payload, context={"caller": "gui"})
     except Exception as e:
         _dur = int((_t.time()-_ts)*1000)
         activity.log_run(pid, "gui", payload, str(e), _dur, "error")
@@ -291,6 +295,9 @@ async def api_panel_code_save(pid: str, req: Request):
         compile(code, "<live>", "exec")
     except SyntaxError as e:
         return JSONResponse({"error": f"SyntaxError at line {e.lineno}: {e.msg}"}, status_code=400)
+    from library_runtime.blue_green import CORE_UPGRADE
+    if lib.panel_registry.is_core_panel(pid):
+        return JSONResponse({"error": CORE_UPGRADE}, status_code=409)
     from library_runtime.plugins import install
     return install(lib, pid, code, apply=apply)
 
@@ -312,10 +319,11 @@ async def api_panel_model_set(pid: str, req: Request):
         panel.modify(model_name=model)
         try:
             import json as _j, os as _o
-            _f = os.path.join(BASE, "config", "models.json")
+            read_from = config_path("models.json")
+            _f = config_path("models.json", write=True)
             _data = {}
-            if _o.path.exists(_f):
-                with open(_f) as fh:
+            if read_from.exists():
+                with read_from.open(encoding="utf-8") as fh:
                     _data = _j.load(fh)
             if not isinstance(_data, dict):
                 _data = {}
@@ -342,9 +350,11 @@ async def api_routing_rules_set(req: Request):
     if not isinstance(rules, dict):
         return JSONResponse({"error": "rules must be a JSON object"}, status_code=400)
     try:
-        os.makedirs(os.path.join(BASE, "config"), exist_ok=True)
-        with open(os.path.join(BASE, "config", "routing_rules.json"), "w") as f:
+        target = config_path("routing_rules.json", write=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("w", encoding="utf-8") as f:
             _j.dump({"rules": rules}, f, indent=2)
+        lib.router.rules_path = target
         lib.router.reload_routing_rules()
         return {"ok": True, "rules": lib.router.routing_rules}
     except Exception as e:
@@ -353,7 +363,7 @@ async def api_routing_rules_set(req: Request):
 
 @app.get("/api/routing_rules")
 def api_routing_rules_get():
-    p = os.path.join(BASE, "config", "routing_rules.json")
+    p = config_path("routing_rules.json")
     if not os.path.exists(p):
         return {"rules": {}}
     try:

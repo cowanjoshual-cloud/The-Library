@@ -21,6 +21,9 @@ from library_parts.panel_computer_use import ComputerUsePanel
 from library_parts.panel_terminal import TerminalPanel
 from library_parts.panel_records import RecordsPanel
 from library_parts.panel_memory import MemoryPanel
+from library_parts.panel_blue_green import BlueGreenPanel
+from library_runtime.blue_green import CORE_UPGRADE
+from library_runtime.local_config import config_path
 
 
 class PanelRegistry:
@@ -57,6 +60,10 @@ class PanelRegistry:
             from soul import SoulPanel
             self.register(SoulPanel(os.path.dirname(os.path.abspath(__file__)), self.memory, document_rag=self.document_rag))
         self.register(RouterPanel(self, self.gateway))
+        self.register(BlueGreenPanel(memory=self.memory))
+        self._core_ids = frozenset(self._panels) | {
+            "self_modifier", "coding", "research", "systems", "archivist", "reviewer",
+        }
 
         # Hot-load any custom live panels created on the fly in live_panels/
         try:
@@ -68,7 +75,7 @@ class PanelRegistry:
 
         # Restore persisted panel model selections (config/models.json "panels")
         try:
-            _f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "models.json")
+            _f = config_path("models.json")
             if os.path.exists(_f):
                 with open(_f) as fh:
                     _data = json.load(fh)
@@ -87,8 +94,13 @@ class PanelRegistry:
         except Exception:
             pass
 
+    def is_core_panel(self, panel_id: str) -> bool:
+        return panel_id in self._core_ids
+
     def create_panel(self, panel_id: str, name: str = "", description: str = "", capabilities: List[str] = None, code: str = None):
-        """Creates or hotloads a panel on the fly from inside the program."""
+        """Creates or hotloads a non-core extension."""
+        if self.is_core_panel(panel_id):
+            return None, CORE_UPGRADE
         import hot_panels
         ctx = {"registry": self.model_registry, "gateway": self.gateway, "memory": self.memory, "document_rag": self.document_rag}
         inst, err = hot_panels.create_or_update(

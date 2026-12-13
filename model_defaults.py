@@ -7,7 +7,7 @@ from typing import List, Optional
 
 _cache: dict = {}
 # Single source of truth for model roles/panels/chat model: config/models.json
-_ROLES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "models.json")
+from library_runtime.local_config import config_path
 _COMPAT_BASE_ENV = "LIBRARY_OPENAI_COMPATIBLE_BASE_URL"
 _COMPAT_KEY_ENV = "LIBRARY_OPENAI_COMPATIBLE_API_KEY"
 _COMPAT_MODEL_ENV = "LIBRARY_OPENAI_COMPATIBLE_MODEL"
@@ -83,7 +83,7 @@ def role_model(role: str) -> Optional[str]:
     """Return an explicitly configured role, matched to the active provider."""
     roles: dict = {}
     try:
-        with open(_ROLES_PATH, encoding="utf-8") as source:
+        with open(config_path("models.json"), encoding="utf-8") as source:
             data = json.load(source)
         roles = data.get("roles", data) if isinstance(data, dict) else {}
         if not isinstance(roles, dict):

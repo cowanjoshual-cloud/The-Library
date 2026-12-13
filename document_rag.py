@@ -20,7 +20,7 @@ _TEXT_SUFFIXES = {
     ".css", ".scss", ".java", ".c", ".h", ".cpp", ".hpp", ".go", ".rs",
     ".rb", ".php", ".swift", ".kt", ".kts", ".rules", ".ex", ".exs", ".log", ".conf", ".properties",
 }
-_SKIP_DIRS = {".git", ".history", "__pycache__", ".pytest_cache", "node_modules",
+_SKIP_DIRS = {".git", ".blue-green", ".history", "__pycache__", ".pytest_cache", "node_modules",
               ".venv", "venv", ".gradle", ".kotlin", ".mesh-local", ".firebase", "build", "dist", "site-packages", "target"}
 _DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 

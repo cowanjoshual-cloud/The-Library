@@ -51,6 +51,9 @@ def execute(book, theme, role, name, args):
         from .mesh import delegate
         return delegate(args["target"], args["task"])
     if name == "hotload":
+        from .blue_green import CORE_UPGRADE
+        if lib.panel_registry.is_core_panel(args["panel_id"]):
+            return {"error": CORE_UPGRADE}
         from .plugins import install
         return install(lib, args["panel_id"], args["code"])
     panel = lib.panel_registry.get(name)

@@ -102,3 +102,47 @@ Run `python -m pytest -q tests/test_camofox_reader.py` against the fake service
 before adoption. An optional live smoke test needs the existing service already
 running and an authorized test page: ask the Library to read it through
 `camofox_reader`, then verify the summary and that the temporary session closed.
+### Blue/Green core upgrades
+
+The Librarian can inspect source freely. For a core edit it must use the
+`blue_green` panel instead of rewriting or reloading the serving checkout.
+This workflow does not change open-host filesystem, shell, account, or network
+access. It is not enforcement against somebody using a raw terminal, Python,
+or direct filesystem access to change system state.
+
+1. Send `blue_green {action:"rehearse",changes:[{path,old,new}]}` (replace a
+   unique exact string), or supply `{path,content}` for an entire source file.
+   Up to sixteen bounded edits are tested together. The original Blue checkout
+   must match its tracked Git commit exactly, or be a verified retained release.
+2. Green boots the actual ASGI app and runs the baseline regression tests in a
+   disposable Linux bubblewrap namespace with no external network, real home,
+   provider credentials, production folios, or production index. Changed tests
+   also get their own run. Only the isolated candidate and read-only system and
+   Python dependency trees are mounted. Python runtime and test dependencies
+   must already be installed. A missing tool, blocked user/network namespace,
+   failed boot, or failing test produces no approval receipt and no unsandboxed
+   fallback. A passing result is bound to the tested source, current baseline
+   and selection; receipts are single-use, in-memory, and expire after 30
+   minutes.
+3. Review the result. Deliberately send `{action:"promote",receipt}` to keep the
+   tested candidate in a separate release and select it for the next supported
+   launch. This never edits or reloads the serving source, restarts a service,
+   pushes to GitHub, or switches an in-flight request. `{action:"status"}`
+   reports the running source and next-launch selection.
+4. Decide separately whether and when to restart. `launch_library.py` validates
+   the selected release before starting it with the same persistent Library
+   data and live operator settings. The standalone launcher and **repository
+   unit template** use it; a previously installed unit that still directly
+   invokes Uvicorn will ignore the selection until its operator adopts the
+   updated launcher. Do not make that deployment change automatically.
+5. `{action:"rollback"}` selects the previous source for the next launch.
+   If the app cannot start, run `python launch_library.py --rollback-release`
+   from stable Blue with the same `LIBRARY_HOME`. This does not restore mutated
+   runtime data or reverse schema migrations. Keep a backup before adopting a
+   release that changes persistent data.
+
+Green releases are runtime data under `library/.blue-green/`, not a second Git
+repository. Inactive release trees are excluded from normal document indexing.
+Mutable custom panels and model/routing preferences use separate Library data
+directories. Only tracked baseline source is copied to Green; local overlays and
+provider accounts are intentionally not part of rehearsal.
