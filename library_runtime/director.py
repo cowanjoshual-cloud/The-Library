@@ -1,5 +1,7 @@
 """The Librarian directs work. A fresh review is mandatory after each concrete action."""
+import copy
 import os
+import time
 from .context import Notebook, compact
 from .models import ask, assigned
 from .specialists import ROLES
@@ -26,14 +28,28 @@ If a proposed appearance matches the request, accept and it will be applied imme
 Do not repeat a successful action. Never claim a failed action succeeded."""
 
 
-def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None):
+def _review_rounds(rounds):
+    if rounds:
+        return int(rounds)
+    try:
+        return max(1, int(os.getenv("LIBRARY_REVIEW_ROUNDS", "10")))
+    except (TypeError, ValueError):
+        return 10
+
+
+def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, deadline=None):
     book, theme = Notebook(lib, entry, checkpoint), Theme(lib)
-    chief = os.getenv("LIBRARY_LIBRARIAN_MODEL") or model or assigned("librarian")
+    # An explicit per-job model wins; the env override is the fallback, then
+    # the catalog assignment. (Previously env silently overrode the job.)
+    chief = model or os.getenv("LIBRARY_LIBRARIAN_MODEL") or assigned("librarian")
     panels = list(ROLES)
     style = appearance_request(entry.user_prompt)
     evidence, hint, report = [], "", "Review limit reached. Work was not accepted."
     accepted = False
-    for n in range(rounds or int(os.getenv("LIBRARY_REVIEW_ROUNDS", "10"))):
+    for n in range(_review_rounds(rounds)):
+        if deadline and time.time() > deadline:
+            report = "Deadline exceeded before the work was accepted."
+            break
         try:
             if progress:
                 progress("Librarian review" if evidence else "Librarian planning")
@@ -95,24 +111,53 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None):
                 choice["public_task"] = style_brief(task)
             specialist = external(lib, role, choice) if hasattr(lib, "catalog") else None
             book.save("librarian", "dispatch", {"panel": role, "task": task},
-                      {"model": specialist or getattr(panel, "model_name", None), "decision": op})
+                      {"model": specialist or getattr(panel, "model_name", None),
+                       "decision": op, "public_task": choice.get("public_task")})
             tool = role
             try:
                 tool, args = choose_action(book, theme, panel, role, choice, brief, style, specialist)
-                book.save(role, "tool_request", {"task": task}, {"tool": tool, "args": args})
-                result = execute(book, theme, role, tool, args)
+                # Deep-copy args so a tool mutating its arguments cannot
+                # rewrite the recorded request, clamp any model-supplied
+                # timeout to the remaining job deadline, and stamp an
+                # idempotency key the tool_started step persists BEFORE
+                # execution (a crash after this point leaves an explicit
+                # "outcome unknown" trail instead of losing the action).
+                args = copy.deepcopy(args) if isinstance(args, dict) else args
+                if isinstance(args, dict):
+                    args["_idempotency_key"] = f"{entry.id}:{len(entry.steps) + 1}"
+                    if deadline and "timeout" in args:
+                        remaining = max(1, int(deadline - time.time()))
+                        try:
+                            args["timeout"] = max(1, min(int(args["timeout"]), remaining))
+                        except (TypeError, ValueError):
+                            args["timeout"] = remaining
+                book.save(role, "tool_started", {"task": task}, {"tool": tool, "args": copy.deepcopy(args)})
+                result = execute(book, theme, role, tool, copy.deepcopy(args))
             except Exception as exc:
                 result = {"error": str(exc)}
             row = {"panel": role, "tool": tool, "ok": success(result), "result": result}
             book.save(role, "evidence", {"task": task}, row)
             evidence.append(row)
             hint = "Review the latest evidence now. Retry, verify, or accept."
-        except (ValueError, KeyError, TypeError) as exc:
+        except Exception as exc:
+            # Broad by design: provider RuntimeErrors, IOError from theme
+            # publish/checkpoints, and JSON errors all become a corrective
+            # hint for the next round instead of failing work whose tools
+            # may already have succeeded. The error save itself is guarded:
+            # a checkpoint IO failure must not escape and kill the job.
             hint = f"Invalid decision. Correct your JSON. {str(exc)[:200]}"
-            book.save("librarian", "decision_error", {}, {"error": hint})
+            try:
+                book.save("librarian", "decision_error", {}, {"error": hint})
+            except Exception:
+                pass
     if accepted:
-        entry.complete(synthesis=report, tags=lib.router._infer_tags(entry.user_prompt))
+        infer_tags = getattr(getattr(lib, "router", None), "_infer_tags", None)
+        tags = infer_tags(entry.user_prompt) if callable(infer_tags) else []
+        entry.complete(synthesis=report, tags=tags)
     else:
         entry.status, entry.synthesis = "failed", report
-    checkpoint(entry, "entry_complete" if accepted else "entry_failed")
+    try:
+        checkpoint(entry, "entry_complete" if accepted else "entry_failed")
+    except Exception:
+        pass  # final save is retried by process_input's save_entry path
     return {"status": "success" if accepted else "failed", "final_answer": report}

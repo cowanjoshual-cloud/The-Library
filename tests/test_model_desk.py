@@ -106,7 +106,7 @@ def test_quota_failure_invalidates_and_charges_shared_counter(monkeypatch,tmp_pa
 
 
 @pytest.mark.parametrize("row", [candidate(remaining=0),candidate(tested=0),candidate(state="key needed"),
-                                 candidate(error="failed"),candidate(retry=time.time()+100)])
+                                 candidate(error="failed"),candidate(retry=time.time()+3600)])
 def test_failed_or_stale_ineligible(row):
     assert not assignments.eligible(row)
 

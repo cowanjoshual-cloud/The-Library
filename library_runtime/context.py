@@ -12,7 +12,14 @@ class Notebook:
 
     def save(self, panel, action, inputs, outputs):
         self.entry.add_step(panel, action, inputs, action.replace("_", " "), outputs)
-        self.checkpoint(self.entry, action)
+        try:
+            self.checkpoint(self.entry, action)
+        except Exception:
+            # A checkpoint (persist/recall/search) failure must not fail a
+            # step that already executed. The step stays in memory and the
+            # next checkpoint/final save persists it; context refresh is
+            # best-effort on failure.
+            pass
 
     def enter(self, dest, task):
         entry = self.entry

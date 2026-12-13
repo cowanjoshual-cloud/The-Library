@@ -1,9 +1,13 @@
 {
-  "panels": {
-    "search": {"model": "/home/josh/.hermes/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf", "timeout": 30},
-    "optimizer": {"model": "/home/josh/.hermes/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf", "timeout": 60},
-    "router": {"model": "/home/josh/.hermes/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf", "timeout": 15},
-    "library_core": {"model": "/home/josh/.hermes/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf", "timeout": 120}
+  "$comment": "Single source of truth for model selection. A null means: resolve from the configured provider (LIBRARY_OPENAI_COMPATIBLE_BASE_URL / LIBRARY_LIBRARIAN_MODEL, served locally by Unsloth Studio) or fall back to Ollama. The GUI panel editor writes per-panel overrides into \"panels\" (panel_id -> model string). Never put credentials in this file; they live in ~/.config/the-library/ env files on the host.",
+  "roles": {
+    "universal": null,
+    "router": null,
+    "optimizer": null,
+    "synthesis": null,
+    "reasoning": null,
+    "code": null
   },
-  "selection_logic": "dynamic"
+  "panels": {},
+  "chat_model": null
 }

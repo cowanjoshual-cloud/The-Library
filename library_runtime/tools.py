@@ -19,6 +19,10 @@ def execute(book, theme, role, name, args):
     lib = book.lib
     if not isinstance(args, dict):
         raise ValueError("Tool args must be an object")
+    # _idempotency_key is Librarian bookkeeping (persisted in the folio's
+    # tool_started step), never a tool argument: strict validators such as
+    # appearance staging reject unknown keys.
+    args = {k: v for k, v in args.items() if k != "_idempotency_key"}
     if name == "appearance":
         if role != "coding":
             raise ValueError("Assign appearance work to coding")
@@ -63,8 +67,18 @@ def execute(book, theme, role, name, args):
 def success(data):
     if not isinstance(data, dict) or not data:
         return False
-    if data.get("error") or data.get("status") in ("error", "failed", "timeout", "offline"):
+    if data.get("error") or data.get("status") in ("error", "failed", "timeout", "offline",
+                                                  "not_implemented"):
         return False
     if data.get("exit_code", 0) != 0 or data.get("ok") is False:
         return False
-    return "data" not in data or not isinstance(data["data"], dict) or success(data["data"])
+    if "data" in data and isinstance(data["data"], dict) and data["data"]:
+        return success(data["data"])
+    # Unknown/empty success claims do not satisfy the accept gate: require
+    # some concrete payload beyond a bare {"status": "success"}.
+    if data.get("status") == "success" and len(data) <= 2 and "data" not in data \
+            and not any(k in data for k in ("result", "results", "content", "output",
+                                            "finding", "url", "path", "final_answer",
+                                            "count", "entries", "jobs", "assignments")):
+        return False
+    return True

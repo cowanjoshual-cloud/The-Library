@@ -48,7 +48,7 @@ Use the Model catalog button in the sidebar. The desktop view lives in desk/cata
 
 For a live visual change, coding stages a validated set of fields. The Librarian checks the proposal. Acceptance publishes library/appearance.json atomically. The browser follows changes while open, and the private room forwards supported fields to Android. Android scales text within its theme limits. The ordinary file and code tools remain available for larger edits.
 
-For a live Python panel, provide a build(registry, gateway, memory, panel_id) factory. Use the hotload action or panel editor. The new instance must build before replacing an existing one. Keep model assignments in config/panel_models.json. Use focused tests, verify the actual UI or output, and update this map. A change to an imported core module can require a service restart.
+For a live Python panel, provide a build(registry, gateway, memory, panel_id) factory. Use the hotload action or panel editor. The new instance must build before replacing an existing one. Keep model assignments in the "panels" section of config/models.json (the single model-config source of truth). Use focused tests, verify the actual UI or output, and update this map. A change to an imported core module can require a service restart.
 
 ## Operating the host
 

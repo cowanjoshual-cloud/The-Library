@@ -40,12 +40,24 @@ async def handle(ws, desk, packet):
         answer = await asyncio.to_thread(respond, desk, packet["body"], "mesh", key)
         failed = False
         if "job" in answer:
+            # Bound the poll by the job deadline (plus grace): a stuck or
+            # dead worker must not hang the mesh reply forever.
+            poll_end = time.monotonic() + 3600
             while True:
                 with desk.cv:
                     job = desk.store.get(answer["job"])
+                if job is None:
+                    answer = {"final_answer": "That job could not be found."}
+                    failed = True
+                    break
                 if job["status"] in ("done", "failed", "expired"):
                     answer = job["result"] or {"final_answer": "This job expired."}
                     failed = job["status"] != "done"
+                    break
+                if time.monotonic() > poll_end or (
+                        job.get("deadline") and time.time() > float(job["deadline"]) + 60):
+                    answer = {"final_answer": "That job did not finish before its deadline."}
+                    failed = True
                     break
                 await asyncio.sleep(.5)
         body = answer["final_answer"]

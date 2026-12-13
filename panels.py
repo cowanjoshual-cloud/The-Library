@@ -62,15 +62,20 @@ class PanelRegistry:
         except Exception as e:
             pass
 
-        # Restore persisted panel model selections
+        # Restore persisted panel model selections (config/models.json "panels")
         try:
-            _f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "panel_models.json")
+            _f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "models.json")
             if os.path.exists(_f):
                 with open(_f) as fh:
-                    _saved = json.load(fh)
+                    _data = json.load(fh)
+                _saved = _data.get("panels", {}) if isinstance(_data, dict) else {}
+                if not isinstance(_saved, dict):
+                    _saved = {}
                 from model_defaults import compatible_base_url, list_models
                 available = set(list_models()) if compatible_base_url() else None
                 for pid, m in _saved.items():
+                    if not isinstance(m, str):
+                        continue
                     if available is not None and m not in available:
                         continue
                     if pid in self._panels and hasattr(self._panels[pid], "model_name"):

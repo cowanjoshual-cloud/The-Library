@@ -1,14 +1,30 @@
-"""One writer for jobs, one worker for the main model, independent chat and speech."""
+"""One writer for jobs, one worker for the main model, independent chat and speech.
+
+The worker loop is supervised: any unexpected exception in an iteration is
+logged and the loop continues after a short backoff instead of dying silently
+and stalling the queue forever. Job deadlines are swept here (queued jobs
+past deadline expire rather than executing on stale instructions), and
+terminal jobs are pruned by the store's retention policy.
+"""
 import os
 import threading
 import time
+import traceback
+import uuid
 from pathlib import Path
-from jobs import JobStore, QUEUED, WORKING, DISPATCHED
+from jobs import JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES
 from .idle import agenda
 from . import audits
 from .catalog import Catalog
 from .models import assigned
 from .specialists import register
+
+
+def _env_float(name, default):
+    try:
+        return float(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        return default
 
 
 class Desk:
@@ -24,7 +40,7 @@ class Desk:
         self.running = None
         self.phase = "Ready"
         self.stopping = False
-        self.interval = float(os.getenv("LIBRARY_IDLE_SECONDS", "300"))
+        self.interval = _env_float("LIBRARY_IDLE_SECONDS", 300)
         self.next_idle = time.time() + self.interval
         self.provider = "Starting"
         self.mesh = "Off"
@@ -34,17 +50,47 @@ class Desk:
         with self.cv:
             if self.thread and self.thread.is_alive():
                 return
-            for j in self.store.list():
-                if j["panel"] == "librarian" and j["status"] in (WORKING, DISPATCHED):
-                    self.store.fail(j["id"], {"final_answer": "Interrupted. Check existing actions before retrying."})
+            # In-flight jobs at crash time have unknown outcomes: their last
+            # tool may or may not have run. Fail them explicitly (never
+            # silently replay) so a human/Librarian reviews the folio first.
+            interrupted = [
+                j["id"] for j in self.store.list()
+                if j.get("panel") == "librarian"
+                and j.get("status") in (WORKING, DISPATCHED)
+            ]
             self.stopping = False
             self.thread = threading.Thread(name="librarian", target=self.loop, daemon=True)
             self.thread.start()
+        for jid in interrupted:
+            try:
+                self.store.fail(jid, {
+                    "final_answer": "Interrupted. Outcome unknown: check the folio "
+                                    "and existing actions before retrying.",
+                    "outcome": "unknown",
+                })
+            except Exception:
+                traceback.print_exc()
 
     def enqueue(self, text, owner="jarvis", model=None, key=None):
         with self.cv:
-            if key and self.store.get(key):
-                return self.store.get(key)
+            if key:
+                existing = self.store.get(key)
+                if existing is not None:
+                    if existing.get("status") in OPEN_STATUSES or existing.get("status") == DONE:
+                        # Same delivery while active, or an already-completed
+                        # delivery: return it unchanged (idempotent).
+                        return existing
+                    # Terminal failure/expiry: a retry with the same key is a
+                    # NEW attempt linked to the original, never a silent
+                    # return of the dead job as if freshly sent.
+                    retry_id = f"{key}-r{int(existing.get('attempts', 0)) + 1}-{uuid.uuid4().hex[:6]}"
+                    job = self.store.create(
+                        "librarian", owner, {"text": text, "model": model},
+                        job_id=retry_id)
+                    job["retry_of"] = key
+                    self.next_idle = time.time() + self.interval
+                    self.cv.notify_all()
+                    return job
             job = self.store.create("librarian", owner, {"text": text, "model": model}, job_id=key)
             self.next_idle = time.time() + self.interval
             self.cv.notify_all()
@@ -61,59 +107,98 @@ class Desk:
 
     def jobs(self):
         with self.cv:
-            return [j for j in self.store.list() if j["panel"] == "librarian"]
+            return [j for j in self.store.list() if j.get("panel") == "librarian"]
 
     def select(self):
         jobs = self.jobs()
-        pending = [j for j in jobs if j["status"] == QUEUED]
+        pending = [j for j in jobs if j.get("status") == QUEUED
+                   and float(j.get("deadline", 0)) > time.time()]
         for job in pending:
-            if job["owner"] != "idle":
+            if job.get("owner") != "idle":
                 return job
         if self.interval > 0 and not self.pause_file.exists():
             if pending:
                 return pending[0]
             if time.time() >= self.next_idle:
-                return self.enqueue(agenda(self.lib, [j for j in jobs if j["owner"] == "idle"]), "idle")
+                try:
+                    text = agenda(self.lib, [j for j in jobs if j.get("owner") == "idle"])
+                except Exception:
+                    traceback.print_exc()
+                    return None
+                return self.enqueue(text, "idle")
 
     def loop(self):
         while True:
-            with self.cv:
-                if self.stopping:
-                    return
-                job = self.select()
-                audit = not job and audits.wanted(self)
-                if not job and not audit:
-                    self.cv.wait(2)
-                    continue
-            if audit:
-                audits.run(self)
-                continue
-            from .unsloth import ready
-            available, self.provider = ready()
-            with self.cv:
-                if self.stopping:
-                    return
-                if not available:
-                    self.phase = self.provider
-                    self.cv.wait(6)
-                    continue
-                job = self.select()
-                if not job:
-                    continue
-                self.running = jid = job["id"]
-                self.store.dispatch(jid)
-                self.store.mark_working(jid)
             try:
-                model = os.getenv("LIBRARY_LIBRARIAN_MODEL") or job["payload"].get("model") or getattr(self.lib, "chat_model", None)
-                res = self.lib.process_input(job["owner"], job["payload"]["text"],
-                                             model=model or assigned("librarian"), directed=True,
-                                             progress=lambda phase: setattr(self, "phase", phase))
-                ok = res.get("status") == "success"
-                result = {k: res[k] for k in ("entry_id", "final_answer", "steps_count") if k in res}
-            except Exception as exc:
-                ok, result = False, {"final_answer": f"Work interrupted. {exc}"}
-            with self.cv:
+                if not self._loop_once():
+                    return
+            except Exception:
+                # Supervision: a dead worker must never stall the queue
+                # silently. Log, back off briefly, keep going.
+                traceback.print_exc()
+                with self.cv:
+                    if self.stopping:
+                        return
+                    self.phase = "Worker error (see journal)"
+                    self.cv.wait(2)
+
+    def _loop_once(self):
+        """One supervised iteration. Returns False only when stopping."""
+        with self.cv:
+            if self.stopping:
+                return False
+            self.store.expire_overdue()
+            if self.store.prune_terminal():
+                self.store._save()
+            job = self.select()
+            audit = not job and audits.wanted(self)
+            if not job and not audit:
+                self.cv.wait(2)
+                return True
+        if audit:
+            audits.run(self)
+            return True
+        from .unsloth import ready
+        try:
+            available, provider = ready()
+        except Exception as exc:  # ready() should not raise; belt and braces
+            available, provider = False, f"Provider check failed: {type(exc).__name__}"
+        with self.cv:
+            self.provider = provider
+            if self.stopping:
+                return False
+            if not available:
+                self.phase = self.provider
+                self.cv.wait(6)
+                return True
+            job = self.select()
+            if not job:
+                return True
+            self.running = jid = job["id"]
+            self.store.dispatch(jid)
+            self.store.mark_working(jid)
+        try:
+            payload = job.get("payload") or {}
+            model = payload.get("model") or getattr(self.lib, "chat_model", None)
+            # Per-job model wins over the global default; the
+            # LIBRARY_LIBRARIAN_MODEL env override is applied inside
+            # process_input/director only when no explicit model was given.
+            res = self.lib.process_input(job.get("owner", "jarvis"), payload.get("text", ""),
+                                         model=model or assigned("librarian"), directed=True,
+                                         progress=lambda phase: setattr(self, "phase", phase),
+                                         deadline=float(job.get("deadline", 0)) or None)
+            ok = res.get("status") == "success"
+            result = {k: res[k] for k in ("entry_id", "final_answer", "steps_count") if k in res}
+        except Exception as exc:
+            traceback.print_exc()
+            ok, result = False, {"final_answer": f"Work interrupted. {exc}",
+                                 "outcome": "unknown"}
+        with self.cv:
+            try:
                 (self.store.complete if ok else self.store.fail)(jid, result)
-                self.running, self.phase = None, "Ready"
-                self.next_idle = time.time() + self.interval
-                self.cv.notify_all()
+            except Exception:
+                traceback.print_exc()
+            self.running, self.phase = None, "Ready"
+            self.next_idle = time.time() + self.interval
+            self.cv.notify_all()
+        return True

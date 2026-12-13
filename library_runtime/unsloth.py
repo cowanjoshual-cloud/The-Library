@@ -7,9 +7,13 @@ from urllib.request import urlopen
 def ready():
     if os.getenv("LIBRARY_UNSLOTH") != "1":
         return True, "Configured provider"
-    base = os.environ["LIBRARY_OPENAI_COMPATIBLE_BASE_URL"].rstrip("/").removesuffix("/v1")
-    model = os.environ["LIBRARY_LIBRARIAN_MODEL"]
+    # Env reads stay inside the guarded block: a missing variable must
+    # report "waiting", never raise and kill the Desk worker thread.
+    base = (os.getenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL") or "").rstrip("/").removesuffix("/v1")
+    model = os.getenv("LIBRARY_LIBRARIAN_MODEL") or ""
     quant = os.getenv("LIBRARY_QUANT")
+    if not base or not model:
+        return False, "Waiting for Unsloth configuration (LIBRARY_OPENAI_COMPATIBLE_BASE_URL / LIBRARY_LIBRARIAN_MODEL)"
     try:
         with urlopen(base + "/api/inference/status", timeout=2) as response:
             snapshot = json.load(response)

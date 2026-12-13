@@ -37,16 +37,42 @@ class Specialist(BasePanel):
                       '{"tool":"assessment","args":{"finding":"specific support or contradiction"}}. '
                       "Do not claim to have run tools.\n" + input_data["brief"][:850] +
                       "\n" + input_data["brief"][-1250:])
-        return ask(self.lib, self.model_name, prompt, 1000 if self.id == "coding" else 320)
+        return ask(self.lib, self.model_name, prompt,
+                   1200 if self.id == "coding" else 400 if self.id == "reviewer" else 800)
+
+
+def _saved_panel_models():
+    """Tolerate a missing/malformed config/models.json: fall back to assigned().
+
+    config/models.json is the single source of truth; per-panel overrides
+    live under its "panels" section (panel_id -> model string).
+    """
+    import json
+    from .models import ROOT
+    path = ROOT / "config/models.json"
+    try:
+        data = json.loads(path.read_text()) if path.exists() else {}
+        saved = data.get("panels", {}) if isinstance(data, dict) else {}
+        # Only plain string overrides count; rich per-panel objects from the
+        # legacy schema are ignored here (provider resolution handles them).
+        return {k: v for k, v in saved.items() if isinstance(v, str)} \
+            if isinstance(saved, dict) else {}
+    except Exception:
+        return {}
 
 
 def register(lib):
-    import json
-    from .models import ROOT, assigned
-    path = ROOT / "config/panel_models.json"
-    saved = json.loads(path.read_text()) if path.exists() else {}
+    from .models import assigned
+    saved = _saved_panel_models()
     for role in ROLES:
-        if lib.panel_registry.has_panel(role):
-            continue
         model = saved.get(role) or assigned(role)
+        existing = lib.panel_registry.get(role) if hasattr(lib.panel_registry, "get") else None
+        if existing is not None:
+            # Keep an existing specialist's model in step with catalog
+            # assignments instead of freezing it at first registration.
+            try:
+                existing.model_name = model
+            except Exception:
+                pass
+            continue
         lib.panel_registry.register(Specialist(lib, role, model))

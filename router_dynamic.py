@@ -35,7 +35,7 @@ class DynamicRouter(RoutingLoop, RoutingModel, RoutingRules, RoutingPayload, Syn
         self.model_registry = ModelRegistry()
         self.gateway = gateway
         self.registry = registry or PanelRegistry(self.model_registry, self.gateway)
-        # Router model is role-driven (config/model_roles.json). Defaults to the
+        # Router model is role-driven (config/models.json "roles"). Defaults to the
         # fast 'router' role (lfm3) so routing never waits on a heavy model.
         self.model_name = model_name or role_model("router")
         import json as _json, os as _os

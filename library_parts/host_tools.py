@@ -173,13 +173,44 @@ class HostTools:
         except Exception as e:
             return {"error": str(e)}
 
+    # Services the Library itself depends on: a model-chosen kill of these
+    # (e.g. Unsloth's llama-server) would take the Librarian down with it.
+    _PROTECTED_CMDLINE = ("llama-server", "unsloth", "ollama serve",
+                         "uvicorn gui:app", "the-library", "hermes-mesh")
+
+    def _pid_protected(self, pid_int: int) -> bool:
+        if pid_int <= 1 or pid_int == os.getpid():
+            return True
+        extra = os.environ.get("LIBRARY_PROTECTED_PIDS", "")
+        if pid_int in {int(x) for x in extra.replace(",", " ").split() if x.strip().isdigit()}:
+            return True
+        # Ancestors of this process (session manager / supervisor chain).
+        pid = os.getpid()
+        for _ in range(16):
+            try:
+                with open(f"/proc/{pid}/stat", encoding="utf-8") as fh:
+                    ppid = int(fh.read().rsplit(") ", 1)[-1].split()[1])
+            except Exception:
+                break
+            if ppid <= 1:
+                break
+            if ppid == pid_int:
+                return True
+            pid = ppid
+        try:
+            with open(f"/proc/{pid_int}/cmdline", "rb") as fh:
+                cmdline = fh.read().decode("utf-8", "ignore").lower()
+        except Exception:
+            return False
+        return any(marker in cmdline for marker in self._PROTECTED_CMDLINE)
+
     def _do_process_kill(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Safely terminates a user process by PID."""
         pid = params.get("pid")
         if not pid or not str(pid).isdigit():
             return {"error": "Invalid or missing PID"}
         pid_int = int(pid)
-        if pid_int <= 1 or pid_int == os.getpid():
+        if self._pid_protected(pid_int):
             return {"error": "Protected process cannot be killed"}
         try:
             os.kill(pid_int, 15) # SIGTERM

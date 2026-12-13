@@ -2,6 +2,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 from typing import Dict, Any, Optional
 
 from model_registry import ModelRegistry
@@ -12,6 +14,45 @@ from lora_manager import LoRAManager
 from session_manager import SessionManager
 from router_dynamic import DynamicRouter
 from document_rag import DocumentRAG
+from library_parts.redaction import redact, redact_text
+
+# -- single-instance enforcement -------------------------------------------
+# One live process per library/ directory. Memory/session/job files have no
+# inter-process locking, so two processes (API + GUI/CLI) racing on the same
+# directory lose each other's writes. Same-process re-construction (tests,
+# Desk wrapping an existing TheLibrary) shares the held lock via a refcount.
+_INSTANCE_LOCKS: Dict[str, Any] = {}
+_INSTANCE_LOCKS_GUARD = threading.Lock()
+
+
+def _acquire_instance_lock(base_dir: str):
+    if os.environ.get("LIBRARY_ALLOW_MULTI_INSTANCE") == "1":
+        return None
+    key = os.path.realpath(base_dir)
+    lock_dir = os.path.join(key, "library")
+    os.makedirs(lock_dir, exist_ok=True)
+    lock_path = os.path.join(lock_dir, ".instance.lock")
+    with _INSTANCE_LOCKS_GUARD:
+        held = _INSTANCE_LOCKS.get(key)
+        if held is not None:
+            held[1] += 1
+            return held[0]
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            try:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except ImportError:  # Windows
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            os.close(fd)
+            raise RuntimeError(
+                f"Another Library process already owns {key} "
+                f"(lock {lock_path}). Stop it first, or set "
+                f"LIBRARY_ALLOW_MULTI_INSTANCE=1 to override.") from exc
+        _INSTANCE_LOCKS[key] = [fd, 1]
+        return fd
 
 class TheLibrary:
     """
@@ -23,6 +64,8 @@ class TheLibrary:
     """
     def __init__(self, base_dir: Optional[str] = None):
         self.base_dir = os.path.abspath(base_dir or os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.abspath(__file__)))
+        self._instance_lock_fd = _acquire_instance_lock(self.base_dir)
+        self._process_lock = threading.RLock()
 
         # 1. Open Memory Core (Markdown-backed)
         self.memory = TheLibraryMemory(storage_dir=os.path.join(self.base_dir, "library"))
@@ -45,7 +88,41 @@ class TheLibrary:
         # 6. The Librarian Engine (Background Memory Consolidation & LoRA Pipeline)
         from librarian import TheLibrarian
         self.librarian = TheLibrarian(self.memory, self.gateway, base_dir=self.base_dir)
+        self._sweep_stale_entries()
         self.librarian.start_background(self.document_rag)
+
+    def _sweep_stale_entries(self):
+        """Mark folios left IN PROGRESS by a crash as interrupted/failed.
+
+        Only sidecars untouched for over an hour are swept, and only those
+        not live in this process, so a running entry is never disturbed.
+        """
+        try:
+            entries_dir = self.memory.entries_dir
+            cutoff = time.time() - 3600
+            for name in os.listdir(entries_dir) if os.path.isdir(entries_dir) else []:
+                if not name.endswith(".json"):
+                    continue
+                path = os.path.join(entries_dir, name)
+                try:
+                    if os.path.getmtime(path) > cutoff:
+                        continue
+                    with open(path, encoding="utf-8") as fh:
+                        data = json.load(fh)
+                except Exception:
+                    continue
+                if data.get("status") != "in_progress":
+                    continue
+                entry = LibraryEntry.from_dict(data)
+                entry.status = "failed"
+                entry.synthesis = ("Interrupted before completion (recovered at "
+                                   "startup). Review the steps before retrying.")
+                try:
+                    entry.save(entries_dir)
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     # -------------------------------------------------------------
     # Memory Consolidation & LoRA Pipeline
@@ -149,7 +226,16 @@ class TheLibrary:
         return {"id": record["id"], "content": record["content"], "type": record["type"],
                 "status": record["status"], "already_recorded": False}
 
-    def process_input(self, session_name: str, user_input: str, model: Optional[str] = None, *, directed=False, progress=None) -> Dict[str, Any]:
+    def process_input(self, session_name: str, user_input: str, model: Optional[str] = None, *, directed=False, progress=None, deadline=None) -> Dict[str, Any]:
+        # Serialize turns on this instance: Desk already serializes directed
+        # jobs, but GUI/CLI callers share SessionManager/memory state, and
+        # concurrent load_session/save_session on one session loses turns.
+        with self._process_lock:
+            return self._process_input_impl(session_name, user_input, model,
+                                            directed=directed, progress=progress,
+                                            deadline=deadline)
+
+    def _process_input_impl(self, session_name: str, user_input: str, model: Optional[str] = None, *, directed=False, progress=None, deadline=None) -> Dict[str, Any]:
         """
         Processes user input following The Library's architecture:
         1. Chat input arrives -> sends to The Library.
@@ -162,7 +248,7 @@ class TheLibrary:
         """
         print(f"\n{'='*70}")
         print(f" [Library] Incoming prompt for session '{session_name}':")
-        print(f"  \"{user_input}\"")
+        print(f"  \"{redact_text(user_input)}\"")
         print(f"{'='*70}")
 
         # Step 1: Session Management
@@ -183,8 +269,14 @@ class TheLibrary:
         entry.save(self.memory.entries_dir)
 
         # Step 3: Read graph and indexed-document context after the initial write.
-        recalled_nodes = self.memory.recall(user_input, depth=0, reinforce=False, exclude_entry_id=entry.id)
-        document_context = self.document_rag.search(user_input, top_k=3, exclude_entry_id=entry.id)
+        try:
+            recalled_nodes = self.memory.recall(user_input, depth=0, reinforce=False, exclude_entry_id=entry.id)
+        except Exception:
+            recalled_nodes = []
+        try:
+            document_context = self.document_rag.search(user_input, top_k=3, exclude_entry_id=entry.id)
+        except Exception:
+            document_context = []
         print(f" [Library] Recalled {len(recalled_nodes)} memory node(s) and {len(document_context)} document passage(s).")
         if recalled_nodes:
             entry.add_recalled_context(recalled_nodes)
@@ -195,14 +287,25 @@ class TheLibrary:
         entry.save(self.memory.entries_dir)
 
         def checkpoint(active_entry, event):
-            # Persist first; then read the state needed for the next stateless step.
-            active_entry.save(self.memory.entries_dir)
+            # One save per checkpoint: refresh context first (the active
+            # entry is excluded by id, and the single-instance lock means no
+            # other process reads mid-checkpoint), then persist step +
+            # refreshed context together. Recall/search failures degrade to
+            # empty context instead of killing completed work.
             query = user_input
             if event.startswith("soul_location:") and active_entry.steps:
-                query = str(active_entry.steps[-1].input_data.get("next_need") or user_input)
-            memories = self.memory.recall(query, depth=0, top_k=4, reinforce=False,
-                                          exclude_entry_id=active_entry.id)
-            documents = self.document_rag.search(query, top_k=3, exclude_entry_id=active_entry.id)
+                last_input = active_entry.steps[-1].input_data
+                if isinstance(last_input, dict) and last_input.get("next_need"):
+                    query = str(last_input["next_need"])
+            try:
+                memories = self.memory.recall(query, depth=0, top_k=4, reinforce=False,
+                                              exclude_entry_id=active_entry.id)
+            except Exception:
+                memories = []
+            try:
+                documents = self.document_rag.search(query, top_k=3, exclude_entry_id=active_entry.id)
+            except Exception:
+                documents = []
             context_data = {"memory_context": memories, "document_context": documents, "event": event}
             active_entry.working_context = context_data
             active_entry.save(self.memory.entries_dir)
@@ -213,18 +316,29 @@ class TheLibrary:
         if directed:
             from library_runtime.director import coordinate
             try:
-                coord_result = coordinate(self, entry, checkpoint, model, progress)
+                coord_result = coordinate(self, entry, checkpoint, model, progress, deadline=deadline)
             except Exception as exc:
                 entry.status = "failed"
                 entry.synthesis = f"Work interrupted. {exc}"
                 coord_result = {"status": "failed", "final_answer": entry.synthesis}
         else:
-            coord_result = self.router.coordinate_entry(
-                entry=entry,
-                session_history=session.get_recent_history(max_turns=4) if hasattr(session, "get_recent_history") else session.history[-4:],
-                synthesis_model=model,
-                checkpoint=checkpoint
-            )
+            try:
+                coord_result = self.router.coordinate_entry(
+                    entry=entry,
+                    session_history=session.get_recent_history(max_turns=4) if hasattr(session, "get_recent_history") else session.history[-4:],
+                    synthesis_model=model,
+                    checkpoint=checkpoint
+                )
+            except Exception as exc:
+                # Symmetric with the directed path: never strand an
+                # IN PROGRESS folio on disk.
+                entry.status = "failed"
+                entry.synthesis = f"Work interrupted. {exc}"
+                try:
+                    entry.save(self.memory.entries_dir)
+                except Exception:
+                    pass
+                coord_result = {"status": "failed", "final_answer": entry.synthesis}
 
         final_answer = coord_result.get("final_answer", "")
 

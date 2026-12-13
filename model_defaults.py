@@ -6,7 +6,8 @@ import urllib.request
 from typing import List, Optional
 
 _cache: dict = {}
-_ROLES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "model_roles.json")
+# Single source of truth for model roles/panels/chat model: config/models.json
+_ROLES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "models.json")
 _COMPAT_BASE_ENV = "LIBRARY_OPENAI_COMPATIBLE_BASE_URL"
 _COMPAT_KEY_ENV = "LIBRARY_OPENAI_COMPATIBLE_API_KEY"
 _COMPAT_MODEL_ENV = "LIBRARY_OPENAI_COMPATIBLE_MODEL"
@@ -83,7 +84,10 @@ def role_model(role: str) -> Optional[str]:
     roles: dict = {}
     try:
         with open(_ROLES_PATH, encoding="utf-8") as source:
-            roles = json.load(source)
+            data = json.load(source)
+        roles = data.get("roles", data) if isinstance(data, dict) else {}
+        if not isinstance(roles, dict):
+            roles = {}
     except Exception:
         roles = {}
     name = roles.get(role)

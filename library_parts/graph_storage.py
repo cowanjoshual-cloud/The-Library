@@ -15,6 +15,23 @@ from library_parts.folios import _serialized_memory_method, _now_iso, _parse_dt
 
 
 class GraphStorage:
+    @staticmethod
+    def _legacy_graph_enabled() -> bool:
+        """Legacy Hebbian edges are not used by ordinary recall.
+
+        Persisting tens of thousands of edges on every save is pure write
+        amplification, so edge load/save is off unless LIBRARY_LEGACY_GRAPH=1.
+        In-memory edges (depth>0 exploration, tests) are unaffected.
+        """
+        return os.environ.get("LIBRARY_LEGACY_GRAPH") == "1"
+
+    @staticmethod
+    def _indexed_text(title: str, tags, doc_id: str, text: str) -> str:
+        """Weight title/tags/entry-id above body so short folios whose
+        whole substance is a one-line prompt still retrieve by title."""
+        tag_text = " ".join(tags or [])
+        id_text = " ".join(re.split(r"[^a-z0-9]+", (doc_id or "").lower()))
+        return f"{title} {title} {title} {tag_text} {tag_text} {id_text} {text}"
     def _load_graph_state(self):
         """
         Loads persisted Hebbian weights and node metadata from graph_state.json.
@@ -32,9 +49,13 @@ class GraphStorage:
                 self.nodes.append(nd)
                 self._id_to_node_idx[nd["entry_id"]] = nd["id"]
 
-            for edge in state.get("edges", []):
-                pair: Tuple[int, int] = (int(edge[0]), int(edge[1]))
-                self.edge_weights[pair] = float(edge[2])
+            if self._legacy_graph_enabled():
+                for edge in state.get("edges", []):
+                    pair: Tuple[int, int] = (int(edge[0]), int(edge[1]))
+                    self.edge_weights[pair] = float(edge[2])
+            elif state.get("edges"):
+                print(f" [Memory] Ignoring {len(state['edges'])} legacy edges "
+                      f"(LIBRARY_LEGACY_GRAPH=1 to restore them).")
 
             print(f" [Memory] Restored graph state: {len(self.nodes)} nodes, {len(self.edge_weights)} Hebbian edges.")
         except Exception as e:
@@ -61,7 +82,8 @@ class GraphStorage:
         state = {
             "saved_at": _now_iso(),
             "nodes": serialisable_nodes,
-            "edges": [[a, b, w] for (a, b), w in self.edge_weights.items()],
+            "edges": ([[a, b, w] for (a, b), w in self.edge_weights.items()]
+                      if self._legacy_graph_enabled() else []),
         }
         tmp = None
         try:
@@ -114,7 +136,8 @@ class GraphStorage:
                                 indexed_text = source.read()
                         except (OSError, TypeError):
                             indexed_text = node.get("content", "")
-                        self._tfidf.index(doc_id, indexed_text)
+                        self._tfidf.index(doc_id, self._indexed_text(
+                            node.get("title", ""), node.get("tags", []), doc_id, indexed_text))
                     continue
                 path = os.path.join(subdir, fname)
                 self._index_file(path, doc_id, is_knowledge=is_knowledge, now=now,
@@ -159,7 +182,13 @@ class GraphStorage:
         qs_match = re.search(r"\*\*Quality Score\*\*\s*\|\s*`([\d.]+)`", text)
         quality_score = float(qs_match.group(1)) if qs_match else (0.8 if is_knowledge else 0.4)
 
-        snippet = text[:500]
+        # Snippet leads with the actual prompt/first heading content, not
+        # the metadata table that happens to occupy the first 500 chars.
+        prompt_match = re.search(r"\*\*User Input:\*\*\s*\n>?\s*(.*)", text, re.S)
+        prompt_text = ""
+        if prompt_match:
+            prompt_text = prompt_match.group(1).split("*The Library opened")[0].strip().lstrip(">").strip()
+        snippet = (f"{title}\n{prompt_text}\n{text[:500]}" if prompt_text else text[:500])[:900]
 
         node: Dict[str, Any] = {
             "id": node_id,
@@ -183,4 +212,4 @@ class GraphStorage:
         }
         self.nodes.append(node)
         self._id_to_node_idx[doc_id] = node_id
-        self._tfidf.index(doc_id, text)
+        self._tfidf.index(doc_id, self._indexed_text(title, tags, doc_id, text))

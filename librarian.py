@@ -78,35 +78,63 @@ class TheLibrarian(Consolidation, Articles, Dataset, Training):
         self._maintenance_queue = queue.Queue(maxsize=1)
         self._maintenance_thread = None
         self._maintenance_lock = threading.RLock()
+        self._maintenance_stop = threading.Event()
         self._maintenance_status = {"state": "stopped", "last_error": None, "last_completed_at": None}
+
+    def _set_maintenance_status(self, **updates):
+        with self._maintenance_lock:
+            self._maintenance_status.update(updates)
 
     def start_background(self, document_rag=None):
         """Start one coalescing maintenance worker and queue the initial refresh."""
+        self._maintenance_stop.clear()
         with self._maintenance_lock:
             if self._maintenance_thread and self._maintenance_thread.is_alive():
+                # Already running: still queue the requested refresh instead
+                # of silently dropping it.
+                self.schedule_maintenance(document_rag)
                 return
             def worker():
-                self._maintenance_status["state"] = "idle"
-                while True:
-                    job = self._maintenance_queue.get()
+                self._set_maintenance_status(state="idle")
+                while not self._maintenance_stop.is_set():
                     try:
-                        self._maintenance_status["state"] = "indexing"
+                        job = self._maintenance_queue.get(timeout=1)
+                    except queue.Empty:
+                        continue
+                    try:
+                        self._set_maintenance_status(state="indexing")
                         rag = job.get("document_rag")
+                        extra = {}
                         if rag:
-                            self._maintenance_status["index_result"] = rag.refresh()
-                        self._maintenance_status["state"] = "compiling"
-                        self._maintenance_status["compile_result"] = self.consolidate_memory()
-                        self._maintenance_status["last_error"] = None
-                        self._maintenance_status["last_completed_at"] = datetime.datetime.now().isoformat()
-                    except Exception as exc:
-                        self._maintenance_status["last_error"] = str(exc)
+                            extra["index_result"] = rag.refresh()
+                        self._set_maintenance_status(state="compiling", **extra)
+                        compile_result = self.consolidate_memory()
+                        self._set_maintenance_status(
+                            compile_result=compile_result, last_error=None,
+                            last_completed_at=datetime.datetime.now().isoformat())
+                    except Exception:
+                        import traceback
+                        traceback.print_exc()
+                        self._set_maintenance_status(last_error=traceback.format_exc()[-500:])
                     finally:
-                        self._maintenance_status["state"] = "idle"
+                        self._set_maintenance_status(state="idle")
                         self._maintenance_queue.task_done()
-            self._maintenance_status["state"] = "starting"
+                self._set_maintenance_status(state="stopped")
+            self._set_maintenance_status(state="starting")
             self._maintenance_thread = threading.Thread(target=worker, name="library-maintenance", daemon=True)
             self._maintenance_thread.start()
         self.schedule_maintenance(document_rag)
+
+    def stop_background(self, timeout=5):
+        """Signal the maintenance worker to stop and join it (bounded)."""
+        self._maintenance_stop.set()
+        thread = self._maintenance_thread
+        if thread and thread.is_alive():
+            thread.join(timeout=timeout)
+        with self._maintenance_lock:
+            if not thread or not thread.is_alive():
+                self._maintenance_thread = None
+                self._maintenance_status["state"] = "stopped"
 
     def schedule_maintenance(self, document_rag=None):
         """Queue background indexing and compilation; coalesce if work is already queued."""
@@ -117,7 +145,8 @@ class TheLibrarian(Consolidation, Articles, Dataset, Training):
             return {"queued": False, "coalesced": True}
 
     def background_status(self):
-        return dict(self._maintenance_status)
+        with self._maintenance_lock:
+            return dict(self._maintenance_status)
 
     # =========================================================================
     # 1. Thematic Knowledge Consolidation

@@ -19,20 +19,27 @@ BASE = str(Path(__file__).resolve().parent)
 from library_runtime.api import create
 lib = TheLibrary()
 import json as _json, os as _os
-_CHAT_MODEL_FILE = os.path.join(os.path.dirname(__file__), "config", "chat_model.json")
+_CHAT_MODEL_FILE = os.path.join(os.path.dirname(__file__), "config", "models.json")
 
 def _load_chat_model():
     try:
         with open(_CHAT_MODEL_FILE) as f:
-            return _json.load(f).get("model")
+            return _json.load(f).get("chat_model")
     except Exception:
         return None
 
 def _save_chat_model(m):
     try:
         os.makedirs(os.path.dirname(_CHAT_MODEL_FILE), exist_ok=True)
+        data = {}
+        if os.path.exists(_CHAT_MODEL_FILE):
+            with open(_CHAT_MODEL_FILE) as f:
+                data = _json.load(f)
+        if not isinstance(data, dict):
+            data = {}
+        data["chat_model"] = m
         with open(_CHAT_MODEL_FILE, "w") as f:
-            _json.dump({"model": m}, f)
+            _json.dump(data, f, indent=2)
     except Exception:
         pass
 
@@ -305,15 +312,19 @@ async def api_panel_model_set(pid: str, req: Request):
         panel.modify(model_name=model)
         try:
             import json as _j, os as _o
-            _f = os.path.join(BASE, "config", "panel_models.json")
-            _saved = {}
+            _f = os.path.join(BASE, "config", "models.json")
+            _data = {}
             if _o.path.exists(_f):
                 with open(_f) as fh:
-                    _saved = _j.load(fh)
+                    _data = _j.load(fh)
+            if not isinstance(_data, dict):
+                _data = {}
+            _saved = _data.get("panels") if isinstance(_data.get("panels"), dict) else {}
             _saved[pid] = model
+            _data["panels"] = _saved
             _o.makedirs(_o.path.dirname(_f), exist_ok=True)
             with open(_f, "w") as fh:
-                _j.dump(_saved, fh)
+                _j.dump(_data, fh, indent=2)
         except Exception:
             pass
     return {"ok": True, "model": getattr(panel, "model_name", None)}

@@ -1,0 +1,26 @@
+[Unit]
+Description=The Library and Jarvis
+After=network-online.target hermes-mesh-room.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/library_project
+Environment=LIBRARY_HOME=%h/library_project
+Environment=PYTHONUNBUFFERED=1
+# Open-host posture is INTENTIONAL for this single-user deployment (see
+# LIBRARIAN_SOUL.md): the Librarian operates its own host. It is spelled
+# out here so the posture is visible in ops config, not implicit in code
+# defaults. Set either to 0 to opt into the restrictive modes.
+Environment=LIBRARY_OPEN_ACCESS=1
+Environment=LIBRARY_ALLOW_OUTSIDE_PROJECT=1
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=%h/.config/the-library/unsloth.env
+EnvironmentFile=%h/.config/the-library/mesh.env
+ExecStart=%h/.local/share/the-library/voice-env/bin/python -m uvicorn gui:app --host 127.0.0.1 --port 8765 --no-access-log
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+[Install]
+WantedBy=default.target

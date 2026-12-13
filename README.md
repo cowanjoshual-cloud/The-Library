@@ -147,7 +147,7 @@ Observed on the P920 with the current code: for 8 variants, the current source r
 
 ## 🤖 Model Endpoints
 
-The `ToolGateway` defaults to Ollama `/api/chat` at `http://localhost:11434`. Set `LIBRARY_OPENAI_COMPATIBLE_BASE_URL` to opt into an OpenAI-compatible `/v1` provider; optional bearer credentials stay outside the repository. Model discovery and the GUI selector follow the configured provider. Set `LIBRARY_OPENAI_COMPATIBLE_MODEL` to pin one model across roles, or map provider model IDs in both `config/model_roles.json` and `config/panel_models.json`. The gateway will not silently substitute a different model when an explicit panel model ID is invalid.
+The `ToolGateway` defaults to Ollama `/api/chat` at `http://localhost:11434`. Set `LIBRARY_OPENAI_COMPATIBLE_BASE_URL` to opt into an OpenAI-compatible `/v1` provider; optional bearer credentials stay outside the repository. Model discovery and the GUI selector follow the configured provider. Set `LIBRARY_OPENAI_COMPATIBLE_MODEL` to pin one model across roles, or map provider model IDs in `config/models.json` ("roles" and "panels" sections). The gateway will not silently substitute a different model when an explicit panel model ID is invalid.
 
 | Endpoint | Port | Notes |
 | :--- | :--- | :--- |

@@ -12,6 +12,8 @@ import functools
 
 from typing import Any, Dict, List, Optional
 
+from library_parts.redaction import redact
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -79,7 +81,10 @@ class LibraryStep:
         self.metadata: Dict[str, Any] = metadata or {}
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        # Redact credential-shaped strings before anything reaches disk:
+        # tool inputs/outputs are recorded verbatim otherwise, and a tool
+        # that read a key file would copy the secret into permanent folios.
+        return redact({
             "step_index": self.step_index,
             "timestamp": self.timestamp,
             "panel_id": self.panel_id,
@@ -88,7 +93,7 @@ class LibraryStep:
             "functioning_explanation": self.functioning_explanation,
             "output_data": self.output_data,
             "metadata": self.metadata,
-        }
+        })
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "LibraryStep":
@@ -228,7 +233,7 @@ class LibraryEntry:
     # -- Serialisation --------------------------------------------------------
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        return redact({
             "id": self.id,
             "title": self.title,
             "session_id": self.session_id,
@@ -244,7 +249,7 @@ class LibraryEntry:
             "links": self.links,
             "tags": self.tags,
             "quality_score": self.quality_score,
-        }
+        })
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "LibraryEntry":
@@ -346,18 +351,18 @@ class LibraryEntry:
             lines.append("- **Input Provided to Panel:**")
             if isinstance(step.input_data, (dict, list)):
                 lines.append("```json")
-                lines.append(json.dumps(step.input_data, indent=2, default=str))
+                lines.append(json.dumps(redact(step.input_data), indent=2, default=str))
                 lines.append("```")
             else:
-                lines.append(f"  `{str(step.input_data)[:300]}`")
+                lines.append(f"  `{str(redact(step.input_data))[:300]}`")
 
             lines.append("- **Output Returned by Panel:**")
             if isinstance(step.output_data, (dict, list)):
                 lines.append("```json")
-                lines.append(json.dumps(step.output_data, indent=2, default=str))
+                lines.append(json.dumps(redact(step.output_data), indent=2, default=str))
                 lines.append("```")
             else:
-                lines.append(f"  `{str(step.output_data)[:300]}`")
+                lines.append(f"  `{str(redact(step.output_data))[:300]}`")
             lines.append("")
 
         lines.append("---\n")

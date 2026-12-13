@@ -11,7 +11,7 @@ WORK = re.compile(
     r"make|find|show|list|inspect|modify|compare|measure|delegate|ask the librarian|copilot|chatgpt)\b|https?://",
     re.I)
 HISTORY = defaultdict(lambda: deque(maxlen=4))
-LOCK = threading.Lock()
+LOCK = threading.RLock()
 
 
 def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
@@ -38,16 +38,28 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
     if not chat_only and (force or WORK.search(text) or re.search(
             r"\b(?:today|current|latest|yesterday|my files|memory|papers|codebase|on my|bigger|smaller|color|colou?r|again)\b", low)):
         return submit(desk, text, owner, key)
+    # Hold the lock across read+answer+append so concurrent chat requests
+    # cannot snapshot the same history and append out of order.
     with LOCK:
         prior = "\n".join(HISTORY[owner])
-    answer = chat(prior + "\nUser: " + text, emit)
-    if not chat_only and answer.strip(" .!").upper() == "WORK":
-        return submit(desk, text, owner, key)
-    with LOCK:
+        answer = chat(prior + "\nUser: " + text, emit)
+        if not chat_only and answer.strip(" .!").upper() == "WORK":
+            return submit(desk, text, owner, key)
         HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + answer[:400]))
     return {"final_answer": answer}
 
 
 def submit(desk, text, owner, key):
     job = desk.enqueue(text, owner, key=key)
-    return {"job": job["id"], "final_answer": "I’ve sent that to the Librarian. We can keep talking."}
+    if job.get("status") == "done":
+        message = "That work already completed. I've kept the earlier result."
+    elif job.get("retry_of"):
+        message = ("That earlier attempt ended without completing, so I've "
+                   "sent it to the Librarian again. We can keep talking.")
+    else:
+        message = "I’ve sent that to the Librarian. We can keep talking."
+    marker = f"[job {job['id']}]"
+    with LOCK:
+        if marker not in " ".join(HISTORY[owner]):
+            HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + marker + " " + message))
+    return {"job": job["id"], "final_answer": message}

@@ -1,8 +1,0 @@
-{
-  "universal": "Orca64:latest",
-  "router": "lfm3-mem-cpu:latest",
-  "optimizer": "Orca64:latest",
-  "synthesis": "Orca64:latest",
-  "reasoning": "Orca64:latest",
-  "code": "Orca64:latest"
-}

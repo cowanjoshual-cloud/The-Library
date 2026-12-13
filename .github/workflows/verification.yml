@@ -15,23 +15,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - name: Compile Python sources
         run: python -m compileall -q .
       - name: Install test runner
-        run: python -m pip install pytest
-      - name: Run focused memory and access tests
-        run: >-
-          python -m pytest -q
-          tests/test_director.py
-          tests/test_host_modes.py
-          tests/test_document_rag.py
-          tests/test_memory_persistence.py
-          tests/test_memory_graph.py
-          tests/test_memory_transitions.py
-          tests/test_memory_ledger.py
-          tests/test_self_mod_guard.py
-          tests/test_soul_panel.py
-          tests/test_stateless_router.py
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run full test suite
+        run: python -m pytest -q tests
       - name: Run task-level memory diagnostic
         run: python evals/agentic_memory_eval.py --top-k 5

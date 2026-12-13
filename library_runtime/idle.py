@@ -21,10 +21,12 @@ def agenda(lib, previous):
     topic = len(previous) % len(TOPICS)
     if previous:
         prior = previous[-1]
-        prev_task = prior.get("payload", {}).get("text", "")
+        prev_task = str((prior.get("payload") or {}).get("text", ""))
         last_index = next((i for i, text in enumerate(TOPICS) if text[:40] in prev_task[:220]), None)
         if last_index is not None:
-            repeated = len(previous) > 1 and TOPICS[last_index][:40] in previous[-2]["payload"]["text"][:220]
+            prev_prev = previous[-2] if len(previous) > 1 else {}
+            prev_prev_task = str((prev_prev.get("payload") or {}).get("text", ""))
+            repeated = TOPICS[last_index][:40] in prev_prev_task[:220]
             retry = prior.get("status") == "failed" and not repeated
             topic = (last_index + int(not retry)) % len(TOPICS)
     return (f"Idle initiative {date.today()}. " + TOPICS[topic] +

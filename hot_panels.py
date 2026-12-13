@@ -85,12 +85,15 @@ def load_all(registry, namespace_ctx: dict):
     if not os.path.isdir(LIVE_DIR):
         return {"applied": applied, "failed": failed}
     import json as _json
-    models_file = os.path.join(HERE, "config", "panel_models.json")
+    models_file = os.path.join(HERE, "config", "models.json")
     saved_models = {}
     try:
         if os.path.exists(models_file):
             with open(models_file) as fh:
-                saved_models = _json.load(fh)
+                _data = json.load(fh)
+            _panels = _data.get("panels", {}) if isinstance(_data, dict) else {}
+            saved_models = {k: v for k, v in _panels.items() if isinstance(v, str)} \
+                if isinstance(_panels, dict) else {}
     except Exception:
         pass
     for fname in sorted(os.listdir(LIVE_DIR)):

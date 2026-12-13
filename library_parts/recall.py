@@ -110,6 +110,15 @@ class Recall:
             phrase_match = bool(query.strip()) and query.casefold().strip() in (
                 (nd.get("title", "") + " " + nd.get("content", "")).casefold()
             )
+            # Exact title / entry-id lookup: short conversational folios are
+            # often retrieved by their exact title or a fragment of their
+            # entry_id, neither of which TF-IDF body scoring rewards enough.
+            def _norm(s):
+                return " ".join(str(s).lower().replace("_", " ").split()).strip()
+            exact_title_bonus = 2.0 if query.strip() and _norm(query) == _norm(nd.get("title", "")) else 0.0
+            id_tokens = set(_TfIdfIndex._tokenize(str(doc_id).replace("_", " ")))
+            id_bonus = 0.5 * (len(set(query_tokens) & id_tokens) / max(len(query_tokens), 1)) \
+                if query_tokens and id_tokens else 0.0
 
             if keyword_hits == 0 and not is_temporal:
                 continue
@@ -127,6 +136,8 @@ class Recall:
                 + coverage * 1.5
                 + title_coverage * 0.5
                 + exact_phrase_bonus
+                + exact_title_bonus
+                + id_bonus
                 + recency_tiebreak
                 + temporal_bonus
             )

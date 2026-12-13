@@ -1,12 +1,44 @@
 from typing import Dict, Any
 
 
+import ipaddress
 import json
+import socket
 import urllib.request
 import urllib.parse
 import urllib.error
 import datetime
 import re
+
+
+def _ssrf_blocked(url: str) -> bool:
+    """True when the URL host resolves to a non-public address.
+
+    Web/research panels fetch model-chosen URLs; loopback/private targets
+    would let a fetched page (or a prompt-injected instruction) reach local
+    services such as Unsloth, Ollama, or the mesh room. Localhost access
+    stays available to the systems/terminal panels, and callers may pass
+    ``allow_local=true`` explicitly. DNS failure is not blocked here: the
+    fetch itself will fail honestly.
+    """
+    try:
+        host = urllib.parse.urlparse(url).hostname or ""
+        if host.lower() in ("localhost",):
+            return True
+        try:
+            ip = ipaddress.ip_address(host)
+            return bool(ip.is_private or ip.is_loopback or ip.is_link_local
+                        or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
+        except ValueError:
+            pass
+        for info in socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if (ip.is_private or ip.is_loopback or ip.is_link_local
+                    or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
+                return True
+    except Exception:
+        return False
+    return False
 
 
 class WebTools:
@@ -215,6 +247,9 @@ class WebTools:
             return {"error": "Missing 'url' parameter"}
         if not url.startswith("http://") and not url.startswith("https://"):
             url = "https://" + url
+        if _ssrf_blocked(url) and not params.get("allow_local"):
+            return {"error": "Blocked: URL resolves to a local/private address. "
+                             "Use the systems panel for localhost access."}
         # Preserve directory URLs and signed query strings.
 
         try:

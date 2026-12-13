@@ -77,21 +77,26 @@ class SessionManager:
     def save_session(self, session_id: str):
         session = self.sessions.get(session_id)
         if session:
-            # 1. Save JSON safely via atomic write
+            # 1. Save JSON safely via atomic write (unique tmp per write so
+            #    concurrent savers in this process cannot collide).
             stem = self._safe_stem(session.name)
             json_filename = f"{stem}.json"
             json_path = os.path.join(self.base_path, json_filename)
-            tmp_json_path = json_path + ".tmp"
+            tmp_json_path = f"{json_path}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
             with open(tmp_json_path, 'w', encoding='utf-8') as f:
                 json.dump(session.to_dict(), f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp_json_path, json_path)
 
             # 2. Save Human-Readable Markdown
             md_filename = f"{stem}.md"
             md_path = os.path.join(self.base_path, md_filename)
-            tmp_md_path = md_path + ".tmp"
+            tmp_md_path = f"{md_path}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
             with open(tmp_md_path, 'w', encoding='utf-8') as f:
                 f.write(session.to_markdown())
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp_md_path, md_path)
 
             return json_path

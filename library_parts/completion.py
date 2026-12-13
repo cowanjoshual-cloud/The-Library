@@ -43,6 +43,7 @@ class Completion:
                     body["response_format"] = {"type": "json_object"}
                 from library_runtime.models import provider
                 payload = None
+                retry_after = 0.0
                 for attempt in range(4):
                     endpoint, key = provider()
                     headers = {"Content-Type": "application/json"}
@@ -58,10 +59,20 @@ class Completion:
                     except urllib.error.HTTPError as exc:
                         if exc.code not in (408, 425, 429, 500, 502, 503, 504) or attempt >= 3:
                             raise
+                        # Honour Retry-After when the provider sends it
+                        # (seconds form; HTTP-date form falls back to backoff).
+                        retry_after = 0.0
+                        raw = exc.headers.get("Retry-After") if exc.headers else None
+                        if raw:
+                            try:
+                                retry_after = max(0.0, min(float(raw), 120.0))
+                            except (TypeError, ValueError):
+                                retry_after = 0.0
                     except (TimeoutError, OSError):
                         if attempt >= 3:
                             raise
-                    time.sleep(1 + attempt)
+                        retry_after = 0.0
+                    time.sleep(retry_after if retry_after else 1 + attempt)
                 if payload is None:  # unreachable: loop breaks or raises
                     raise RuntimeError("Compatible provider returned no payload")
                 choices = payload.get("choices") or []

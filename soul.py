@@ -7,6 +7,7 @@ import json
 import os
 import re
 import threading
+from typing import Any, Dict
 
 from panels import BasePanel
 
@@ -29,6 +30,11 @@ class SoulPanel(BasePanel):
         self.core_path = os.path.join(self.base_dir, "LIBRARIAN_SOUL.md")
         self.guide_path = os.path.join(self.base_dir, "LIBRARIAN_SELF_GUIDE.md")
         self._lock = threading.RLock()
+        # Identity/guide pinned per entry at first sight: a coding panel
+        # editing LIBRARIAN_SOUL.md mid-job must not change who the
+        # Librarian is halfway through that same job. Reloads happen on the
+        # next entry.
+        self._pinned: Dict[str, Any] = {}
         os.makedirs(self.history_dir, exist_ok=True)
 
     @staticmethod
@@ -53,7 +59,7 @@ class SoulPanel(BasePanel):
     @staticmethod
     def _atomic_json(path, data):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
+        tmp = f"{path}.{os.getpid()}.{hashlib.sha256(os.urandom(8)).hexdigest()[:8]}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2, default=str)
             fh.flush()
@@ -76,6 +82,15 @@ class SoulPanel(BasePanel):
             self.guide_path,
             "Use self_modifier to inspect, change, verify, and record source changes.",
         )
+        with self._lock:
+            pinned = self._pinned.get(entry_id)
+            if pinned is None:
+                if len(self._pinned) > 128:
+                    self._pinned.clear()
+                self._pinned[entry_id] = (identity, guide)
+                identity, guide = self._pinned[entry_id]
+            else:
+                identity, guide = pinned
         excerpt = self._guide_excerpt(guide, next_need, location)
         compact_identity = " ".join(identity.split())[:300]
         compact_last = last_step
@@ -105,9 +120,15 @@ class SoulPanel(BasePanel):
             f"MEMORY REFERENCES: {json.dumps(memory_refs[:8], ensure_ascii=False, default=str)[:300]}\n"
             f"SELF-EDITING CONTEXT: {excerpt}"
         )
+        # Per-entry current state is authoritative (concurrent entries do
+        # not clobber each other); soul/current.json remains as the familiar
+        # last-writer snapshot for operators/tests.
+        entry_hash = hashlib.sha256(entry_id.encode("utf-8")).hexdigest()
         current_path = os.path.join(self.state_dir, "current.json")
-        history_path = os.path.join(self.history_dir, hashlib.sha256(entry_id.encode("utf-8")).hexdigest() + ".jsonl")
+        entry_current_path = os.path.join(self.history_dir, entry_hash + ".current.json")
+        history_path = os.path.join(self.history_dir, entry_hash + ".jsonl")
         with self._lock:
+            self._atomic_json(entry_current_path, state)
             self._atomic_json(current_path, state)
             with open(history_path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(state, ensure_ascii=False, default=str) + "\n")
