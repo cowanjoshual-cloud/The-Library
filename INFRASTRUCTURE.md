@@ -141,6 +141,15 @@ or direct filesystem access to change system state.
    runtime data or reverse schema migrations. Keep a backup before adopting a
    release that changes persistent data.
 
+Host prerequisite on Ubuntu 24.04-style systems: with
+`kernel.apparmor_restrict_unprivileged_userns=1`, unprivileged bwrap transitions
+into the kernel's `unprivileged_userns` profile and loses `CAP_NET_ADMIN`, so
+Green fails closed at loopback setup. Install the vendor `bwrap-userns-restrict`
+profile (from the `apparmor-profiles` package,
+`/usr/share/apparmor/extra-profiles/`) into `/etc/apparmor.d/` and load it with
+`sudo apparmor_parser -r`. It lets bwrap build its namespaces while sandbox
+children get no capabilities. Do not disable the global restriction instead.
+
 Green releases are runtime data under `library/.blue-green/`, not a second Git
 repository. Inactive release trees are excluded from normal document indexing.
 Mutable custom panels and model/routing preferences use separate Library data

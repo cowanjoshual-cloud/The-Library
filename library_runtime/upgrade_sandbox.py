@@ -67,8 +67,13 @@ def _strict_command(project, driver, tests):
     ]
     if not base.is_relative_to(Path("/usr")):
         args += ["--ro-bind", str(base), str(base)]
+    # Every importable package directory of this interpreter, not only the venv's
+    # own: system-site-packages venvs keep pytest/fastapi in the user site.
+    package_dirs = [sysconfig.get_path(key) for key in ("purelib", "platlib")]
+    package_dirs += [entry for entry in sys.path
+                     if os.path.basename(entry) in ("site-packages", "dist-packages")]
     package_paths = []
-    for path in dict.fromkeys(sysconfig.get_path(key) for key in ("purelib", "platlib")):
+    for path in dict.fromkeys(package_dirs):
         if path and Path(path).is_dir():
             mount = f"/vendor{len(package_paths)}"
             args += ["--ro-bind", str(Path(path).resolve()), mount]
