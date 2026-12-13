@@ -57,7 +57,12 @@ def _entries() -> list:
 # ------------------------------------------------------------------ routes
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return (Path(BASE) / "desk/index.html").read_text()
+    return (Path(BASE) / "desk/reading-room.html").read_text(encoding="utf-8")
+
+
+@app.get("/workshop", response_class=HTMLResponse)
+def workshop():
+    return (Path(BASE) / "desk/index.html").read_text(encoding="utf-8")
 
 
 @app.get("/api/health")

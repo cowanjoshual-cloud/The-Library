@@ -36,6 +36,7 @@ function stopVoice() {
   if(audioCtx && audioCtx.state!=='closed')audioCtx.close()
   if(socket && socket.readyState<2)socket.close()
   $('listen').textContent='Voice'
+  $('listen').setAttribute('aria-pressed','false')
   $('heard').textContent=''
   $('quiet').hidden=true
 }
@@ -44,6 +45,7 @@ async function toggleVoice(){
   try {
     mic=true
     $('listen').textContent='Stop voice'
+    $('listen').setAttribute('aria-pressed','true')
     $('heard').textContent='Starting local speech…'
     $('quiet').hidden=false
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
@@ -64,7 +66,7 @@ async function toggleVoice(){
         }
       } else if(data.text?.trim()){
         $('heard').textContent='Listening'
-        sendJarvis(data.text.trim(),false)
+        sendJarvis(data.text.trim(), typeof libraryVoiceWork==='function' && libraryVoiceWork())
       } else $('heard').textContent=data.partial||'Listening'
     }
     socket.onclose=()=>{if(mic){stopVoice();$('heard').textContent='Speech disconnected.'}}
