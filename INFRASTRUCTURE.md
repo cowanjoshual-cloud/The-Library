@@ -28,6 +28,22 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 | Compilation, archive and datasets | librarian.py, library_parts/consolidation.py, articles.py, graph_links.py, dataset.py, training.py |
 | Compatibility router | router_dynamic.py, library_parts/routing_*.py and synthesis.py |
 
+## Model management
+
+Jarvis uses Google Live. The Librarian uses the configured Unsloth Qwen4. The specialist team is dynamic. Provider configuration belongs outside this repository. See [the model guide](MODEL_GUIDE.md) for eligibility, benchmark limits, account setup and quota handling.
+
+| Responsibility | Module in library_runtime |
+|---|---|
+| Google audio, local transcription and report playback | google_live.py, voice.py |
+| API credentials, fixed endpoints, HTTP errors | credentials.py, provider_http.py |
+| Discovery, price checks and peer status | catalog_sources.py, discovery.py |
+| Persistent measurements and audit lifecycle | catalog.py, audits.py |
+| Screening and model selection by Qwen | bench.py, assignments.py |
+| Public subtask, local execution and fallback | panel_work.py, specialists.py |
+| Direct evaluation and reproducible regression cases | evaluation.py, ../retrieval_eval.py |
+
+Use the Model catalog button in the sidebar. The desktop view lives in desk/catalog.js and desk/catalog.css. Say “model status” or “refresh models” in a direct Jarvis conversation. An evaluation runs against completed folios and records the actual measured counts. Failed or unfinished runs stay in the journal for inspection.
+
 ## Live changes
 
 For a live visual change, coding stages a validated set of fields. The Librarian checks the proposal. Acceptance publishes library/appearance.json atomically. The browser follows changes while open, and the private room forwards supported fields to Android. Android scales text within its theme limits. The ordinary file and code tools remain available for larger edits.

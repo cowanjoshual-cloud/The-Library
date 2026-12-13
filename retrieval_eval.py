@@ -19,7 +19,7 @@ DEFAULT_STORAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libr
 ENTRY_RE = re.compile(r"(entry_\d+_[^)\s]*?\.md)")
 
 
-def parse_folio(path: str) -> dict:
+def parse_folio(path: str) -> dict | None:
     with open(path, encoding="utf-8", errors="replace") as fh:
         text = fh.read()
     entry_id = os.path.basename(path)[: -len(".md")]
@@ -29,6 +29,8 @@ def parse_folio(path: str) -> dict:
         title = m.group(1).strip() or entry_id
     linked = {m.group(1)[:-3] for m in ENTRY_RE.finditer(text)}
     linked.discard(entry_id)
+    if re.search(r"\*\*Status\*\*\s*\|\s*`(?:IN PROGRESS|FAILED)`", text, re.I):
+        return None
     return {"entry_id": entry_id, "title": title, "linked": sorted(linked), "path": path}
 
 
@@ -55,7 +57,9 @@ def main() -> int:
         if os.path.isdir(d):
             for name in sorted(os.listdir(d)):
                 if name.endswith(".md"):
-                    entries.append(parse_folio(os.path.join(d, name)))
+                    entry = parse_folio(os.path.join(d, name))
+                    if entry:
+                        entries.append(entry)
     entries.sort(key=lambda x: x["entry_id"])
     if not entries:
         print("no folios found", file=sys.stderr)

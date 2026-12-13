@@ -15,7 +15,7 @@ web_fetch_page {url}, web_search {query}, papers {query}, terminal_execute {comm
 file_list {path}, file_read {path}, file_write {path,content}, code_execute {code},
 trial {code} for isolated calculations, system_info {}, memory {action:recall|search_documents|refresh,query},
 self_modifier {action:read_source|apply_patch|write_source,path,old?,new?,content?},
-mesh {target,task} to delegate a requested peer task, consolidate {}, archive_cold {}, evaluate {}, assessment {finding} for a reasoned cross-check only,
+mesh {target,task} to delegate a requested peer task, consolidate {}, archive_cold {}, evaluate {}, model_catalog {}, assessment {finding} for a reasoned cross-check only,
 appearance {accent?,background?,panel?,text?,chatSize?,buttonSize?,inputSize?} for live styling.
 Use #rrggbb hex colors and integer pixel sizes. For a color/font change choose appearance.
 hotload {panel_id,code} builds and installs a live Python panel. For any other registered panel use its id and native arguments. Example:

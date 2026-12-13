@@ -1,0 +1,47 @@
+"""Collect free candidates and existing agent routes without treating a listener as an inference API."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from .catalog_sources import additional, google, local, routed, row, RATE
+from .google_live import MODEL
+
+
+def peers():
+    from websockets.sync.client import connect
+    url = os.getenv("LIBRARY_MESH_URL")
+    if not url:
+        return []
+    with connect(url.rstrip("/") + "/android", max_size=8000000, open_timeout=5,
+                 close_timeout=1, proxy=None) as ws:
+        members = json.loads(ws.recv(timeout=6))["participants"]
+    rows = []
+    for member in members:
+        name = member["name"]
+        if name in ("Jarvis", os.getenv("LIBRARY_MESH_NAME")):
+            continue
+        mode = "Connected peer" if member["online"] else "Offline peer"
+        note = "Agent plan and usage unknown"
+        if name.lower().startswith("chatgpt"):
+            note = "Inbox only, requires an active Work session"
+        if name.lower().startswith("copilot"):
+            note = "Copilot CLI agent, account allowance unverified"
+        rows.append(row("mesh", name, mode, note, "Private room"))
+    return rows
+
+
+def scan():
+    loaders = {"google": google, "openrouter": lambda: routed("openrouter"), "ollama": local,
+               "nous": lambda: routed("nous"), "mesh": peers}
+    for name in ("groq", "cerebras", "mistral", "ollama-cloud"):
+        loaders[name] = lambda name=name: additional(name)
+    rows = [row("google", MODEL, "Jarvis", "65k tokens/min on Free, RPM and RPD not set", RATE),
+            row("unsloth", os.getenv("LIBRARY_LIBRARIAN_MODEL", "local"), "Librarian", "Host", "Local")]
+    errors = {}
+    with ThreadPoolExecutor(max_workers=7) as pool:
+        pending = {k: pool.submit(fn) for k, fn in loaders.items()}
+        for k, work in pending.items():
+            try:
+                rows.extend(work.result())
+            except Exception as exc:
+                errors[k] = type(exc).__name__
+    return {r["provider"] + "/" + r["model"]: r for r in rows}, errors

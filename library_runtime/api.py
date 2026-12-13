@@ -59,6 +59,15 @@ def create(lib):
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 503)
 
+    @app.get("/api/jarvis/models")
+    def catalog():
+        return lib.catalog.snapshot()
+
+    @app.post("/api/jarvis/models")
+    def refresh():
+        from .audits import refresh
+        return refresh(desk)
+
     @app.post("/api/jarvis/idle")
     def idle(data: dict):
         desk.pause(bool(data["paused"]))

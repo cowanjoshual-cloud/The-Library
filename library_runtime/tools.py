@@ -1,10 +1,7 @@
 """Run a specialist's concrete action. Preserve evidence and distinguish failed outcomes."""
-import subprocess
-import sys
 from urllib.parse import urlencode
 from urllib.request import urlopen
 from xml.etree import ElementTree
-from .models import ROOT
 
 
 def papers(query):
@@ -40,9 +37,12 @@ def execute(book, theme, role, name, args):
     if name == "archive_cold":
         return lib.prune_memory(dry_run=False)
     if name == "evaluate":
-        run = subprocess.run([sys.executable, "retrieval_eval.py", "--storage", lib.memory.storage_dir], capture_output=True,
-                             text=True, timeout=120, cwd=ROOT)
-        return {"exit_code": run.returncode, "stdout": run.stdout[-3000:], "stderr": run.stderr[-500:]}
+        from .evaluation import evaluate
+        return evaluate(lib)
+    if name == "model_catalog":
+        data = lib.catalog.snapshot()
+        return {"assignments": data["assignments"], "tested": sum("tested" in r for r in data["models"].values()),
+                "errors": data["errors"], "next": data["next"]}
     if name == "mesh":
         from .mesh import delegate
         return delegate(args["target"], args["task"])

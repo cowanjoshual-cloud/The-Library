@@ -37,3 +37,4 @@ library/*.tmp
 library/jobs.json
 library/idle.paused
 library/appearance.json
+library/providers.json

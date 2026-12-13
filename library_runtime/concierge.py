@@ -8,7 +8,7 @@ WORK = re.compile(
     r"\b(?:please\s+)?(?:research|search|browse|fetch|download|look up|look into|investigate|"
     r"verify|audit|check|edit|change|create|build|test|run|execute|organize|remember|save|"
     r"read|open|write|install|update|delete|fix|increase|decrease|rename|resize|turn|"
-    r"make|find|show|list|inspect|modify|compare|measure|delegate|ask the librarian)\b|https?://",
+    r"make|find|show|list|inspect|modify|compare|measure|delegate|ask the librarian|copilot|chatgpt)\b|https?://",
     re.I)
 HISTORY = defaultdict(lambda: deque(maxlen=4))
 LOCK = threading.Lock()
@@ -17,6 +17,12 @@ LOCK = threading.Lock()
 def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
     text = text.strip()
     low = text.lower().rstrip("?.!")
+    if low in ("model status", "panel models", "list models", "model assignments"):
+        from .audits import summary
+        return {"final_answer": summary(desk)}
+    if low in ("test models", "refresh models", "benchmark models", "refresh model catalog"):
+        from .audits import refresh
+        return refresh(desk)
     if low in ("status", "work status", "what are you working on", "what is the librarian doing"):
         last = next((j for j in reversed(desk.jobs()) if j["owner"] == owner and j["result"]), None)
         report = str(last["result"]["final_answer"])[:700] if last else ""

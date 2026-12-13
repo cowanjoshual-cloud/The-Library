@@ -1,4 +1,4 @@
-"""Local speech. Audio stays on this host. One streaming recognizer per microphone."""
+"""Desktop speech. Local recognition, Google Live chat audio, local report playback."""
 import asyncio
 import json
 import os

@@ -6,12 +6,14 @@
 <title>The Library</title>
 <link rel="stylesheet" href="/desk/base.css">
 <link rel="stylesheet" href="/desk/jarvis.css">
+<link rel="stylesheet" href="/desk/catalog.css">
 </head>
 <body>
 <div class="layout">
   <aside class="col">
     <header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg><h1>The Library</h1><span class="badge" id="health">…</span></header>
     <main>
+      <button class="btn ghost" id="showModels">Model catalog</button>
       <div class="section-title">Panels</div>
       <div class="list" id="panels"></div>
       <div class="section-title">Add panel</div>
@@ -49,6 +51,18 @@
     </main>
   </div>
 </div>
+<dialog id="catalog">
+  <div class="controls">
+    <h2>Model catalog</h2>
+    <button class="btn ghost" id="modelReload">Reload</button>
+    <button class="btn" id="modelAudit">Refresh and test</button>
+    <button class="btn ghost" onclick="document.getElementById('catalog').close()">Close</button>
+  </div>
+  <p id="modelAction"></p>
+  <div id="modelSummary"></div>
+  <table><thead><tr><th>Model</th><th>Access</th><th>Checks</th><th>Quota</th></tr></thead>
+    <tbody id="modelRows"></tbody></table>
+</dialog>
 <script src="/desk/navigation.js"></script>
 <script src="/desk/editor.js"></script>
 <script src="/desk/forms.js"></script>
@@ -58,4 +72,5 @@
 <script src="/desk/live.js"></script>
 <script src="/desk/voice.js"></script>
 <script src="/desk/jarvis.js"></script>
+<script src="/desk/catalog.js"></script>
 </body></html>

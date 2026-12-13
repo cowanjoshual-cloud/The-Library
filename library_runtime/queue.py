@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 from jobs import JobStore, QUEUED, WORKING, DISPATCHED
 from .idle import agenda
+from . import audits
+from .catalog import Catalog
 from .models import assigned
 from .specialists import register
 
@@ -13,6 +15,8 @@ class Desk:
     def __init__(self, lib):
         self.lib = lib
         register(lib)
+        lib.catalog = Catalog(lib)
+        self.refresh_requested = False
         base = Path(lib.memory.storage_dir)
         self.store = JobStore(str(base / "jobs.json"))
         self.pause_file = base / "idle.paused"
@@ -77,9 +81,13 @@ class Desk:
                 if self.stopping:
                     return
                 job = self.select()
-                if not job:
+                audit = not job and audits.wanted(self)
+                if not job and not audit:
                     self.cv.wait(2)
                     continue
+            if audit:
+                audits.run(self)
+                continue
             from .unsloth import ready
             available, self.provider = ready()
             with self.cv:
