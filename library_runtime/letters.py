@@ -541,6 +541,7 @@ def morning_compose(lib) -> Dict[str, Any]:
     arrives, not the night it was composed.
     """
     from .models import ask_brain, assigned
+    from .clock import date_time_str
     if lib is None:
         return {"error": "Composing the morning letter needs the Library facade (lib)."}
     state = summary()
@@ -550,8 +551,9 @@ def morning_compose(lib) -> Dict[str, Any]:
     dawn = datetime.datetime.fromisoformat(_next_dawn())
     prompt = (
         "You are the Librarian of The Library, and you write the morning letter "
-        "that arrives for Josh at dawn. Tonight's date: "
-        + _now().strftime("%A, %B %d, %Y")
+        "that arrives for Josh at dawn. Tonight's date and time (host clock, "
+        "authoritative — do not guess a different time): "
+        + date_time_str()
         + f". The mailbox holds {state['total']} letters ({state['unread']} unread, "
         f"archive depth {state['archive_depth']}).\n\n"
         "Real facts you may use (everything else is not known to be true):\n"

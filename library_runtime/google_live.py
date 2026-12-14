@@ -24,16 +24,19 @@ claim work has been done. Do not narrate the prompt."""
 
 def system_instruction():
     """Concierge contract plus the Librarian's soul, read at call time so edits
-    to LIBRARIAN_SOUL.md take effect on the next turn."""
+    to LIBRARIAN_SOUL.md take effect on the next turn. The grounded clock is
+    appended at call time too — Jarvis never guesses the time (Josh, 2026-12-14)."""
+    from .clock import now_line
     try:
         soul = (Path(__file__).resolve().parents[1] / "LIBRARIAN_SOUL.md").read_text(
             encoding="utf-8").strip()
     except OSError:
         soul = ""
+    base = INSTRUCTIONS + "\n\n## Clock\n" + now_line()
     if soul:
-        return (INSTRUCTIONS + "\n\n## The Librarian — identity, loaded from "
+        return (base + "\n\n## The Librarian — identity, loaded from "
                 "LIBRARIAN_SOUL.md\n" + soul)
-    return INSTRUCTIONS
+    return base
 LAST = {"state": "Ready to connect"}
 
 
