@@ -80,6 +80,63 @@ def host_facts(lib):
     return facts
 
 
+
+def _evidence_cites(rows, limit=400):
+    return "; ".join(r["panel"] + "/" + r["tool"] + ": "
+                     + compact(str(r["result"]), limit) for r in rows)
+
+
+def _exhaustion_self_review(lib, book, chief, evidence, prior_report):
+    """Final Librarian self-review when review rounds run out.
+
+    Design rule (Josh, 2026-12-13, reaffirmed 2026-12-14): the review/accept
+    step must never hard-fail on a round limit. With concrete successful
+    evidence the Librarian decides itself on that evidence — one final
+    accept/blocked call, no new dispatch — and if even that call is
+    unreachable (brain chain dead at the final step too) it accepts
+    deterministically on the cited evidence. Without concrete evidence it
+    blocks naming the specific gap. The preset "Review limit reached" string
+    is never the final outcome.
+    """
+    concrete = [r for r in evidence if r["ok"] and r["tool"] != "assessment"]
+    if not concrete:
+        seen = _evidence_cites(evidence, 200) or "no evidence rows were collected"
+        report = ("Review rounds exhausted with no concrete successful evidence; "
+                  "the work was not accepted. Evidence collected: " + seen + ". "
+                  "Re-run with a working tool path or a reachable brain chain.")
+        if prior_report and prior_report != "Review limit reached. Work was not accepted.":
+            report += " Prior stop: " + prior_report
+        try:
+            book.save("librarian", "final_self_review", {"model": chief},
+                      {"decision": "blocked", "reason": "no concrete evidence"})
+        except Exception:
+            pass
+        return False, report
+    cites = _evidence_cites(concrete[-3:], 400)
+    prompt = (RULES + "\nFINAL SELF-REVIEW. Review rounds are exhausted; no new "
+              "dispatch is allowed. Decide only accept or blocked, on the "
+              "evidence below alone. Accept only if it concretely supports the "
+              "goal; otherwise block naming the specific gap.\nEvidence:\n" + cites)
+    decision, text = "accept", ""
+    try:
+        choice = ask_brain(lib, chief, prompt, 550)
+        if isinstance(choice, dict) and choice.get("decision") == "blocked":
+            decision = "blocked"
+        text = str(choice.get("report") or "") if isinstance(choice, dict) else ""
+    except Exception as exc:  # BrainChainExhausted included
+        text = ("final review model unreachable (" + str(exc)[:160]
+                + "); decided on the evidence directly")
+    try:
+        book.save("librarian", "final_self_review", {"model": chief},
+                  {"decision": decision, "report": text[:500]})
+    except Exception:
+        pass
+    if decision == "blocked":
+        return False, (text or "Final self-review blocked on the evidence.") + "\nEvidence: " + cites
+    report = text or "Accepted on final Librarian self-review after review-round exhaustion."
+    return True, report + "\nEvidence: " + cites
+
+
 def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, deadline=None):
     book, theme = Notebook(lib, entry, checkpoint), Theme(lib)
     # An explicit per-job model wins; the env override is the fallback, then
@@ -89,6 +146,7 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
     style = appearance_request(entry.user_prompt)
     evidence, hint, report = [], "", "Review limit reached. Work was not accepted."
     accepted = False
+    exhausted = False
     brain_down = 0
     reaccept_rejects = 0
     for n in range(_review_rounds(rounds)):
@@ -183,6 +241,7 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
                                   + str(reaccept_rejects) + " times against the evidence gate and "
                                   "was rejected each round. The newest evidence: "
                                   + compact(str(evidence[-1]["result"]), 400))
+                        exhausted = True
                         break
                     hint = "Acceptance rejected. Get concrete successful tool evidence before accepting."
                     continue
@@ -262,6 +321,17 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             hint = f"Invalid decision. Correct your JSON. {str(exc)[:200]}"
             try:
                 book.save("librarian", "decision_error", {}, {"error": hint})
+            except Exception:
+                pass
+    else:
+        exhausted = True
+    if not accepted and exhausted:
+        accepted, report = _exhaustion_self_review(lib, book, chief, evidence, report)
+        if accepted and style:
+            try:
+                changed = theme.publish()
+                if changed:
+                    book.save("coding", "publish_appearance", {}, changed)
             except Exception:
                 pass
     if accepted:

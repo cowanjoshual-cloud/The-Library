@@ -272,3 +272,78 @@ def test_repeated_identical_evidence_is_counted(desk, monkeypatch):
     assert len(evidences) == 2
     assert evidences[0]["ok"] and evidences[1]["ok"]
     assert evidences[1].get("repeat") == 2
+
+
+def test_round_exhaustion_with_evidence_self_review_accepts(desk, monkeypatch):
+    """Rounds run out AFTER concrete successful evidence: one final Librarian
+    self-review decides on that evidence (no new dispatch) instead of the
+    preset 'Review limit reached' hard-fail discarding finished work."""
+    monkeypatch.setenv("LIBRARY_REVIEW_ROUNDS", "2")
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(sample)}},
+              {"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+        return {"decision": "accept", "report": "verified on final review"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the sample")
+    assert result["status"] == "success"
+    assert "verified on final review" in result["final_answer"]
+    assert "coding/file_read" in result["final_answer"]
+    assert result["final_answer"] != "Review limit reached. Work was not accepted."
+    assert len(calls) == 3  # 2 dispatch rounds + 1 final self-review
+
+
+def test_round_exhaustion_without_evidence_blocks_specifically(desk, monkeypatch):
+    """Rounds run out with only failed evidence: block with the specific gap,
+    never the preset string, and no extra brain call is burned."""
+    monkeypatch.setenv("LIBRARY_REVIEW_ROUNDS", "2")
+    calls = []
+    missing = str(Path(desk.lib.base_dir) / "missing")
+    events = [{"tool": "file_read", "args": {"path": missing}},
+              {"tool": "file_read", "args": {"path": missing}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        return {"decision": "dispatch", "panel": "coding", "task": "read missing"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the missing sample")
+    assert result["status"] == "failed"
+    assert "no concrete successful evidence" in result["final_answer"]
+    assert "Review limit reached. Work was not accepted." not in result["final_answer"]
+    assert len(calls) == 2
+
+
+def test_final_self_review_survives_dead_brain_chain(desk, monkeypatch):
+    """Brain chain dies AT the final self-review: still ends in a decision on
+    the evidence, never a hard-fail."""
+    monkeypatch.setenv("LIBRARY_REVIEW_ROUNDS", "2")
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(sample)}},
+              {"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+        raise director.BrainChainExhausted(
+            [{"hop": "gateway:lead", "error": "down"}])
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the sample")
+    assert result["status"] == "success"
+    assert "Evidence:" in result["final_answer"]
+    assert "coding/file_read" in result["final_answer"]
+    assert len(calls) == 3
