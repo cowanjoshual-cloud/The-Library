@@ -337,6 +337,12 @@ class DocumentRAG:
         if len(pool) > 1:
             from library_runtime.hybrid_retrieval import rerank_hybrid
             texts = [f"{h['title']}\n{h['text']}" for h in pool]
+            # Contextual headers (item 8b): embed anchor+text, not raw chunk.
+            from library_runtime.contextual_headers import embed_texts_with_headers, headers_for, store_for
+            _hdrs = headers_for(pool, texts, "document",
+                                store=store_for(self.storage_dir),
+                                generate_fn=getattr(self, "_contextual_header_fn", None))
+            texts = embed_texts_with_headers(texts, _hdrs)
             pool = rerank_hybrid(query, pool, texts, embed_fn=self._embed_fn)
         return pool[:limit]
 

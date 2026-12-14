@@ -436,6 +436,12 @@ class MemoryLedger:
             from library_runtime.hybrid_retrieval import rerank_hybrid
             texts = [" ".join([r["content"], r["type"], *r.get("tags", []),
                                r.get("claim_key") or ""]) for r in pool]
+            # Contextual headers (item 8b): embed anchor+text, not raw text.
+            from library_runtime.contextual_headers import embed_texts_with_headers, headers_for, store_for
+            _hdrs = headers_for(pool, texts, "claim",
+                                store=store_for(os.path.dirname(self.path)),
+                                generate_fn=getattr(self, "_contextual_header_fn", None))
+            texts = embed_texts_with_headers(texts, _hdrs)
             pool = rerank_hybrid(query, pool, texts, embed_fn=embed_fn)
         return pool[:limit]
 

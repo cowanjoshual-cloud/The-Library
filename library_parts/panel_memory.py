@@ -160,6 +160,60 @@ class MemoryPanel(BasePanel):
                         "candidates await Librarian review (memory_confirm_supersede to approve, "
                         "memory_retract to discard)."
                     )}
+        if action == "contextual_headers":
+            # Pre-fill LLM session-anchor headers into the cache (item 8b).
+            # Explicit Librarian invocation only — the hot recall path never
+            # calls the model; it reads this cache or the deterministic anchor.
+            from library_runtime.contextual_headers import headers_for, status_brief as _ctx_brief, store_for
+            kind = str(data.get("kind") or "folio")
+            limit = max(1, min(int(data.get("limit", 20)), 100))
+            dry_run = bool(data.get("dry_run", False))
+            storage_dir = getattr(self.memory, "storage_dir", "") or ""
+            store = store_for(storage_dir)
+
+            def _generate(prompt):
+                result = self.gateway.execute("memory", "ai_completion",
+                                              {"prompt": prompt, "num_predict": 160})
+                if isinstance(result, dict) and result.get("response"):
+                    return result["response"]
+                raise RuntimeError("gateway returned no response")
+
+            generate_fn = None if dry_run else _generate
+            items, texts = [], []
+            if kind == "claim" and ledger is not None:
+                for rec in ledger.list():
+                    if rec.get("status") == "active":
+                        items.append(dict(rec))
+                        texts.append(" ".join([rec.get("content", ""), rec.get("type", ""),
+                                               *rec.get("tags", [])]))
+                    if len(items) >= limit:
+                        break
+            else:
+                kind = "folio"
+                for node in (getattr(self.memory, "nodes", None) or []):
+                    if node.get("is_knowledge"):
+                        continue
+                    items.append(dict(node))
+                    texts.append(" ".join([node.get("title", ""), " ".join(node.get("tags", [])),
+                                           node.get("content", "")]))
+                    if len(items) >= limit:
+                        break
+            headers = headers_for(items, texts, kind, store=store,
+                                  generate_fn=generate_fn) if items else []
+            origins = {}
+            for it in items:
+                origins[it.get("contextual_header_origin", "?")] = origins.get(it.get("contextual_header_origin", "?"), 0) + 1
+            report = {"kind": kind, "dry_run": dry_run, "items": len(items),
+                      "by_origin": origins, "cached": len(store),
+                      "examples": [{"source": it.get("entry_id") or it.get("id"),
+                                    "header": it.get("contextual_header")} for it in items[:3]]}
+            return {"origin": "memory", "status": "success",
+                    "data": {**report, "result": report},
+                    "functioning": (
+                        f"Contextual headers for {len(items)} {kind} item(s): "
+                        f"{origins or 'none'}; cache holds {len(store)} header(s). "
+                        + ("Dry run — no model calls made. " if dry_run else "")
+                        + "Headers only prefix embedding text; source records are unchanged.")}
         if action == "memory_retract":
             try:
                 record = ledger.retract(str(data.get("memory_id", "")), data.get("reason", ""))
@@ -231,6 +285,11 @@ class MemoryPanel(BasePanel):
         if action in ("status", "synthesize"):
             result = self.memory.get_time_aware_stats() if self.memory and hasattr(self.memory, "get_time_aware_stats") else {}
             result["working"] = len(self._working)
+            try:
+                from library_runtime.contextual_headers import status_brief as _ctx_brief
+                result["contextual_headers"] = _ctx_brief(getattr(self.memory, "storage_dir", "") or "")
+            except Exception:
+                result["contextual_headers"] = {"contextual_headers": False}
             try:
                 from library_runtime.hybrid_retrieval import status_brief
                 result["hybrid_retrieval"] = status_brief()

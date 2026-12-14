@@ -159,6 +159,12 @@ class Recall:
             if len(pool) > 1:
                 texts = [" ".join([n.get("title", ""), " ".join(n.get("tags", [])),
                                    n.get("content", "")]) for n in pool]
+                # Contextual headers (item 8b): embed anchor+text on COPIES.
+                from library_runtime.contextual_headers import embed_texts_with_headers, headers_for, store_for
+                _hdrs = headers_for(pool, texts, "folio",
+                                    store=store_for(getattr(self, "storage_dir", "")),
+                                    generate_fn=getattr(self, "_contextual_header_fn", None))
+                texts = embed_texts_with_headers(texts, _hdrs)
                 seeds = rerank_hybrid(query, pool, texts,
                                       embed_fn=getattr(self, "_hybrid_embed_fn", None))[:top_k]
             else:
