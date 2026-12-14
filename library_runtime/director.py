@@ -39,6 +39,46 @@ def _review_rounds(rounds):
         return 10
 
 
+def host_facts(lib):
+    """Filesystem-probed host facts for the accept-review prompt.
+
+    The 2026-12-13 audit failed because the reviewer reported "no document
+    index" from memory alone while a 47MB RAG index sat on disk. The review
+    therefore gets probed facts every round — trust these over assumptions.
+    Best-effort: any failing probe reports itself instead of raising.
+    """
+    facts = {}
+    rag = getattr(lib, "document_rag", None)
+    if rag is not None:
+        try:
+            status = rag.status()
+            facts["document_index"] = status
+            db = status.get("database") if isinstance(status, dict) else None
+            if db:
+                try:
+                    facts["document_index_bytes"] = os.path.getsize(db)
+                except OSError:
+                    facts["document_index_bytes"] = None
+        except Exception as exc:
+            facts["document_index"] = f"probe failed: {exc}"
+    base = getattr(lib, "base_dir", None)
+    if base:
+        facts["library_home"] = base
+        entries = os.path.join(str(base), "library", "entries")
+        try:
+            facts["folio_count"] = sum(1 for f in os.listdir(entries)
+                                        if f.endswith(".md"))
+        except OSError:
+            facts["folio_count"] = None
+    ledger_path = os.path.join(str(base), "library", "memory_records.jsonl") if base else None
+    if ledger_path and os.path.exists(ledger_path):
+        try:
+            facts["memory_ledger_bytes"] = os.path.getsize(ledger_path)
+        except OSError:
+            pass
+    return facts
+
+
 def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, deadline=None):
     book, theme = Notebook(lib, entry, checkpoint), Theme(lib)
     # An explicit per-job model wins; the env override is the fallback, then
@@ -61,6 +101,12 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             prompt = (RULES + "\nPanels: " + ", ".join(panels) + "\n" + state +
                       "\nPanel evidence (oldest first):\n" + (recent or "None yet. Dispatch first.") +
                       "\n" + hint)
+            # Probed host facts ride every review round: the accept step must
+            # check the filesystem before reporting host state (a reviewer
+            # once claimed "no document index" over a 47MB index). These are
+            # measured now, not recalled — do not contradict them.
+            prompt += ("\nProbed host facts (verified by filesystem probe just "
+                       "now; trust over assumptions):\n" + compact(host_facts(lib), 700))
             if not style:
                 prompt += "\nDelegate host tools through systems, source edits through coding and web through research."
             if style:

@@ -30,23 +30,52 @@ HISTORY = defaultdict(lambda: deque(maxlen=4))
 LOCK = threading.RLock()
 
 
+def _trace(panel, action, explanation, output, inputs=None):
+    """One panel_trace row, same shape as the legacy lane's (main.py).
+
+    Transparency rule (Josh): every lane — concierge included — reports
+    which panel acted and what it produced. Both `functioning` (legacy
+    panel_trace key) and `functioning_explanation` (LibraryStep key) are
+    emitted so either consumer renders it.
+    """
+    return {"panel": panel, "action": action,
+            "functioning": explanation, "functioning_explanation": explanation,
+            "input_data": inputs or {}, "output_data": output}
+
+
 def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
     text = text.strip()
     low = text.lower().rstrip("?.!")
     if low in ("model status", "panel models", "list models", "model assignments"):
         from .audits import summary
-        return {"final_answer": summary(desk)}
+        answer = summary(desk)
+        return {"final_answer": answer,
+                "panel_trace": [_trace("audits", "summary",
+                                       "Jarvis answered a model-status question from the audits summary.",
+                                       {"answer": str(answer)[:400]}, {"input": text})]}
     if low in ("test models", "refresh models", "benchmark models", "refresh model catalog"):
         from .audits import refresh
-        return refresh(desk)
+        result = refresh(desk)
+        return {**result,
+                "panel_trace": [_trace("audits", "refresh",
+                                       "Jarvis refreshed/benchmarked the model catalog on request.",
+                                       {"result": str(result.get("final_answer", ""))[:400]}, {"input": text})]}
     if low in ("status", "work status", "what are you working on", "what is the librarian doing"):
         last = next((j for j in reversed(desk.jobs()) if j["owner"] == owner and j["result"]), None)
         report = str(last["result"]["final_answer"])[:700] if last else ""
-        return {"final_answer": f"{desk.phase}. {report}".strip()}
+        answer = f"{desk.phase}. {report}".strip()
+        return {"final_answer": answer,
+                "panel_trace": [_trace("desk", "status",
+                                       "Jarvis reported the Desk phase and the owner's last completed job.",
+                                       {"phase": desk.phase, "report": report[:400]}, {"input": text})]}
     if low in ("pause autonomy", "resume autonomy", "pause idle work", "resume idle work"):
         desk.pause(low.startswith("pause"))
-        return {"final_answer": "Idle work paused after the current job." if low.startswith("pause")
-                else "Idle work resumed."}
+        answer = ("Idle work paused after the current job." if low.startswith("pause")
+                  else "Idle work resumed.")
+        return {"final_answer": answer,
+                "panel_trace": [_trace("desk", "pause" if low.startswith("pause") else "resume",
+                                       "Jarvis toggled idle autonomy at the user's request.",
+                                       {"answer": answer}, {"input": text})]}
     chat_only = low.startswith("/chat ")
     if chat_only or low.startswith("/work "):
         force = low.startswith("/work ")
@@ -62,7 +91,10 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
         if not chat_only and answer.strip(" .!").upper() == "WORK":
             return submit(desk, text, owner, key)
         HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + answer[:400]))
-    return {"final_answer": answer}
+    return {"final_answer": answer,
+            "panel_trace": [_trace("jarvis", "chat",
+                                   "Jarvis answered on the conversation lane (no panel dispatched).",
+                                   {"answer": answer[:400]}, {"input": text})]}
 
 
 def submit(desk, text, owner, key):
@@ -78,4 +110,12 @@ def submit(desk, text, owner, key):
     with LOCK:
         if marker not in " ".join(HISTORY[owner]):
             HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + marker + " " + message))
-    return {"job": job["id"], "final_answer": message}
+    return {"job": job["id"], "final_answer": message,
+            "panel_trace": [
+                _trace("jarvis", "route_work",
+                       "Jarvis classified this as work and handed it to the Librarian's Desk queue.",
+                       {"answer": message[:400]}, {"input": text}),
+                _trace("librarian", "enqueue_job",
+                       "The Desk enqueued the job for the Librarian; it runs async and reports back.",
+                       {"job": job["id"], "status": job.get("status"),
+                        "retry_of": job.get("retry_of") or None}, {"input": text})]}

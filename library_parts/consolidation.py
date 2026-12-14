@@ -27,14 +27,20 @@ class Consolidation:
         if not entries:
             return {"status": "no_entries", "message": "No folios found to consolidate."}
 
-        # Cluster folios by primary inferred domain
+        # Cluster folios by primary inferred domain. Stored tags alone dumped
+        # 263/330 folios into one "general" bucket: the router tags almost
+        # everything without a keyword hit as `general`, and clustering
+        # trusted tags[0] blindly. A specific inferred domain (from the
+        # prompt + synthesis) outranks a generic stored tag; a specific
+        # stored tag outranks the generic fallback.
+        generic = {"general", "general_knowledge", ""}
         clusters: Dict[str, List[Dict[str, Any]]] = {}
         for entry in entries:
-            tags = (
-                entry.get("tags")
-                or self._infer_tags(entry.get("user_prompt", "") + " " + entry.get("content", ""))
-            )
-            primary_tag = tags[0] if tags else "general_knowledge"
+            stored = [t for t in (entry.get("tags") or []) if t not in generic]
+            inferred = [t for t in self._infer_tags(
+                entry.get("user_prompt", "") + " " + entry.get("synthesis", ""))
+                if t not in generic]
+            primary_tag = (inferred or stored or ["general_knowledge"])[0]
             clusters.setdefault(primary_tag, []).append(entry)
 
         synthesized_articles = []
@@ -163,17 +169,38 @@ class Consolidation:
         return round(min(score, 1.0), 2)
 
     def _infer_tags(self, text: str) -> List[str]:
-        """Rule-based domain tagger. Lightweight — no LLM call."""
+        """Rule-based domain tagger. Lightweight — no LLM call.
+
+        Order matters: identity/smalltalk and host operations are checked
+        before the broad keyword buckets so "what model are you" lands in
+        conversation, not ml_training, and "run ollama ps" lands in host
+        operations, not ml_training. `general_knowledge` is the residual.
+        """
         t = text.lower()
         tags = []
-        if any(w in t for w in ["bitcoin", "btc", "crypto", "ethereum", "eth", "price", "coin"]):
+        if re.search(r"\b(who are you|what(?:\s+\w+)?\s+model(?:\s+are)?\s+you|"
+                     r"which model(?:\s+are)?\s+you|"
+                     r"what(?:'s| is) your name|how are you|do you remember who)\b", t) \
+                or t.strip() in ("hello", "hi", "hey", "hello.", "hi."):
+            tags.append("conversation")
+        if any(w in t for w in ["bitcoin", "btc", "crypto", "ethereum", "coin"]):
             tags.append("cryptocurrency_markets")
-        if any(w in t for w in ["fibonacci", "calculate", "python", "code", "algorithm", "computation", "function"]):
+        if re.search(r"\d+\s*[+\-*/x×]\s*\d+", t) or any(
+                w in t for w in ["fibonacci", "calculate", "python code", "algorithm",
+                                 "computation", "function"]):
             tags.append("computational_logic")
-        if any(w in t for w in ["memory", "decentralized", "session", "neural", "persistence", "architecture", "library", "agent", "router", "panel"]):
+        if any(w in t for w in ["ollama ps", "in the terminal", "terminal",
+                                "running processes", "list files", "ls in", "directory",
+                                "run command", "ps aux", "systemctl", "hostname"]):
+            tags.append("host_operations")
+        if any(w in t for w in ["memory library", "decentralized", "session persistence",
+                                "neural", "persistence", "router", "panel trace",
+                                "librarian", "jarvis", "soul", "recall", "folio"]):
             tags.append("system_architecture")
-        if any(w in t for w in ["webpage", "web", "html", "domain", "article", "search", "fetch", "url"]):
+        if any(w in t for w in ["webpage", "web page", "read the page", "article at",
+                                "https://", "http://", "browse", "url",
+                                "search the web", "search for", "look up"]):
             tags.append("web_research")
-        if any(w in t for w in ["train", "lora", "fine-tune", "dataset", "model", "llm", "weight"]):
+        if any(w in t for w in ["train", "lora", "fine-tune", "dataset", "llm", "weight"]):
             tags.append("ml_training")
         return tags if tags else ["general_knowledge"]

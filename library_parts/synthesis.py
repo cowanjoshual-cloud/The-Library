@@ -93,6 +93,14 @@ class Synthesis:
             "evidence below (and recalled library memory if provided). Do not mention panels, "
             "routers, tools, or that you are an AI assistant. Keep it concise. If the evidence "
             "is insufficient, say so plainly and suggest the best next step.\n\n"
+            "Evidence rule (mandatory): recalled library memory is evidence about this "
+            "user and this library's own past work — it outranks web/search snippets. "
+            "Before relying on any search or web evidence, account for EVERY recalled "
+            "item below: either use it and cite its id (e.g. [recalled_memory:<id>]), "
+            "or explicitly discard it in one short clause saying why it does not apply "
+            "(irrelevant, stale, or superseded). Never silently ignore recalled memory, "
+            "and never pass raw search-result junk through as the answer when recalled "
+            "memory addresses the request.\n\n"
             f"Library Soul and current location:\n{soul_context[:900] or '(not loaded)'}\n\n"
             f"Request: {user_prompt}\n\nEvidence:\n{ev}\n\nFinal answer:"
         )
@@ -122,6 +130,23 @@ class Synthesis:
                 continue
             formatted = self._format_step_output(s)
             if formatted:
+                # Deterministic cite-or-discard floor: raw search/web output
+                # must never be the whole answer while recalled memory sits
+                # unaccounted-for (the 2026-12-13 smoke failure: DDG junk
+                # answered while the right recalled node was ignored). When
+                # no synthesis model composes the answer, surface the
+                # recalled evidence alongside — labeled, never hidden.
+                if s.panel_id in ("search_panel", "web_reader") and entry.recalled_context:
+                    notes = []
+                    for n in entry.recalled_context[:3]:
+                        eid = n.get("entry_id") or n.get("id", "memory")
+                        txt = " ".join(str(n.get("summary") or n.get("content") or "").split())[:220]
+                        if txt:
+                            notes.append(f"- [{eid}] {txt}")
+                    if notes:
+                        return (formatted + "\n\nRecalled Library memory "
+                                "(cite or explicitly discard before relying on "
+                                "the search results above):\n" + "\n".join(notes))
                 return formatted
         for s in reversed(entry.steps):
             if isinstance(s.output_data, dict):
