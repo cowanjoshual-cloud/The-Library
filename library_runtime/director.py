@@ -3,7 +3,7 @@ import copy
 import os
 import time
 from .context import Notebook, compact
-from .models import ask, assigned
+from .models import ask, assigned, ask_brain, BrainChainExhausted
 from .specialists import ROLES
 from .theme import Theme, appearance_request
 from .assignments import invitation
@@ -48,6 +48,7 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
     style = appearance_request(entry.user_prompt)
     evidence, hint, report = [], "", "Review limit reached. Work was not accepted."
     accepted = False
+    brain_down = 0
     for n in range(_review_rounds(rounds)):
         if deadline and time.time() > deadline:
             report = "Deadline exceeded before the work was accepted."
@@ -77,7 +78,42 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             if entry.user_prompt.startswith("Idle initiative") and "archivist evaluate action" in entry.user_prompt[:190]:
                 prompt += ("\nStart by dispatching archivist with task Run evaluate action. When you see summary, "
                            "report actual counts and one reproducible weakest case. No additional queries needed.")
-            choice = ask(lib, chief, prompt, 550)
+            try:
+                choice = ask_brain(lib, chief, prompt, 550)
+                brain_down = 0
+            except BrainChainExhausted as exc:
+                # The review voice is dead everywhere. The Librarian itself
+                # takes over: with concrete successful evidence it accepts on
+                # the second consecutive exhaustion (a first one may be a
+                # transient blip); without evidence it stops decisively
+                # instead of burning ten rounds on an opaque review limit.
+                # Design rule (Josh, 2026-12-13): the review/accept step
+                # never hard-fails — worst case the Librarian does it itself.
+                brain_down += 1
+                chain_note = "; ".join(a["hop"] + ": " + a["error"] for a in exc.attempts)[:300]
+                best = next((r for r in reversed(evidence)
+                             if r["ok"] and r["tool"] != "assessment"), None)
+                book.save("librarian", "brain_down", {"model": chief},
+                          {"attempts": exc.attempts, "consecutive": brain_down})
+                if best and evidence[-1]["ok"]:
+                    if brain_down >= 2:
+                        report = ("The Librarian accepted this itself: every review model was "
+                                  "unreachable (" + chain_note + "). The concrete evidence stands — "
+                                  + best["panel"] + "/" + best["tool"] + ": "
+                                  + compact(str(best["result"]), 500))
+                        accepted = True
+                        break
+                    hint = ("Review models unreachable (" + chain_note + "). The latest evidence is "
+                            "concrete and successful — accept it unless something is missing.")
+                    continue
+                if brain_down >= 2:
+                    report = ("The Librarian stopped itself: every review model was unreachable ("
+                              + chain_note + ") and no tool evidence exists yet. The work was not "
+                              "attempted; re-run once the brain chain recovers.")
+                    break
+                hint = ("Review models unreachable (" + chain_note + "). This may be a transient "
+                        "provider blip — retry the decision.")
+                continue
             op = choice.get("decision")
             book.save("librarian", "review" if evidence else "plan", {"model": chief}, choice)
             if op == "blocked":

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from librarian import TheLibrarian
 from main import TheLibrary
-from library_runtime import director, specialists, theme, concierge
+from library_runtime import director, models, specialists, theme, concierge
 from library_runtime.queue import Desk
 from library_runtime.mesh import addressed
 from library_runtime.plugins import editable, install
@@ -30,6 +30,7 @@ def script(monkeypatch, choices, actions):
     def ask(*args):
         return choices.pop(0)
     monkeypatch.setattr(director, "ask", ask)
+    monkeypatch.setattr(director, "ask_brain", ask)
     monkeypatch.setattr(specialists, "ask", lambda *a, **k: actions.pop(0))
 
 
@@ -107,3 +108,117 @@ def test_hotload_and_failed_build_preserve_last_panel(desk):
     assert not install(desk.lib,"terminal","x=42")["ok"]
     assert hot_panels.read_source("terminal")==source
     assert desk.lib.panel_registry.get("terminal") is active
+
+
+class _NoCatalog:
+    pass
+
+
+def test_brain_failover_second_hop_answers(monkeypatch):
+    monkeypatch.setenv("LIBRARY_BRAIN_FAILOVER", "backup")
+    seen = []
+
+    def fake_ask(lib, model, prompt, limit=500, structured=True):
+        seen.append(model)
+        if model == "lead":
+            raise RuntimeError("connection refused")
+        return {"decision": "accept", "report": "ok"}
+
+    monkeypatch.setattr(models, "ask", fake_ask)
+    out = models.ask_brain(_NoCatalog(), "lead", "decide")
+    assert out["decision"] == "accept"
+    assert seen == ["lead", "backup"]
+    assert out["_failover"] == [{"hop": "gateway:lead", "error": "connection refused"}]
+
+
+def test_brain_chain_exhausted_lists_every_hop(monkeypatch):
+    monkeypatch.delenv("LIBRARY_BRAIN_FAILOVER", raising=False)
+
+    def fake_ask(lib, model, prompt, limit=500, structured=True):
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(models, "ask", fake_ask)
+    with pytest.raises(models.BrainChainExhausted) as exc:
+        models.ask_brain(_NoCatalog(), "lead", "decide")
+    assert exc.value.attempts == [{"hop": "gateway:lead", "error": "connection refused"}]
+
+
+def test_brain_chain_covers_provider_and_peer_hops(monkeypatch):
+    import time as _t
+    import types
+    import library_runtime.provider_http as ph
+    import library_runtime.mesh as mesh
+    row = {"provider": "groq", "model": "groq-test", "state": "candidate",
+           "tested": _t.time(), "retry": 0, "remaining": 5,
+           "passes": ["a", "b", "c"], "ms": 100}
+    peer = {"state": "Connected peer", "model": "ChatGPT-Work"}
+    cat = types.SimpleNamespace(
+        catalog=types.SimpleNamespace(snapshot=lambda: {
+            "models": {"groq-test": row, "peer": peer}}))
+
+    monkeypatch.setenv("LIBRARY_BRAIN_FAILOVER", "backup")
+    seen = []
+
+    def fake_ask(lib, model, prompt, limit=500, structured=True):
+        seen.append("gateway:" + model)
+        raise RuntimeError("down")
+
+    def ok_generate(r, prompt, limits, length=1800):
+        seen.append("provider:" + r["model"])
+        return '{"decision": "blocked", "report": "provider hop"}'
+
+    def bad_generate(r, prompt, limits, length=1800):
+        seen.append("provider:" + r["model"])
+        raise RuntimeError("quota")
+
+    def fake_delegate(target, task, timeout=300):
+        seen.append("peer:" + target)
+        return {"result": '{"decision": "blocked", "report": "peer hop"}'}
+
+    monkeypatch.setattr(models, "ask", fake_ask)
+    monkeypatch.setattr(mesh, "delegate", fake_delegate)
+    monkeypatch.setattr(ph, "generate", ok_generate)
+    out = models.ask_brain(cat, "lead", "decide")
+    assert seen == ["gateway:lead", "gateway:backup", "provider:groq-test"]
+    assert out["report"] == "provider hop"
+    assert [a["hop"] for a in out["_failover"]] == ["gateway:lead", "gateway:backup"]
+    monkeypatch.setattr(ph, "generate", bad_generate)
+    out2 = models.ask_brain(cat, "lead", "decide")
+    assert seen[-1] == "peer:ChatGPT-Work"
+    assert out2["report"] == "peer hop"
+
+
+def test_director_self_accepts_when_brain_dies(desk, monkeypatch):
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+        raise director.BrainChainExhausted([{"hop": "gateway:lead", "error": "down"}])
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask",
+                        lambda *a, **k: {"tool": "file_read", "args": {"path": str(sample)}})
+    result = run(desk, "read the sample")
+    assert result["status"] == "success"
+    assert "accepted this itself" in result["final_answer"]
+    assert "coding/file_read" in result["final_answer"]
+    assert len(calls) == 3  # dispatch, blip retry, self-accept
+
+
+def test_director_stops_itself_without_evidence(desk, monkeypatch):
+    calls = []
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        raise director.BrainChainExhausted([{"hop": "gateway:lead", "error": "down"}])
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    result = run(desk, "do something")
+    assert result["status"] == "failed"
+    assert "stopped itself" in result["final_answer"]
+    assert "every review model was unreachable" in result["final_answer"]
+    assert len(calls) == 2  # decisive stop, not ten rounds of hints

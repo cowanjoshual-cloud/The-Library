@@ -154,6 +154,7 @@ def test_directed_research_runs_real_panel_and_records_evidence(stub, monkeypatc
     decisions = iter([{"decision": "dispatch", "panel": "research", "task": "Read " + SOURCE},
                       {"decision": "accept", "report": "Verified: Visible article"}])
     monkeypatch.setattr(director, "ask", lambda *args: next(decisions))
+    monkeypatch.setattr(director, "ask_brain", lambda *args: next(decisions))
 
     def tool_choice(lib, model, prompt, length):
         assert "camofox_reader {url}" in prompt and "untrusted evidence" in prompt
