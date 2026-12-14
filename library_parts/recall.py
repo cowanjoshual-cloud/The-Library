@@ -149,7 +149,22 @@ class Recall:
         scored.sort(key=lambda x: x[0], reverse=True)
         if not depth:
             scored = prefer_named_subject(query, scored, self._tfidf)
-        seeds = [item[1] for item in scored[:top_k]]
+            # Hybrid rerank (item 8b): TF-IDF coverage guards above already
+            # admitted this pool; dense embeddings only reorder inside it
+            # (lexical-weighted RRF). Copies are annotated, never live nodes.
+            # embed_fn injectable via ``self._hybrid_embed_fn`` for tests;
+            # None resolves the env singleton (lexical order when down).
+            from library_runtime.hybrid_retrieval import rerank_hybrid
+            pool = [dict(item[1]) for item in scored[:max(top_k, min(top_k * 3, 25))]]
+            if len(pool) > 1:
+                texts = [" ".join([n.get("title", ""), " ".join(n.get("tags", [])),
+                                   n.get("content", "")]) for n in pool]
+                seeds = rerank_hybrid(query, pool, texts,
+                                      embed_fn=getattr(self, "_hybrid_embed_fn", None))[:top_k]
+            else:
+                seeds = pool
+        else:
+            seeds = [item[1] for item in scored[:top_k]]
 
         # BFS traversal over weighted legacy edges is an explicit exploration
         # mode. The production path is direct retrieval. Avoid scanning the legacy

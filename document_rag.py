@@ -28,7 +28,9 @@ _DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 class DocumentRAG:
     """Persistent SQLite index with incremental refresh and source provenance."""
 
-    def __init__(self, project_root: str, storage_dir: str, roots=None):
+    def __init__(self, project_root: str, storage_dir: str, roots=None, embed_fn=None):
+        # embed_fn: injectable dense embedder for hybrid rerank (item 8b);
+        # None resolves the env-configured singleton at search time.
         self.project_root = os.path.realpath(os.path.abspath(project_root))
         self.storage_dir = os.path.abspath(storage_dir)
         os.makedirs(self.storage_dir, exist_ok=True)
@@ -48,6 +50,7 @@ class DocumentRAG:
             + [self._canonical(p) for p in configured]
         ))
         self._lock = threading.RLock()
+        self._embed_fn = embed_fn
         self._fts_available = False
         self._last_validation = 0.0
         self._initialize()
@@ -323,6 +326,20 @@ class DocumentRAG:
             db.execute("DELETE FROM chunks WHERE path=?", (path,))
             db.execute("DELETE FROM documents WHERE path=?", (path,))
 
+    def _hybrid_rerank(self, query, hits, limit):
+        """Dense-rerank an FTS/LIKE candidate pool (lexical order in).
+
+        The lexical lane already enforced minimum token matches; embeddings
+        only reorder within the pool (lexical-weighted RRF, item 8b). With
+        no embedding endpoint reachable, ``hits`` keeps its lexical order.
+        """
+        pool = hits[:max(limit, min(limit * 4, 50))]
+        if len(pool) > 1:
+            from library_runtime.hybrid_retrieval import rerank_hybrid
+            texts = [f"{h['title']}\n{h['text']}" for h in pool]
+            pool = rerank_hybrid(query, pool, texts, embed_fn=self._embed_fn)
+        return pool[:limit]
+
     def search(self, query: str, top_k=8, exclude_entry_id=None):
         # Background refresh may already have indexed this unfinished request.
         excluded = tuple(
@@ -360,10 +377,11 @@ class DocumentRAG:
                     rows = [
                         r for r in rows
                         if len(set(tokens) & set(re.findall(r"[\w]{2,}", (r["title"] + " " + r["body"]).lower()))) >= minimum_matches
-                    ][:max(1, min(int(top_k), 50))]
-                    return [{"source": r["path"], "path": r["path"], "title": r["title"],
+                    ]
+                    hits = [{"source": r["path"], "path": r["path"], "title": r["title"],
                              "chunk_index": r["ordinal"], "content": r["body"], "text": r["body"],
                              "score": round(-float(r["rank"]), 6)} for r in rows]
+                    return self._hybrid_rerank(query, hits, max(1, min(int(top_k), 50)))
                 except sqlite3.OperationalError:
                     pass
             clauses = " OR ".join("lower(body) LIKE ?" for _ in tokens)
@@ -374,12 +392,12 @@ class DocumentRAG:
                 score = sum(body.count(t) * (1.0 + len(t) / 12.0) for t in tokens)
                 candidates[(row["path"], row["ordinal"])] = (score, row["title"], row["body"])
             ranked = [
-                item for item in sorted(candidates.items(), key=lambda item: item[1][0], reverse=True)
-                if len(set(tokens) & set(re.findall(r"[\w]{2,}", (item[1][1] + " " + item[1][2]).lower()))) >= minimum_matches
-            ][:max(1, min(int(top_k), 50))]
-            return [{"source": key[0], "path": key[0], "chunk_index": key[1],
-                     "title": val[1], "content": val[2], "text": val[2], "score": round(val[0], 6)}
-                    for key, val in ranked]
+                {"source": key[0], "path": key[0], "chunk_index": key[1],
+                 "title": val[1], "content": val[2], "text": val[2], "score": round(val[0], 6)}
+                for key, val in sorted(candidates.items(), key=lambda item: item[1][0], reverse=True)
+                if len(set(tokens) & set(re.findall(r"[\w]{2,}", (val[1] + " " + val[2]).lower()))) >= minimum_matches
+            ]
+            return self._hybrid_rerank(query, ranked, max(1, min(int(top_k), 50)))
 
     def status(self):
         with self._lock, self._db() as db:

@@ -231,6 +231,11 @@ class MemoryPanel(BasePanel):
         if action in ("status", "synthesize"):
             result = self.memory.get_time_aware_stats() if self.memory and hasattr(self.memory, "get_time_aware_stats") else {}
             result["working"] = len(self._working)
+            try:
+                from library_runtime.hybrid_retrieval import status_brief
+                result["hybrid_retrieval"] = status_brief()
+            except Exception:
+                result["hybrid_retrieval"] = {"hybrid": False}
             if self.document_rag:
                 result["document_index"] = self.document_rag.status()
             return {"origin": "memory", "status": "success", "data": result,

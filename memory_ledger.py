@@ -378,7 +378,11 @@ class MemoryLedger:
         return sorted(records, key=lambda item: (item.get("updated_at", ""), item["id"]), reverse=True)
 
     def search(self, query: str, top_k: int = 5, include_candidates: bool = False,
-               as_of: Optional[str] = None) -> List[Dict[str, Any]]:
+               as_of: Optional[str] = None, embed_fn=None) -> List[Dict[str, Any]]:
+        # Hybrid rerank (item 8b): lexical guards above decide the candidate
+        # pool; dense embeddings only rerank inside it (lexical-weighted RRF).
+        # embed_fn is injectable for tests; None resolves the env singleton,
+        # which degrades to the plain lexical order when no endpoint answers.
         query_tokens = _tokens(query)
         if not query_tokens:
             return []
@@ -426,7 +430,14 @@ class MemoryLedger:
                 )
             results.append(record)
         results.sort(key=lambda item: (item["recall_score"], item.get("confidence", 0.0), item.get("updated_at", "")), reverse=True)
-        return results[:max(0, min(int(top_k), 100))]
+        limit = max(0, min(int(top_k), 100))
+        pool = results[:max(limit, min(limit * 4, 100))]
+        if len(pool) > 1:
+            from library_runtime.hybrid_retrieval import rerank_hybrid
+            texts = [" ".join([r["content"], r["type"], *r.get("tags", []),
+                               r.get("claim_key") or ""]) for r in pool]
+            pool = rerank_hybrid(query, pool, texts, embed_fn=embed_fn)
+        return pool[:limit]
 
     @property
     def event_count(self) -> int:
