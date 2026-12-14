@@ -55,6 +55,10 @@ The arbiter in front of Unsloth Studio (`library_runtime/gpu_broker.py`, panel `
 - **Knobs:** `LIBRARY_GPU_BROKER=0` disables the pause signal · `LIBRARY_GPU_LEASE_TTL` (default 3600) · `LIBRARY_GPU_BRAIN_PROFILE` (default `brain-q8-me`). Studio is the source of truth for what is loaded — the broker never starts or stops a model, it arbitrates and records.
 - The broker never blocks on Studio: every probe degrades to `unreachable`, and state survives a dead provider.
 
+## Voice — the made voice
+
+The Librarian's own voice (`library_runtime/voice.py`, panel `voice`, route `POST /api/jarvis/speech`): Kokoro-82M `af_heart`+`am_adam` 50/50 blend at speed 0.9 (voice-lab/VOICE.md), served by Unsloth's audio.cpp `kokoro_tts` on CPU at 127.0.0.1:8199 — the 3090 stays free for the brain, so no GPU lease is taken. The library spawns/reuses that server (`~/.unsloth/audio.cpp/audiocpp_server`, GGUF in `~/.local/share/the-library/kokoro/`, CUDA13 libs via `LD_LIBRARY_PATH`); enumerated lists are stretched with commas before synthesis. Piper Ryan is the never-fail fallback (recorded in the voice brief on `/api/jarvis/status`). Knobs: `LIBRARY_VOICE_BACKEND=piper|kokoro` · `LIBRARY_KOKORO_SPEED` · `LIBRARY_KOKORO_PORT` · `LIBRARY_KOKORO_THREADS`.
+
 ## One source tree
 
 The Library lives on main. The root contains Jarvis, the Librarian, panels, memory and the desktop. The mesh directory contains the Android project, phone hub, browser room, bridges and Firestore tests. Run Gradle and npm from mesh. Both workflows live in .github/workflows. Android application IDs, service identifiers, state paths and existing download URLs stay stable so prior installations can upgrade in place.
@@ -98,7 +102,7 @@ For a live Python panel, provide a build(registry, gateway, memory, panel_id) fa
 
 ## Operating the host
 
-Use the desktop launcher or http://127.0.0.1:8765 on the Library machine. The Reading Room opens at / for Jarvis, task handoffs, and the Journal. Use /workshop for panels, model settings, idle-work controls, and diagnostics. The P920 service reads its local provider settings from ~/.config/the-library/. The Librarian uses Unsloth Studio's stable /v1 address. Studio owns loading, GPU configuration and worker ports. The queue waits when the requested model or quantization is unavailable. Jarvis uses Google Gemini 4 Live through library_runtime/google_live.py. Only chat turns and short recent chat history go to that endpoint. Desktop speech uses Vosk for streaming recognition, native Google audio for chat and Piper playback for local reports. Android uses its device speech services.
+Use the desktop launcher or http://127.0.0.1:8765 on the Library machine. The Reading Room opens at / for Jarvis, task handoffs, and the Journal. Use /workshop for panels, model settings, idle-work controls, and diagnostics. The P920 service reads its local provider settings from ~/.config/the-library/. The Librarian uses Unsloth Studio's stable /v1 address. Studio owns loading, GPU configuration and worker ports. The queue waits when the requested model or quantization is unavailable. Jarvis uses Google Gemini 4 Live through library_runtime/google_live.py. Only chat turns and short recent chat history go to that endpoint. Desktop speech uses Vosk for streaming recognition, native Google audio for chat and the made Kokoro voice (audio.cpp, Piper fallback) for local reports. Android uses its device speech services.
 
 Host processes inherit the ordinary operating system account. They can change real data. The trial tool instead starts a disposable Linux child with a minimal system-call allowlist, no filesystem opens or network access, and preloaded math libraries. This is intended for small pure calculations. Do not treat the ordinary code runner as isolated. Keep incoming control private. Internet access is outbound and independent of the room.
 

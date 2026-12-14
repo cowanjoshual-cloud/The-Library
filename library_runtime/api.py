@@ -89,6 +89,7 @@ def create(lib):
                 "queue": sum(j["status"] == "queued" for j in jobs),
                 "jobs": jobs[-30:], "appearance": Theme(lib).read(),
                 "letters": letters_summary(),
+                "voice": voice.brief(),
                 "gpu": desk.broker.brief(),
                 "memory": lib.document_rag.status()}
 

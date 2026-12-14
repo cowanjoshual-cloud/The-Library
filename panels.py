@@ -65,6 +65,8 @@ class PanelRegistry:
         self.register(LettersPanel(self.memory, self.gateway))
         from library_parts.panel_gpu import GpuPanel
         self.register(GpuPanel(self.memory, self.gateway))
+        from library_parts.panel_voice import VoicePanel
+        self.register(VoicePanel(self.memory, self.gateway))
         self._core_ids = frozenset(self._panels) | {
             "self_modifier", "coding", "research", "systems", "archivist", "reviewer",
         }
