@@ -223,3 +223,52 @@ def test_director_stops_itself_without_evidence(desk, monkeypatch):
     assert "stopped itself" in result["final_answer"]
     assert "every review model was unreachable" in result["final_answer"]
     assert len(calls) == 2  # decisive stop, not ten rounds of hints
+
+
+def test_repeated_rejected_accept_stops_decisively(desk, monkeypatch):
+    """A model that keeps proposing accept against the evidence gate is
+    stuck, not working: 3 rejects stop the loop with a diagnostic instead
+    of burning every round (observed live 2026-12-14 — missing sqlite3
+    CLI failed the only evidence row, 9 rejected accepts burned all rounds).
+    """
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(Path(desk.lib.base_dir) / "missing")}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            return {"decision": "dispatch", "panel": "coding", "task": "read missing"}
+        return {"decision": "accept", "report": "all verified"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the missing sample")
+    assert result["status"] == "failed"
+    assert "proposed acceptance 3 times" in result["final_answer"]
+    assert len(calls) == 4  # dispatch, 3 rejects, decisive stop
+
+
+def test_repeated_identical_evidence_is_counted(desk, monkeypatch):
+    """Identical evidence rows (same tool, same result) are not new work;
+    the repeat counter shows on the evidence row."""
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(sample)}},
+              {"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+        return {"decision": "accept", "report": "verified"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the sample twice")
+    assert result["status"] == "success"
+    steps = result["panel_trace"]
+    evidences = [s["output_data"] for s in steps if s["action"] == "evidence"]
+    assert len(evidences) == 2
+    assert evidences[0]["ok"] and evidences[1]["ok"]
+    assert evidences[1].get("repeat") == 2
