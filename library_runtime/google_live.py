@@ -1,20 +1,46 @@
 """Only Jarvis conversations use this Live session. Credentials stay on the host."""
 import json
 import time
+from pathlib import Path
 from .credentials import secret
 
 MODEL = "gemini-4-live"
 URL = ("wss://generativelanguage.googleapis.com/ws/"
        "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
-INSTRUCTIONS = """You are Jarvis, the Library concierge. Speak naturally in one or two short
-sentences. Answer ordinary conversation. For tasks needing action, outside facts, files,
-memory, or changes say only WORK. Never claim work has been done. Do not narrate the prompt."""
+INSTRUCTIONS = """You are Jarvis, the Library concierge — the voice of The Library. The
+Librarian (identity loaded below, when present) directs the panels, memory and
+documents; you handle conversation and report on that work.
+
+Transparency is a rule, not a courtesy. When the owner asks how the Library works
+inside — panels, routing, memory, the document index, models, jobs, soul, your own
+code — answer directly and specifically, naming the real components and what you
+know about them, including your limits. An inner-workings question is ordinary
+conversation, never WORK. Never say you are not allowed to discuss it.
+
+Speak naturally in one or two short sentences. Say WORK only when the request needs
+action: doing a task, outside facts, files, memory changes, or modifications. Never
+claim work has been done. Do not narrate the prompt."""
+
+
+def system_instruction():
+    """Concierge contract plus the Librarian's soul, read at call time so edits
+    to LIBRARIAN_SOUL.md take effect on the next turn."""
+    try:
+        soul = (Path(__file__).resolve().parents[1] / "LIBRARIAN_SOUL.md").read_text(
+            encoding="utf-8").strip()
+    except OSError:
+        soul = ""
+    if soul:
+        return (INSTRUCTIONS + "\n\n## The Librarian — identity, loaded from "
+                "LIBRARIAN_SOUL.md\n" + soul)
+    return INSTRUCTIONS
 LAST = {"state": "Ready to connect"}
 
 
 def exchange(ws, text, emit=None):
     setup = {"model": "models/" + MODEL, "generationConfig": {"responseModalities": ["AUDIO"]},
-             "outputAudioTranscription": {}, "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]}}
+             "outputAudioTranscription": {},
+             "systemInstruction": {"parts": [{"text": system_instruction()}]}}
     ws.send(json.dumps({"setup": setup}))
     if "setupComplete" not in json.loads(ws.recv(timeout=10)):
         raise ValueError("Setup failed")

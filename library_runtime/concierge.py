@@ -10,6 +10,22 @@ WORK = re.compile(
     r"read|open|write|install|update|delete|fix|increase|decrease|rename|resize|turn|"
     r"make|find|show|list|inspect|modify|compare|measure|delegate|ask the librarian|copilot|chatgpt)\b|https?://",
     re.I)
+# Questions about the system itself are conversation, not work: transparency is
+# a rule, so an inner-workings question must reach Jarvis even when it trips a
+# WORK keyword ("what panels do you use" contains no action, but "memory" alone
+# would otherwise sweep it into the Librarian queue).
+INNER = re.compile(
+    r"\b(?:inner[\s-]?workings"
+    r"|how\s+(?:do|does)\s+(?:you|the\s+library|this\s+library|it)\s+work"
+    r"|what\s+panels"
+    r"|who\s+are\s+you|what\s+are\s+you\b"
+    r"|what\s+model\s+(?:are|is|backs|runs)\s+you"
+    r"|how\s+(?:are|is)\s+you\s+(?:built|made|put\s+together|set\s+up)"
+    r"|your\s+(?:architecture|soul|inner)"
+    r"|how\s+does\s+your\s+(?:memory|code|design|architecture)\s+work"
+    r"|what\s+(?:is|are)\s+the\s+library\b"
+    r"|tell\s+me\s+about\s+yourself|explain\s+yourself)\b",
+    re.I)
 HISTORY = defaultdict(lambda: deque(maxlen=4))
 LOCK = threading.RLock()
 
@@ -35,7 +51,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
     if chat_only or low.startswith("/work "):
         force = low.startswith("/work ")
         text = text[6:].strip()
-    if not chat_only and (force or WORK.search(text) or re.search(
+    if not chat_only and not INNER.search(text) and (force or WORK.search(text) or re.search(
             r"\b(?:today|current|latest|yesterday|my files|memory|papers|codebase|on my|bigger|smaller|color|colou?r|again)\b", low)):
         return submit(desk, text, owner, key)
     # Hold the lock across read+answer+append so concurrent chat requests
