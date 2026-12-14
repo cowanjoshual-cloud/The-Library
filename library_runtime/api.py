@@ -59,7 +59,7 @@ def create(lib):
         if not text:
             return JSONResponse({"error": "Empty request"}, 400)
         try:
-            return respond(desk, text, force=bool(data.get("work")))
+            return respond(desk, text, force=data.get("work") is True)
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 503)
 

@@ -104,7 +104,7 @@ def test_concierge_chat_lane_emits_panel_trace(desk, monkeypatch):
 
 
 def test_concierge_work_lane_emits_panel_trace(desk):
-    res = concierge.respond(desk, "Read /etc/hostname")
+    res = concierge.respond(desk, "/work Read /etc/hostname")
     assert res["job"]
     actions = [(t["panel"], t["action"]) for t in res["panel_trace"]]
     assert ("jarvis", "route_work") in actions

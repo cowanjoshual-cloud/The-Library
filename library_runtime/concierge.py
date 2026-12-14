@@ -1,31 +1,47 @@
-"""Jarvis handles conversation. Work leaves this thread immediately."""
+"""Jarvis answers directly unless the user explicitly assigns Librarian work."""
 import re
 import threading
 from collections import defaultdict, deque
 from .google_live import chat
 
-WORK = re.compile(
-    r"\b(?:please\s+)?(?:research|search|browse|fetch|download|look up|look into|investigate|"
-    r"verify|audit|check|edit|change|create|build|test|run|execute|organize|remember|save|"
-    r"read|open|write|install|update|delete|fix|increase|decrease|rename|resize|turn|"
-    r"make|find|show|list|inspect|modify|compare|measure|delegate|ask the librarian|copilot|chatgpt)\b|https?://",
-    re.I)
-# Questions about the system itself are conversation, not work: transparency is
-# a rule, so an inner-workings question must reach Jarvis even when it trips a
-# WORK keyword ("what panels do you use" contains no action, but "memory" alone
-# would otherwise sweep it into the Librarian queue).
-INNER = re.compile(
-    r"\b(?:inner[\s-]?workings"
-    r"|how\s+(?:do|does)\s+(?:you|the\s+library|this\s+library|it)\s+work"
-    r"|what\s+panels"
-    r"|who\s+are\s+you|what\s+are\s+you\b"
-    r"|what\s+model\s+(?:are|is|backs|runs)\s+you"
-    r"|how\s+(?:are|is)\s+you\s+(?:built|made|put\s+together|set\s+up)"
-    r"|your\s+(?:architecture|soul|inner)"
-    r"|how\s+does\s+your\s+(?:memory|code|design|architecture)\s+work"
-    r"|what\s+(?:is|are)\s+the\s+library\b"
-    r"|tell\s+me\s+about\s+yourself|explain\s+yourself)\b",
-    re.I)
+HANDOFF = re.compile(
+    r"^(?:(?:can|could|would|will) you\s+)?(?:please\s+)?"
+    r"(?:(?:ask|tell|get) (?:the )?librarian to|"
+    r"(?:send|give|assign|hand) (?:this|it|the task) to (?:the )?librarian)"
+    r"(?:\s+|[:,]\s*)", re.I)
+DEFLECTION = re.compile(
+    r"^(?:sorry[, ]+)?(?:the )?librarian (?:(?:isn['’]t|is not) "
+    r"(?:currently )?available|is (?:currently )?(?:unavailable|offline|away))\b|"
+    r"^(?:sorry[, ]+)?(?:i['’]ll|i will|let me) "
+    r"(?:ask|tell|notify|inform|forward(?: .{1,60} to)|pass(?: .{1,60} to)) "
+    r"(?:the )?librarian\b", re.I)
+
+
+def request_mode(text, force):
+    mode, _, rest = text.partition(" ")
+    if mode.lower() == "/chat":
+        return False, rest.strip(), True
+    if mode.lower() == "/work":
+        return True, rest.strip(), False
+    match = HANDOFF.match(text)
+    if match and text[match.end():].strip():
+        return True, text[match.end():].strip(), False
+    return force is True, text, False
+
+
+def direct_reply(prompt, emit):
+    # Do not play a model's old routing response before checking its transcript.
+    for suffix in ("", "\nAnswer directly as Jarvis. No handoff has been requested."):
+        audio = []
+        answer = chat(prompt + suffix, audio.append if emit else None).strip()
+        if answer and answer.upper().strip(" .!") != "WORK" and not DEFLECTION.search(answer):
+            if emit:
+                for packet in audio:
+                    emit(packet)
+            return answer
+    return "I couldn't generate a direct reply. I haven't sent anything to the Librarian."
+
+
 HISTORY = defaultdict(lambda: deque(maxlen=4))
 LOCK = threading.RLock()
 
@@ -44,8 +60,13 @@ def _trace(panel, action, explanation, output, inputs=None):
 
 
 def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
-    text = text.strip()
-    low = text.lower().rstrip("?.!")
+    work, text, chat_only = request_mode(text.strip(), force)
+    if not text:
+        return {"final_answer": "What should the Librarian work on?" if work
+                else "What would you like to talk about?"}
+    if work:
+        return submit(desk, text, owner, key)
+    low = "" if chat_only else text.lower().rstrip("?.!")
     if low in ("model status", "panel models", "list models", "model assignments"):
         from .audits import summary
         answer = summary(desk)
@@ -76,20 +97,11 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
                 "panel_trace": [_trace("desk", "pause" if low.startswith("pause") else "resume",
                                        "Jarvis toggled idle autonomy at the user's request.",
                                        {"answer": answer}, {"input": text})]}
-    chat_only = low.startswith("/chat ")
-    if chat_only or low.startswith("/work "):
-        force = low.startswith("/work ")
-        text = text[6:].strip()
-    if not chat_only and not INNER.search(text) and (force or WORK.search(text) or re.search(
-            r"\b(?:today|current|latest|yesterday|my files|memory|papers|codebase|on my|bigger|smaller|color|colou?r|again)\b", low)):
-        return submit(desk, text, owner, key)
     # Hold the lock across read+answer+append so concurrent chat requests
     # cannot snapshot the same history and append out of order.
     with LOCK:
         prior = "\n".join(HISTORY[owner])
-        answer = chat(prior + "\nUser: " + text, emit)
-        if not chat_only and answer.strip(" .!").upper() == "WORK":
-            return submit(desk, text, owner, key)
+        answer = direct_reply(prior + "\nUser: " + text, emit)
         HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + answer[:400]))
     return {"final_answer": answer,
             "panel_trace": [_trace("jarvis", "chat",
@@ -106,14 +118,10 @@ def submit(desk, text, owner, key):
                    "sent it to the Librarian again. We can keep talking.")
     else:
         message = "I’ve sent that to the Librarian. We can keep talking."
-    marker = f"[job {job['id']}]"
-    with LOCK:
-        if marker not in " ".join(HISTORY[owner]):
-            HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + marker + " " + message))
     return {"job": job["id"], "final_answer": message,
             "panel_trace": [
                 _trace("jarvis", "route_work",
-                       "Jarvis classified this as work and handed it to the Librarian's Desk queue.",
+                       "The user explicitly assigned a task to the Librarian.",
                        {"answer": message[:400]}, {"input": text}),
                 _trace("librarian", "enqueue_job",
                        "The Desk enqueued the job for the Librarian; it runs async and reports back.",

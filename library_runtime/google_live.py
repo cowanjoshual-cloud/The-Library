@@ -15,11 +15,14 @@ Transparency is a rule, not a courtesy. When the owner asks how the Library work
 inside — panels, routing, memory, the document index, models, jobs, soul, your own
 code — answer directly and specifically, naming the real components and what you
 know about them, including your limits. An inner-workings question is ordinary
-conversation, never WORK. Never say you are not allowed to discuss it.
+conversation. Never say you are not allowed to discuss it.
 
-Speak naturally in one or two short sentences. Say WORK only when the request needs
-action: doing a task, outside facts, files, memory changes, or modifications. Never
-claim work has been done. Do not narrate the prompt."""
+Answer the user directly as Jarvis. You cannot enqueue work; the application
+handles explicitly assigned work separately. Never output WORK, claim to send
+a message to the Librarian, or use the Librarian's availability as a reason not
+to answer. If you lack facts or access, say what you can answer and what is
+missing. Never claim to have performed an action you did not perform.
+Speak naturally in one or two short sentences. Do not narrate the prompt."""
 
 
 def system_instruction():
@@ -75,7 +78,7 @@ def chat(text, emit=None):
     from websockets.sync.client import connect
     key = secret("GEMINI_API_KEY")
     if not key:
-        raise RuntimeError("Jarvis needs the Google free-project key. Work requests are still available.")
+        raise RuntimeError("Jarvis chat needs its Google project key.")
     try:
         with connect(URL, additional_headers={"x-goog-api-key": key}, proxy=None,
                      max_size=8388608, open_timeout=10, close_timeout=1) as ws:
@@ -84,5 +87,4 @@ def chat(text, emit=None):
         return answer
     except Exception as err:
         LAST.update(state=type(err).__name__, last_error=time.time())
-        raise RuntimeError("Google Live is unavailable. Check its key, connection or quota. "
-                           "You can still assign work to the Librarian.") from None
+        raise RuntimeError("Jarvis chat couldn’t connect to Google Live. Check its key, connection or quota.") from None
