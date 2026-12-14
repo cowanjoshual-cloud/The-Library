@@ -1,6 +1,7 @@
 """The Librarian directs work. A fresh review is mandatory after each concrete action."""
 import copy
 import os
+import re
 import time
 from .context import Notebook, compact
 from .models import ask, assigned, ask_brain, BrainChainExhausted
@@ -86,6 +87,14 @@ def _evidence_cites(rows, limit=400):
                      + compact(str(r["result"]), limit) for r in rows)
 
 
+# Read-only evidence tools: proves exploration, never a deliverable change.
+_READ_ONLY_TOOLS = {"file_read", "list_source", "read_source", "list_dir", "list_files"}
+# Goal words that demand a change/deliverable, not exploration.
+_CHANGE_GOAL = re.compile(
+    r"\b(fix|implement|patch|change|add|edit|update|build|create|write|modify|"
+    r"refactor|repair|dedupe|ground|upgrade|remove|replace)\b", re.I)
+
+
 def _exhaustion_self_review(lib, book, chief, evidence, prior_report):
     """Final Librarian self-review when review rounds run out.
 
@@ -113,9 +122,31 @@ def _exhaustion_self_review(lib, book, chief, evidence, prior_report):
             pass
         return False, report
     cites = _evidence_cites(concrete[-3:], 400)
+    # Operator patch 2026-12-14 (Josh lifted the Librarian-only rule): retries
+    # A2/A3/B2 false-accepted on repeated file_read summaries with zero code
+    # change. Deterministic relevance guard — when EVERY concrete row is a
+    # read-only tool and the goal demands a change, block specifically
+    # without consulting the model. Legitimate read/research goals (no change
+    # verb) still fall through to the model review below.
+    goal = str(getattr(getattr(book, "entry", None), "user_prompt", "") or "")
+    if _CHANGE_GOAL.search(goal) and all(r.get("tool") in _READ_ONLY_TOOLS for r in concrete):
+        report = ("Final self-review blocked: only exploratory/read evidence exists "
+                  "and no edit, test, or other deliverable evidence for this goal. "
+                  "Evidence: " + cites + ". The specific gap: nothing was changed "
+                  "or verified — dispatch the work (edits plus tests), do not "
+                  "re-read the files.")
+        try:
+            book.save("librarian", "final_self_review", {"model": chief},
+                      {"decision": "blocked", "reason": "exploratory-only evidence on a change goal"})
+        except Exception:
+            pass
+        return False, report
     prompt = (RULES + "\nFINAL SELF-REVIEW. Review rounds are exhausted; no new "
-              "dispatch is allowed. Decide only accept or blocked, on the "
-              "evidence below alone. Accept only if it concretely supports the "
+              "dispatch is allowed. Goal: " + goal[:600] + "\n"
+              "Decide only accept or blocked, on the "
+              "evidence below alone. The evidence must MATCH the goal: reads and "
+              "listings prove exploration only, never a change. Accept only if it "
+              "concretely supports the "
               "goal; otherwise block naming the specific gap.\nEvidence:\n" + cites)
     decision, text = "accept", ""
     try:

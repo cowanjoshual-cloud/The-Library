@@ -193,3 +193,97 @@ def test_panel_send_delivers_through_channels(box):
     assert letter["delivered"]["mesh"]
     assert box["pings"][0][0] == "Pinged"
     assert box["posts"][0][1] == "P920"
+
+
+# -- operator patch 2026-12-14 (Josh lifted the Librarian-only rule) ----------
+
+def test_thread_reply_infers_parent_and_marks_it(box):
+    """A human reply sent with only thread_id (the desk reply form) still
+    links to the newest letter from the other side and marks it replied."""
+    orig = letters.create("Librarian", "Josh", "Morning thoughts")
+    reply = letters.create("Josh", "Librarian", "Re: Morning thoughts",
+                           thread_id=orig["thread_id"], subject="Re: Morning thoughts")
+    assert reply["reply_to"] == [orig["id"]]
+    parent = letters.load(orig["id"])
+    assert parent["status"] == "replied"
+    assert parent["replied_by"] == reply["id"]
+
+
+def test_archive_reply_archives_whole_thread(box):
+    """Archiving any letter archives its entire thread."""
+    a = letters.create("Josh", "Librarian", "one")
+    b = letters.create("Librarian", "Josh", "two",
+                       thread_id=a["thread_id"], reply_to=[a["id"]])
+    result = letters.archive(ids=[b["id"]])
+    assert set(result["archived"]) == {a["id"], b["id"]}
+    assert letters.load(a["id"])["status"] == "archived"
+    assert letters.load(b["id"])["status"] == "archived"
+
+
+def test_morning_deliver_sends_only_newest_due(box):
+    """Two morning letters due at the same dawn: only the newest goes out."""
+    past = (datetime.datetime.now() - datetime.timedelta(minutes=5)).isoformat()
+    older = letters.create("Librarian", "Josh", "older letter",
+                           letter_type="morning", deliver_at=past)
+    newer = letters.create("Librarian", "Josh", "newer letter",
+                           letter_type="morning", deliver_at=past)
+    result = letters.morning_deliver()
+    assert result["delivered"] == [newer["id"]]
+    assert letters.load(older["id"])["dawn_delivered"] is True
+    assert not letters.load(older["id"])["delivered"]["telegram"]
+    assert len(box["pings"]) == 1
+
+
+def test_morning_compose_grounded_and_subject_dated_by_dawn(box, monkeypatch):
+    """The compose prompt carries real mailbox facts with an explicit
+    no-invention rule, and the subject is dated by the dawn it arrives."""
+    letters.create("Josh", "Librarian", "Please fix the fence", subject="Fix the fence")
+    seen = {}
+
+    def brain(lib, model, prompt, limit=0, structured=False):
+        seen["prompt"] = prompt
+        return "Nothing notable happened overnight."
+
+    monkeypatch.setattr("library_runtime.models.ask_brain", brain)
+    monkeypatch.setattr("library_runtime.models.assigned", lambda role: "test-model")
+    composed = letters.morning_compose(object())
+    letter = composed["letter"]
+    assert "Fix the fence" in seen["prompt"]          # a real, supplied fact
+    assert "Do not invent" in seen["prompt"]           # the anti-fantasy rule
+    dawn = datetime.datetime.fromisoformat(letter["deliver_at"])
+    assert letter["subject"] == "Morning letter — " + dawn.strftime("%B %d, %Y").replace(" 0", " ")
+
+
+def test_mailbox_trigger_enqueues_once_and_dedupes(box):
+    """Unanswered letters to the Librarian enqueue exactly one grouped-reply
+    job; repeats while queued/attempted enqueue nothing."""
+    from library_runtime.queue import Desk
+    letter = letters.create("Josh", "Librarian", "Are you there?", subject="Hello?")
+    desk = object.__new__(Desk)
+    desk._mailbox_attempts = {}
+    sent = []
+
+    def fake_enqueue(text, owner="jarvis", **kw):
+        job = {"id": f"job{len(sent)}", "status": "queued", "payload": {"text": text}}
+        sent.append(job)
+        return job
+
+    desk.enqueue = fake_enqueue
+    job = desk._mailbox_reply_job([])
+    assert job is not None and len(sent) == 1
+    assert letter["id"] in sent[0]["payload"]["text"]
+    assert "mailbox-reply:" in sent[0]["payload"]["text"]
+    # Still queued -> no duplicate.
+    assert desk._mailbox_reply_job(sent) is None
+    # Terminal-but-fresh attempt -> cooldown, still no duplicate.
+    assert desk._mailbox_reply_job([]) is None
+    assert len(sent) == 1
+
+
+def test_mailbox_trigger_ignores_answered_and_own_letters(box):
+    from library_runtime.queue import Desk
+    letters.create("Librarian", "Josh", "morning!")
+    desk = object.__new__(Desk)
+    desk._mailbox_attempts = {}
+    desk.enqueue = lambda text, owner="jarvis", **kw: {"id": "x"}
+    assert desk._mailbox_reply_job([]) is None

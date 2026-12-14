@@ -47,6 +47,7 @@ class Desk:
         self.mesh = "Off"
         self.thread = None
         self.broker = gpu_broker.get()
+        self._mailbox_attempts = {}  # head letter id -> last enqueue epoch
 
     def start(self):
         with self.cv:
@@ -111,6 +112,51 @@ class Desk:
         with self.cv:
             return [j for j in self.store.list() if j.get("panel") == "librarian"]
 
+    def _mailbox_reply_job(self, jobs):
+        """Enqueue ONE grouped-reply job when letters wait on the Librarian.
+
+        Operator patch 2026-12-14 (Josh: "it doesn't look like the librarian
+        is ever responding to the letters"): letters.create() only saved the
+        folio — nothing woke the Librarian, so Josh's letters sat unanswered
+        indefinitely. Now, unanswered letters addressed to the Librarian
+        (from someone else, unread or read, never replied to) enqueue one
+        jarvis-owned job telling the Librarian to run the letters reply
+        action over exactly those ids. Deduped three ways: a queued/working
+        job carrying the same head-letter marker, and a 30-minute cooldown
+        per head letter after a terminal attempt so a failing brain cannot
+        spin the queue. Only called from select()'s autonomous branch, so
+        idle.paused pauses replies too and user /work jobs keep priority.
+        """
+        from . import letters as _letters
+        try:
+            unanswered = [l for l in _letters.all_letters()
+                          if l.get("to") == "Librarian"
+                          and l.get("from") != "Librarian"
+                          and l.get("status") in ("unread", "read")
+                          and not l.get("replied_by")]
+        except Exception:
+            return None
+        if not unanswered:
+            return None
+        head = unanswered[0]["id"]  # all_letters is newest-first
+        marker = f"mailbox-reply:{head}"
+        for job in jobs:
+            if job.get("status") in OPEN_STATUSES and marker in str((job.get("payload") or {}).get("text", "")):
+                return None
+        attempts = getattr(self, "_mailbox_attempts", None)
+        if attempts is None:
+            attempts = self._mailbox_attempts = {}
+        import time as _time
+        if _time.time() - attempts.get(head, 0.0) < 1800:
+            return None
+        attempts[head] = _time.time()
+        ids = [l["id"] for l in unanswered]
+        text = (f"Reply to unanswered letter(s) in the mailbox: {', '.join(ids)}. "
+                f"Use the letters panel reply action covering exactly these letter "
+                f"ids {ids} (one grouped reply) so they are marked replied. "
+                f"[{marker}]")
+        return self.enqueue(text, "jarvis")
+
     def select(self):
         jobs = self.jobs()
         pending = [j for j in jobs if j.get("status") == QUEUED
@@ -121,6 +167,9 @@ class Desk:
         if self.interval > 0 and not self.pause_file.exists():
             if pending:
                 return pending[0]
+            mailbox_job = self._mailbox_reply_job(jobs)
+            if mailbox_job is not None:
+                return mailbox_job
             if time.time() >= self.next_idle:
                 try:
                     text = agenda(self.lib, [j for j in jobs if j.get("owner") == "idle"])

@@ -85,6 +85,11 @@ def test_jarvis_stays_available_and_deduplicates_delivery(desk, monkeypatch):
 
 
 def test_idle_work_is_persistent_and_yields_to_user(desk):
+    from library_runtime import letters as _letters
+    # Shared module desk: clear any unanswered letters from earlier tests so
+    # the mailbox trigger (operator patch 2026-12-14) doesn't enqueue a
+    # jarvis reply job ahead of the idle agenda this test measures.
+    _letters.archive(ids=[l["id"] for l in _letters.all_letters()])
     desk.interval=10
     desk.pause(True)
     desk.next_idle=0
@@ -321,6 +326,31 @@ def test_round_exhaustion_without_evidence_blocks_specifically(desk, monkeypatch
     assert "no concrete successful evidence" in result["final_answer"]
     assert "Review limit reached. Work was not accepted." not in result["final_answer"]
     assert len(calls) == 2
+
+
+def test_round_exhaustion_readonly_evidence_blocks_change_goal(desk, monkeypatch):
+    """Operator patch 2026-12-14: exhaustion with ONLY read evidence on a
+    goal that demands a change blocks specifically (no edit/test deliverable
+    was evidenced) instead of false-accepting a file-read summary. The
+    self-review brain is not even consulted."""
+    monkeypatch.setenv("LIBRARY_REVIEW_ROUNDS", "2")
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(sample)}},
+              {"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "Fix the sample implementation")
+    assert result["status"] == "failed"
+    assert "exploratory" in result["final_answer"]
+    assert "Review limit reached. Work was not accepted." not in result["final_answer"]
+    assert len(calls) == 2  # deterministic block, no self-review call burned
 
 
 def test_final_self_review_survives_dead_brain_chain(desk, monkeypatch):

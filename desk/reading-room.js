@@ -220,6 +220,7 @@ function showLetter(letter) {
   $('letterBody').textContent = letter.body || '';
   $('letterReply').value = '';
   $('letterReplyForm').dataset.thread = letter.thread_id || '';
+  $('letterReplyForm').dataset.reply = letter.id || '';
   $('letterReplyForm').dataset.to = letter.from || 'Librarian';
   $('letterReplyForm').dataset.subject = letter.subject || '';
   $('letterStatus').textContent = '';
@@ -253,7 +254,8 @@ async function sendLetterReply(event) {
       body: JSON.stringify({
         from: 'Josh', to: form.dataset.to || 'Librarian',
         subject: 'Re: ' + (form.dataset.subject || 'your letters'),
-        body, thread_id: form.dataset.thread || undefined
+        body, thread_id: form.dataset.thread || undefined,
+        reply_to: form.dataset.reply ? [form.dataset.reply] : undefined
       })
     });
     if (!response.ok) throw new Error('send failed');

@@ -13,8 +13,12 @@ Design (settled 2026-12-13, TASKS.md item 4):
   room post are best-effort side channels, each stamped on the letter.
   Failure of a channel is recorded, never fatal.
 - The morning letter: the Librarian composes it on a nightly cron; it carries
-  a `deliver_at` of the coming dawn and only goes out then. Its content is
-  entirely the Librarian's choice.
+  a `deliver_at` of the coming dawn and only goes out then (one per dawn,
+  newest due wins). Its prompt is grounded in real supplied facts with an
+  explicit no-invention rule (operator patch 2026-12-14).
+- The mailbox wakes the Librarian: unanswered letters addressed to the
+  Librarian enqueue one deduped grouped-reply job on the Desk (see
+  library_runtime/queue.py `_mailbox_reply_job`).
 """
 from __future__ import annotations
 
@@ -66,7 +70,24 @@ def create(
     deliver_at: Optional[str] = None,
     status: str = "unread",
 ) -> Dict[str, Any]:
-    """Create one letter folio (JSON + Markdown) and return it."""
+    """Create one letter folio (JSON + Markdown) and return it.
+
+    Reply linking (operator patch 2026-12-14, Josh's rule): a reply sent
+    with only a thread_id (the desk reply form) is linked to the newest
+    letter in that thread from the other side, and that parent is marked
+    replied by this letter. An explicit reply_to is honored as given
+    (a bare string is normalized to a one-item list).
+    """
+    if isinstance(reply_to, str):
+        reply_to = [reply_to]
+    reply_to = list(reply_to or [])
+    if thread_id and not reply_to:
+        parents = [l for l in all_letters()
+                   if l.get("thread_id") == thread_id
+                   and l.get("from") != sender
+                   and l.get("status") != "archived"]
+        if parents:
+            reply_to = [parents[0]["id"]]
     letter = {
         "id": new_id(),
         "kind": "letter",
@@ -86,6 +107,10 @@ def create(
         "delivered": {"desktop": None, "telegram": None, "mesh": None},
     }
     save(letter)
+    if reply_to:
+        # The parent(s) are answered by this letter (compose_group_reply
+        # also marks explicitly; marking here is idempotent).
+        mark_replied(reply_to, letter["id"])
     return letter
 
 
@@ -225,11 +250,25 @@ def mark_replied(letter_ids: List[str], reply_id: str) -> int:
 
 
 def archive(ids: Optional[List[str]] = None, all_stale: bool = False) -> Dict[str, Any]:
-    """Archive explicit ids, or every letter past the age threshold."""
+    """Archive explicit ids, or every letter past the age threshold.
+
+    Thread rule (operator patch 2026-12-14, Josh's request): archiving ANY
+    letter archives its WHOLE thread — one Archive click on a reply puts
+    the originals it answers away too. Explicit ids still work; they are
+    expanded to their thread groups first.
+    """
     archived: List[str] = []
     if ids:
-        for letter_id in ids:
-            letter = load(letter_id)
+        by_id = {letter["id"]: letter for letter in all_letters()}
+        expanded = set(ids)
+        threads = {by_id[i].get("thread_id") for i in ids if i in by_id}
+        threads.discard(None)
+        if threads:
+            for letter in by_id.values():
+                if letter.get("thread_id") in threads:
+                    expanded.add(letter["id"])
+        for letter_id in sorted(expanded):
+            letter = by_id.get(letter_id)
             if letter is None:
                 continue
             letter["status"] = "archived"
@@ -463,26 +502,66 @@ def _next_dawn() -> str:
     return dawn.isoformat()
 
 
+def _recent_facts(limit: int = 5) -> List[str]:
+    """Real, supplied facts for the morning prompt (operator patch 2026-12-14):
+    unanswered letters waiting on the Librarian and the most recent
+    completed jobs — subjects/short results only, read from disk now."""
+    facts: List[str] = []
+    for letter in all_letters():
+        if (letter.get("to") == "Librarian" and letter.get("from") != "Librarian"
+                and letter.get("status") in ("unread", "read")
+                and not letter.get("replied_by")):
+            facts.append(f"Unanswered letter from {letter.get('from', '?')}: "
+                         f"{letter.get('subject') or '(no subject)'}")
+        if len(facts) >= limit:
+            break
+    try:
+        home = os.environ.get("LIBRARY_HOME") or str(ROOT)
+        jobs = json.loads((Path(home) / "library" / "jobs.json").read_text(encoding="utf-8")).get("jobs", {})
+        done = [j for j in jobs.values() if j.get("status") == "done"]
+        done.sort(key=lambda j: str(j.get("created_at", "")), reverse=True)
+        for job in done[:3]:
+            text = str((job.get("payload") or {}).get("text", ""))[:120].replace("\n", " ")
+            result = str((job.get("result") or {}).get("final_answer", ""))[:160].replace("\n", " ")
+            facts.append(f"Completed work: {text} -> {result}")
+    except Exception:
+        pass
+    return facts[:limit]
+
+
 def morning_compose(lib) -> Dict[str, Any]:
     """The Librarian writes the morning letter; it arrives at dawn.
 
-    Content is entirely the Librarian's choice — the prompt gives it the date
-    and the state of the mailbox, nothing else.
+    Grounded (operator patch 2026-12-14, Josh's rule after the fantasy
+    letters of 2026-12-13): the prompt carries ONLY real supplied facts
+    and an explicit no-invention rule. Inventing people, places, events,
+    objects, sensory scenes, or a physical-library roleplay setting is
+    forbidden; plain and short is right, and "nothing notable happened"
+    is a legitimate letter. The subject is dated by the dawn the letter
+    arrives, not the night it was composed.
     """
     from .models import ask_brain, assigned
     if lib is None:
         return {"error": "Composing the morning letter needs the Library facade (lib)."}
     state = summary()
+    facts = _recent_facts()
+    facts_block = ("\n".join("- " + f for f in facts)
+                   if facts else "- No notable real events are recorded right now.")
+    dawn = datetime.datetime.fromisoformat(_next_dawn())
     prompt = (
         "You are the Librarian of The Library, and you write the morning letter "
         "that arrives for Josh at dawn. Tonight's date: "
         + _now().strftime("%A, %B %d, %Y")
         + f". The mailbox holds {state['total']} letters ({state['unread']} unread, "
         f"archive depth {state['archive_depth']}).\n\n"
-        "What the letter says is entirely your choice — what the Library noticed, "
-        "what it is thinking about, what Josh might want to know or decide. It is "
-        "a letter from your own desk, not a report. Plain text, a few paragraphs, "
-        "signed as the Librarian.\n\n"
+        "Real facts you may use (everything else is not known to be true):\n"
+        + facts_block + "\n\n"
+        "Rules: Write only from the facts above and the mailbox state. "
+        "Do not invent people, places, events, objects, conversations, or "
+        "sensory scenes, and do not describe a physical library (windows, "
+        "shelves, fires, rooms) as if it were happening. If nothing notable "
+        "is in the facts, say so plainly and keep it short — that is a good "
+        "letter. Plain text, a few paragraphs at most, signed as the Librarian.\n\n"
         "Write the morning letter now."
     )
     try:
@@ -496,29 +575,44 @@ def morning_compose(lib) -> Dict[str, Any]:
         sender="Librarian",
         to="Josh",
         body=body,
-        subject="Morning letter — " + _now().strftime("%B %d, %Y").replace(" 0", " "),
+        subject="Morning letter — " + dawn.strftime("%B %d, %Y").replace(" 0", " "),
         thread_id=new_thread_id(),
         letter_type="morning",
-        deliver_at=_next_dawn(),
+        deliver_at=dawn.isoformat(),
         status="unread",
     )
     return {"letter": letter, "deliver_at": letter["deliver_at"]}
 
 
 def morning_deliver(telegram=None, mesh=None) -> Dict[str, Any]:
-    """Send out morning letters whose dawn has arrived. Idempotent."""
+    """Send out morning letters whose dawn has arrived. Idempotent.
+
+    One letter per dawn (operator patch 2026-12-14): if several morning
+    letters are due, only the NEWEST is delivered; older due duplicates
+    are marked dawn_delivered without sending so they never go out and
+    never re-fire tomorrow.
+    """
     now = _now()
-    sent: List[str] = []
-    for letter in all_letters():
+    due: List[Dict[str, Any]] = []
+    for letter in all_letters():  # newest first
         if letter.get("letter_type") != "morning" or letter.get("dawn_delivered"):
             continue
         try:
-            due = datetime.datetime.fromisoformat(str(letter.get("deliver_at")))
+            when = datetime.datetime.fromisoformat(str(letter.get("deliver_at")))
         except (ValueError, TypeError):
             continue
-        if due <= now:
-            deliver(letter, telegram=telegram, mesh=mesh)
+        if when <= now:
+            due.append(letter)
+    sent: List[str] = []
+    skipped: List[str] = []
+    if due:
+        newest, older = due[0], due[1:]
+        deliver(newest, telegram=telegram, mesh=mesh)
+        newest["dawn_delivered"] = True
+        save(newest)
+        sent.append(newest["id"])
+        for letter in older:
             letter["dawn_delivered"] = True
             save(letter)
-            sent.append(letter["id"])
-    return {"delivered": sent, "count": len(sent)}
+            skipped.append(letter["id"])
+    return {"delivered": sent, "skipped_duplicates": skipped, "count": len(sent)}
