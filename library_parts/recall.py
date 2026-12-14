@@ -155,7 +155,7 @@ class Recall:
             # embed_fn injectable via ``self._hybrid_embed_fn`` for tests;
             # None resolves the env singleton (lexical order when down).
             from library_runtime.hybrid_retrieval import rerank_hybrid
-            pool = [dict(item[1]) for item in scored[:max(top_k, min(top_k * 3, 25))]]
+            pool = [dict(item[1]) for item in scored[:max(top_k, min(top_k * 6, 50))]]
             if len(pool) > 1:
                 texts = [" ".join([n.get("title", ""), " ".join(n.get("tags", [])),
                                    n.get("content", "")]) for n in pool]

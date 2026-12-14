@@ -53,6 +53,16 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 RRF_K = 10
 LEXICAL_WEIGHT = 2.0
 DENSE_WEIGHT = 1.0
+# Pure RRF still lets a dense-favoured #2 overtake the lexical #1 when #1's
+# dense rank is poor (2/(10+1) + 1/(10+5) < 2/(10+2) + 1/(10+1)) — the exact
+# filename/port/title hit the module promises to protect gets buried. The
+# anchor pins lexical #1 at fused rank 1 when it is at least half as
+# semantically relevant as the best dense hit: clearly relevant exact hits
+# stay first; only a lexical #1 the embeddings actively reject (near-zero
+# dense score, e.g. a keyword stuffer) can be demoted by a strong semantic
+# match. Proposal from Mercury, 2026-12-14 — validate on the gold eval
+# (source@1) before adopting as permanent.
+LEXICAL_ANCHOR_FRACTION = 0.5
 _EMBED_TEXT_CHARS = 2000
 _CACHE_MAX = 512
 _NEG_TTL = 60.0
@@ -325,4 +335,12 @@ def rerank_hybrid(query: str, items: List[Dict[str, Any]], texts: List[str],
         item["dense_score"] = round(dense_scores[i], 4)
         item["hybrid_score"] = round(
             LEXICAL_WEIGHT / (RRF_K + lexical_rank) + DENSE_WEIGHT / (RRF_K + dense_rank[i]), 6)
-    return sorted(items, key=lambda it: it["hybrid_score"], reverse=True)
+    fused = sorted(items, key=lambda it: it["hybrid_score"], reverse=True)
+    anchor = items[0]
+    if anchor is not fused[0]:
+        best_dense = max(dense_scores)
+        if best_dense > 0 and dense_scores[0] >= LEXICAL_ANCHOR_FRACTION * best_dense:
+            anchor["lexical_anchor"] = True
+            fused.remove(anchor)
+            fused.insert(0, anchor)
+    return fused

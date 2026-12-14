@@ -241,3 +241,43 @@ def test_folio_recall_hybrid_annotates_without_polluting_nodes():
     plain = mem.recall("rover power charging solar daytime", top_k=3, depth=0, reinforce=False)
     assert plain[0]["id"] == a
     assert all("dense_score" not in h for h in plain)
+
+
+def _marker_embedder(scores):
+    """embed_fn giving each marker text a controlled cosine vs the query."""
+    import math
+
+    def embed(texts):
+        out = []
+        for i, text in enumerate(texts):
+            if i == 0:
+                out.append([1.0, 0.0])
+                continue
+            c = min(1.0, max(0.0, scores[text]))
+            out.append([c, math.sqrt(max(0.0, 1.0 - c * c))])
+        return out
+
+    return embed
+
+
+def test_rerank_anchor_pins_relevant_lexical_top_hit():
+    # Pure RRF demotes lexical #1 (dense rank 5) below #2 (dense rank 1):
+    # 2/11+1/15 < 2/12+1/11. But #1 is still 60% as semantically relevant as
+    # the best dense hit — an exact hit — so the anchor keeps it first.
+    scores = {"m1": 0.6, "m2": 1.0, "m3": 0.95, "m4": 0.9, "m5": 0.85, "m6": 0.1}
+    items = [{"id": f"lex{i}"} for i in range(1, 7)]
+    out = rerank_hybrid("q", items, list(scores), embed_fn=_marker_embedder(scores))
+    assert out[0]["id"] == "lex1"
+    assert out[0].get("lexical_anchor") is True
+    assert out[1]["id"] == "lex2"
+
+
+def test_rerank_anchor_releases_when_lexical_top_rejected_by_dense():
+    # Lexical #1 is actively rejected by the embeddings (0.2 vs best 1.0):
+    # the semantic winner takes rank 1 as before — keyword stuffers stay
+    # demotable.
+    scores = {"m1": 0.2, "m2": 1.0, "m3": 0.9, "m4": 0.8, "m5": 0.7, "m6": 0.6}
+    items = [{"id": f"lex{i}"} for i in range(1, 7)]
+    out = rerank_hybrid("q", items, list(scores), embed_fn=_marker_embedder(scores))
+    assert out[0]["id"] == "lex2"
+    assert all("lexical_anchor" not in i for i in out)
