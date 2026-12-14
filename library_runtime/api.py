@@ -7,6 +7,9 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from . import voice, google_live
 from .concierge import respond
+from .letters import summary as letters_summary
+from .letters import list_letters, load as load_letter, mark_read as mark_letter_read
+from .letters import compose_group_reply
 from .models import ROOT, assigned
 from .queue import Desk
 from .theme import Theme
@@ -84,6 +87,64 @@ def create(lib):
                 "interval": desk.interval, "next_idle": desk.next_idle,
                 "queue": sum(j["status"] == "queued" for j in jobs),
                 "jobs": jobs[-30:], "appearance": Theme(lib).read(),
+                "letters": letters_summary(),
                 "memory": lib.document_rag.status()}
+
+    # -------- The Letterbox: letters are folios, threads, grouped replies ----
+
+    @app.get("/api/letters")
+    def letters_list(include_archived: int = 0):
+        try:
+            return list_letters(include_archived=bool(include_archived))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, 500)
+
+    @app.get("/api/letters/{letter_id}")
+    def letters_one(letter_id: str):
+        letter = load_letter(letter_id)
+        if letter is None:
+            return JSONResponse({"error": f"No letter {letter_id}"}, 404)
+        return letter
+
+    @app.post("/api/letters/read")
+    def letters_read(data: dict):
+        letter_id = str(data.get("letter_id") or data.get("id") or "")
+        letter = mark_letter_read(letter_id)
+        if "error" in letter:
+            return JSONResponse(letter, 404)
+        return letter
+
+    @app.post("/api/letters/send")
+    def letters_send(data: dict):
+        from .letters import create, deliver
+        body = str(data.get("body") or "").strip()
+        if not body:
+            return JSONResponse({"error": "A letter needs a body."}, 400)
+        letter = create(
+            sender=str(data.get("sender") or data.get("from") or "Josh"),
+            to=str(data.get("to") or "Librarian"),
+            body=body,
+            subject=str(data.get("subject") or ""),
+            thread_id=data.get("thread_id"),
+            reply_to=data.get("reply_to"),
+            letter_type=str(data.get("letter_type") or "note"),
+            deliver_at=data.get("deliver_at"),
+        )
+        channels = data.get("channels")
+        deliver(letter, channels=channels if isinstance(channels, list) else ["telegram", "mesh"])
+        return letter
+
+    @app.post("/api/letters/reply")
+    def letters_reply(data: dict):
+        letter_ids = data.get("letter_ids")
+        if isinstance(letter_ids, str):
+            letter_ids = [letter_ids]
+        result = compose_group_reply(lib, letter_ids=letter_ids,
+                                     thread_id=data.get("thread_id"),
+                                     manual=data.get("body") or data.get("reply"),
+                                     group=bool(data.get("group")))
+        if "error" in result:
+            return JSONResponse(result, 502)
+        return result
 
     return app

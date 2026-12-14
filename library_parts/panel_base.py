@@ -8,6 +8,10 @@ class BasePanel:
     run (input, output, duration, status) to the activity log so the GUI can
     show what each panel is doing and what it has done.
     """
+    # The Library facade — attached at startup when the panel needs the brain
+    # chain (e.g. the Letterbox composing a reply). None for standalone use.
+    lib: Any = None
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         if "execute" in cls.__dict__:

@@ -26,6 +26,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 | Durable data | memory.py, library_parts/folios.py, graph_storage.py, graph_writes.py |
 | Search and learning | document_rag.py, memory_ledger.py, library_parts/recall.py, graph_evidence.py, tfidf.py |
 | Compilation, archive and datasets | librarian.py, library_parts/consolidation.py, articles.py, graph_links.py, dataset.py, training.py |
+| Letters and the mailbox | library_runtime/letters.py, library_parts/panel_letters.py, desk/reading-room.js |
 | Compatibility router | router_dynamic.py, library_parts/routing_*.py and synthesis.py |
 
 ## Model management
@@ -155,3 +156,33 @@ repository. Inactive release trees are excluded from normal document indexing.
 Mutable custom panels and model/routing preferences use separate Library data
 directories. Only tracked baseline source is copied to Green; local overlays and
 provider accounts are intentionally not part of rehearsal.
+
+### The Letterbox
+
+Letters are folios. Each one is a JSON snapshot plus a readable Markdown
+rendering in `library/letters/`, with a `thread_id` for sessions and `reply_to`
+links back to the letters it answers. A letter is never deleted: unread or read
+letters older than `LIBRARY_LETTERS_ARCHIVE_DAYS` (default 21) sink to
+`archived` and stay on disk forever — disuse deepens the archive, nothing
+removes it.
+
+The library provides the mechanism; the Librarian makes the rules. N letters
+can draw one reply linked to any or all of them (`letter_ids`, `thread_id`, or
+everything unread), and whether and how letters group is the Librarian's
+judgment each time, not a library rule. The desk reads the store directly and
+answers inside the thread; delivery side channels are a best-effort Telegram
+ping (`hermes send --to telegram`) and a mesh room post through the agent
+plane (`LIBRARY_LETTERS_MESH_TARGETS`, comma-separated). Each attempt is
+stamped on the letter under `delivered`; a failed channel is recorded, never
+fatal — the folio itself is the durable delivery.
+
+The morning letter: `deploy/morning_letter.py compose` (systemd timer, 23:45
+nightly) asks the Librarian, through the panel's brain chain, to write it. Its
+content is entirely the Librarian's choice. The letter carries a `deliver_at`
+of the coming dawn and waits there until the deliver timer (05:10) sends it.
+Delivery is idempotent — a letter goes out once.
+
+Operator knobs, all in the Library process environment:
+`LIBRARY_LETTERS_MESH_TARGETS` (room targets per letter; empty disables the
+mesh channel), `LIBRARY_LETTERS_TELEGRAM=0` (disable the ping),
+`LIBRARY_LETTERS_ARCHIVE_DAYS` (aging threshold; 0 disables aging).

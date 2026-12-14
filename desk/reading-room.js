@@ -21,6 +21,9 @@ let jobs = [];
 let oldJobIds;
 let chosenJob = null;
 let renderedJournal = '';
+let letters = [];
+let chosenLetter = null;
+let renderedMailbox = '';
 const requested = new Set();
 const announced = new Set();
 
@@ -155,6 +158,117 @@ function connectLabel(text, state) {
   if (tag.textContent !== text) tag.textContent = text;
   tag.dataset.state = state;
 }
+
+// ---- The Mailbox: letters are folios ---------------------------------------
+
+function letterBadge(count) {
+  const badge = $('mailBadge');
+  const shown = Math.max(0, Number(count) || 0);
+  badge.textContent = shown > 99 ? '99+' : String(shown);
+  badge.hidden = shown === 0;
+}
+
+async function loadLetters() {
+  const response = await fetch('/api/letters');
+  if (!response.ok) throw new Error('Mailbox request failed');
+  return response.json();
+}
+
+function letterWhen(letter) {
+  try {
+    return new Date(letter.created_at).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  } catch { return ''; }
+}
+
+function renderMailbox() {
+  const list = $('mailboxList');
+  const key = JSON.stringify([connected, letters.map(letter => [letter.id, letter.status, letter.subject, letter.body])]);
+  if (key === renderedMailbox) return;
+  renderedMailbox = key;
+  list.replaceChildren();
+  if (!letters.length) {
+    const empty = document.createElement('p');
+    empty.textContent = connected ? 'The mailbox is empty. The Librarian’s morning letter will arrive at dawn.' :
+      'The mailbox is unavailable while The Library reconnects.';
+    list.appendChild(empty);
+  }
+  for (const letter of letters) {
+    const item = document.createElement('button');
+    item.className = 'journal-item';
+    item.type = 'button';
+    item.dataset.letter = letter.id;
+    item.setAttribute('aria-pressed', String(chosenLetter === letter.id));
+    const badge = document.createElement('small');
+    const kind = letter.letter_type === 'morning' ? 'Morning letter' :
+      letter.letter_type === 'reply' ? 'Reply' : 'Letter';
+    badge.textContent = `${kind} · ${letter.status === 'unread' ? 'unread' : letter.status} · ${letterWhen(letter)}`;
+    item.append(badge, document.createTextNode((letter.subject || letter.id).slice(0, 120)));
+    item.onclick = () => openLetter(letter.id);
+    list.appendChild(item);
+  }
+  showLetter(letters.find(letter => letter.id === chosenLetter));
+}
+
+function showLetter(letter) {
+  $('letterDetail').hidden = !letter;
+  if (!letter) return;
+  $('letterSubject').textContent = letter.subject || letter.id;
+  const delivered = Object.entries(letter.delivered || {}).filter(([, at]) => at).map(([ch]) => ch);
+  $('letterMeta').textContent = `From ${letter.from} · To ${letter.to} · Thread ${letter.thread_id}` +
+    (letter.reply_to?.length ? ` · replies to ${letter.reply_to.length} letter(s)` : '') +
+    (delivered.length ? ` · delivered: ${delivered.join(', ')}` : '');
+  $('letterBody').textContent = letter.body || '';
+  $('letterReply').value = '';
+  $('letterReplyForm').dataset.thread = letter.thread_id || '';
+  $('letterReplyForm').dataset.to = letter.from || 'Librarian';
+  $('letterReplyForm').dataset.subject = letter.subject || '';
+  $('letterStatus').textContent = '';
+}
+
+async function openLetter(id) {
+  chosenLetter = id;
+  const letter = letters.find(l => l.id === id);
+  showLetter(letter);
+  if (letter?.status === 'unread') {
+    try {
+      await fetch('/api/letters/read', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({letter_id: id})});
+      const fresh = await loadLetters();
+      letters = fresh.letters || [];
+      letterBadge(fresh.unread);
+    } catch { /* the letter is still readable; the mark simply didn’t stick */ }
+  }
+  renderMailbox();
+}
+
+async function sendLetterReply(event) {
+  event.preventDefault();
+  const form = $('letterReplyForm');
+  const body = $('letterReply').value.trim();
+  if (!body || $('letterReplyBtn').disabled) return;
+  $('letterReplyBtn').disabled = true;
+  $('letterStatus').textContent = 'Sealing the reply…';
+  try {
+    const response = await fetch('/api/letters/send', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        from: 'Josh', to: form.dataset.to || 'Librarian',
+        subject: 'Re: ' + (form.dataset.subject || 'your letters'),
+        body, thread_id: form.dataset.thread || undefined
+      })
+    });
+    if (!response.ok) throw new Error('send failed');
+    $('letterStatus').textContent = 'Reply sealed and sent. The Librarian will answer.';
+    $('letterReply').value = '';
+    const fresh = await loadLetters();
+    letters = fresh.letters || [];
+    letterBadge(fresh.unread);
+    renderMailbox();
+  } catch {
+    $('letterStatus').textContent = 'The reply didn’t seal. Try again from the desk.';
+  } finally {
+    $('letterReplyBtn').disabled = false;
+  }
+}
 function updateLibrarian(state) {
   const text = state.running ? 'At work' :
     !state.worker ? 'Away from the worktable' :
@@ -173,6 +287,13 @@ async function refreshRoom() {
     connected = true;
     connectLabel('Room open', 'online');
     updateLibrarian(state);
+    if (state.letters) letterBadge(state.letters.unread);
+    if ($('mailbox').open) {
+      try {
+        const fresh = await loadLetters();
+        letters = fresh.letters || [];
+      } catch { /* keep the last snapshot */ }
+    }
     for (const job of jobs) {
       if (typeof job.result?.final_answer !== 'string' || announced.has(job.id)) continue;
       if (requested.has(job.id) || (job.owner !== 'idle' && oldJobIds && !oldJobIds.get(job.id))) {
@@ -189,6 +310,7 @@ async function refreshRoom() {
     $('librarianPresence').textContent = 'Status unavailable';
   } finally {
     if ($('journal').open) renderJournal();
+    if ($('mailbox').open) renderMailbox();
     polling = false;
   }
 }
@@ -211,6 +333,17 @@ $('inp').onkeydown = event => {
 };
 $('openJournal').onclick = () => { renderJournal(); $('journal').showModal(); };
 $('closeJournal').onclick = () => $('journal').close();
+$('openMailbox').onclick = async () => {
+  try {
+    const fresh = await loadLetters();
+    letters = fresh.letters || [];
+    letterBadge(fresh.unread);
+  } catch { /* keep the last snapshot */ }
+  renderMailbox();
+  $('mailbox').showModal();
+};
+$('closeMailbox').onclick = () => $('mailbox').close();
+$('letterReplyForm').onsubmit = sendLetterReply;
 setMode('chat');
 refreshRoom();
 setInterval(refreshRoom, 1600);

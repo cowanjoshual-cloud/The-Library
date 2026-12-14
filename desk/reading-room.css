@@ -330,6 +330,35 @@ a { color: inherit; }
 .journal-detail { margin-top: 17px; padding: 15px; border: 1px solid var(--line); border-radius: 7px; background: #101914; overflow-wrap: anywhere; }
 .journal-detail h3 { margin: 0 0 8px; font: 22px/1.25 var(--serif); }
 .journal-detail p { margin: 0; white-space: pre-wrap; }
+.mail-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 7px;
+  border-radius: 9px;
+  background: #e6bc7c;
+  color: #1a1408;
+  font: 700 11px/18px var(--sans, system-ui);
+}
+.mail-badge[hidden] { display: none; }
+.letter-meta { color: #d9bc8b; font-size: 12.5px; margin-bottom: 10px; }
+.letter-body { white-space: pre-wrap; }
+.mail-form { display: grid; gap: 8px; margin-top: 14px; }
+.mail-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #0d1510;
+  color: #eadfc8;
+  padding: 10px 12px;
+  font: inherit;
+  resize: vertical;
+}
+.mail-form .seal { justify-self: end; }
+.letter-status { color: #d9bc8b; font-size: 13px; min-height: 1.2em; margin-top: 6px; }
 @media (max-width: 800px) {
   .room { padding: 0 clamp(17px, 5.5vw, 38px); }
   .masthead { height: 72px; }

@@ -22,6 +22,7 @@ from library_parts.panel_terminal import TerminalPanel
 from library_parts.panel_records import RecordsPanel
 from library_parts.panel_memory import MemoryPanel
 from library_parts.panel_blue_green import BlueGreenPanel
+from library_parts.panel_letters import LettersPanel
 from library_runtime.blue_green import CORE_UPGRADE
 from library_runtime.local_config import config_path
 
@@ -61,6 +62,7 @@ class PanelRegistry:
             self.register(SoulPanel(os.path.dirname(os.path.abspath(__file__)), self.memory, document_rag=self.document_rag))
         self.register(RouterPanel(self, self.gateway))
         self.register(BlueGreenPanel(memory=self.memory))
+        self.register(LettersPanel(self.memory, self.gateway))
         self._core_ids = frozenset(self._panels) | {
             "self_modifier", "coding", "research", "systems", "archivist", "reviewer",
         }

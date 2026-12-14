@@ -79,6 +79,13 @@ class TheLibrary:
         # 3. Decoupled Panel System (can be modified and added at runtime)
         self.panel_registry = PanelRegistry(self.model_registry, self.gateway, memory=self.memory, document_rag=self.document_rag)
 
+        # 3b. The Letterbox panel composes through the brain chain, which
+        # needs the facade. The registry is built before `self` exists, so
+        # the back-reference is attached here.
+        _letters_panel = self.panel_registry.get("letters")
+        if _letters_panel is not None:
+            _letters_panel.lib = self
+
         # 4. Session Manager
         self.session_manager = SessionManager(self.memory)
 
