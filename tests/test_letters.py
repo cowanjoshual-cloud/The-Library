@@ -264,15 +264,14 @@ def test_mailbox_trigger_enqueues_once_and_dedupes(box):
     sent = []
 
     def fake_enqueue(text, owner="jarvis", **kw):
-        job = {"id": f"job{len(sent)}", "status": "queued", "payload": {"text": text}}
+        job = {"id": f"job{len(sent)}", "status": "queued", "payload": {"text": text, "mailbox_ids": kw.get("mailbox_ids")}}
         sent.append(job)
         return job
 
     desk.enqueue = fake_enqueue
     job = desk._mailbox_reply_job([])
     assert job is not None and len(sent) == 1
-    assert letter["id"] in sent[0]["payload"]["text"]
-    assert "mailbox-reply:" in sent[0]["payload"]["text"]
+    assert sent[0]["payload"]["mailbox_ids"] == [letter["id"]]
     # Still queued -> no duplicate.
     assert desk._mailbox_reply_job(sent) is None
     # Terminal-but-fresh attempt -> cooldown, still no duplicate.
