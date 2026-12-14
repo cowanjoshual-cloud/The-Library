@@ -179,7 +179,8 @@ class MemoryLedger:
     @staticmethod
     def _new_record(content: str, kind: str, source_refs: Iterable[str], confidence: float,
                     valid_from: Optional[str], valid_until: Optional[str], tags: Iterable[str],
-                    claim_key: Optional[str] = None, depends_on: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+                    claim_key: Optional[str] = None, depends_on: Optional[Iterable[str]] = None,
+                    supersedes: Optional[str] = None) -> Dict[str, Any]:
         content = str(content or "").strip()
         kind = str(kind or "fact").strip().lower()
         refs = list(dict.fromkeys(str(ref).strip() for ref in (source_refs or []) if str(ref).strip()))
@@ -200,7 +201,7 @@ class MemoryLedger:
                     raise ValueError(f"{label} must be an ISO-8601 timestamp or date.") from exc
         if valid_from and valid_until and _parse_time(valid_until) <= _parse_time(valid_from):
             raise ValueError("valid_until must be later than valid_from.")
-        return {
+        record = {
             "id": uuid.uuid4().hex,
             "content": content,
             "type": kind,
@@ -214,15 +215,32 @@ class MemoryLedger:
             "claim_key": str(claim_key).strip().casefold() if claim_key else None,
             "depends_on": list(dict.fromkeys(str(item).strip() for item in (depends_on or []) if str(item).strip())),
         }
+        if supersedes:
+            # A candidate proposing to replace an existing claim (sleep-time
+            # consolidation). Stored on the record so replay preserves it;
+            # the target stays untouched until confirm_supersede.
+            record["supersedes"] = str(supersedes)
+        return record
 
     def propose(self, content: str, kind: str = "fact", source_refs: Optional[Iterable[str]] = None,
                 confidence: float = 0.5, valid_from: Optional[str] = None,
                 valid_until: Optional[str] = None, tags: Optional[Iterable[str]] = None,
-                claim_key: Optional[str] = None, depends_on: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+                claim_key: Optional[str] = None, depends_on: Optional[Iterable[str]] = None,
+                supersedes: Optional[str] = None) -> Dict[str, Any]:
         with self._lock:
             dependencies = self._validate_dependencies(depends_on or [])
+            if supersedes:
+                target = self._records.get(str(supersedes))
+                if not target:
+                    raise KeyError(f"Unknown memory id: {supersedes}")
+                if target["status"] not in ("active", "needs_review"):
+                    raise ValueError(
+                        f"Cannot propose superseding a {target['status']} memory; "
+                        "the target must be active or needs_review."
+                    )
             record = self._new_record(content, kind, source_refs or [], confidence, valid_from,
-                                      valid_until, tags or [], claim_key, dependencies)
+                                      valid_until, tags or [], claim_key, dependencies,
+                                      supersedes=str(supersedes) if supersedes else None)
             self._append({"op": "propose", "record": record})
         return self.get(record["id"])
 
@@ -253,6 +271,45 @@ class MemoryLedger:
                 )
             self._append({"op": "confirm", "memory_id": memory_id})
             return self.get(memory_id)
+
+    def confirm_supersede(self, candidate_id: str) -> Dict[str, Any]:
+        """Confirm a supersession *candidate* (sleep-time consolidation).
+
+        The Librarian's explicit approval step: applies the proposed
+        supersession to its target with the candidate's content/evidence,
+        then retracts the candidate as consumed. Until this is called the
+        target claim stays active and untouched. Returns the replacement.
+        """
+        with self._lock:
+            candidate = self._records.get(candidate_id)
+            if not candidate:
+                raise KeyError(f"Unknown memory id: {candidate_id}")
+            if candidate["status"] != "candidate":
+                raise ValueError(
+                    f"Cannot confirm supersession of a {candidate['status']} memory; "
+                    "only a candidate proposing a supersession can be confirmed this way."
+                )
+            target_id = candidate.get("supersedes")
+            if not target_id:
+                raise ValueError(
+                    "This candidate does not propose a supersession "
+                    "(no supersedes target); use confirm or memory_supersede instead."
+                )
+            target = self._records.get(target_id)
+            if not target or target["status"] not in ("active", "needs_review"):
+                raise ValueError(
+                    f"Supersession target {target_id} is no longer active or "
+                    "needs_review; review the candidate instead of confirming it."
+                )
+            replacement = self.supersede(
+                target_id, candidate["content"], kind=candidate["type"],
+                source_refs=candidate["source_refs"], confidence=candidate["confidence"],
+                valid_from=candidate.get("valid_from"), valid_until=candidate.get("valid_until"),
+                tags=candidate.get("tags"), claim_key=candidate.get("claim_key"),
+                depends_on=candidate.get("depends_on"),
+            )
+            self.retract(candidate_id, f"Confirmed as supersession of {target_id} by {replacement['id']}.")
+            return replacement
 
     def supersede(self, memory_id: str, content: str, kind: Optional[str] = None,
                   source_refs: Optional[Iterable[str]] = None, confidence: float = 0.8,

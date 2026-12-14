@@ -122,6 +122,44 @@ class MemoryPanel(BasePanel):
                 return {"origin": "memory", "status": "error", "data": {"error": str(exc)}}
             return {"origin": "memory", "status": "success", "data": {"record": record, "result": record},
                     "functioning": "Superseded the prior claim without deleting its history."}
+        if action == "memory_confirm_supersede":
+            if ledger is None:
+                return {"origin": "memory", "status": "error", "data": {"error": "Typed memory ledger is unavailable."}}
+            try:
+                record = ledger.confirm_supersede(str(data.get("memory_id", "")))
+            except (KeyError, TypeError, ValueError) as exc:
+                return {"origin": "memory", "status": "error", "data": {"error": str(exc)}}
+            return {"origin": "memory", "status": "success", "data": {"record": record, "result": record},
+                    "functioning": "Confirmed a proposed supersession: the prior claim is superseded by this replacement; the candidate is consumed."}
+        if action == "sleep_consolidation":
+            if ledger is None:
+                return {"origin": "memory", "status": "error", "data": {"error": "Typed memory ledger is unavailable."}}
+            from library_runtime.sleep_consolidation import run_sleep_consolidation
+            folios = [
+                {"entry_id": node.get("entry_id") or node.get("id"),
+                 "content": node.get("content", ""), "created_at": node.get("created_at")}
+                for node in (getattr(self.memory, "nodes", None) or [])
+                if not node.get("is_knowledge")
+            ]
+            try:
+                report = run_sleep_consolidation(
+                    ledger, folios,
+                    dry_run=bool(data.get("dry_run", False)),
+                    limit=int(data.get("limit", 20)),
+                    since=data.get("since"),
+                )
+            except (TypeError, ValueError) as exc:
+                return {"origin": "memory", "status": "error", "data": {"error": str(exc)}}
+            mode = "would propose" if report["dry_run"] else "proposed as candidates"
+            return {"origin": "memory", "status": "success",
+                    "data": {**report, "result": report["proposals"]},
+                    "functioning": (
+                        f"Sleep-time consolidation scanned {report['folios_scanned']} folios against "
+                        f"{report['active_slotted_claims']} active claim_key slots and {mode} "
+                        f"{report['proposed']} supersession(s); nothing was promoted or superseded — "
+                        "candidates await Librarian review (memory_confirm_supersede to approve, "
+                        "memory_retract to discard)."
+                    )}
         if action == "memory_retract":
             try:
                 record = ledger.retract(str(data.get("memory_id", "")), data.get("reason", ""))
