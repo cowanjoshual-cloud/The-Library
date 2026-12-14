@@ -56,6 +56,30 @@ The Library lives on main. The root contains Jarvis, the Librarian, panels, memo
 
 Edit tracked files here. Treat installed bridge scripts, deploy directories, APKs and local runtime data as deployment outputs. Keep keys and per-host settings outside Git.
 
+### Repo hygiene — only present code lives on main
+
+Main holds presently working code and nothing else. The Librarian reads and
+edits this tree, and a stale file on main is a wrong answer waiting to happen:
+the Librarian edits `panels_v2.py` believing it edits the library, or trusts a
+docstring that describes the previous generation.
+
+- **Versions replace, never accumulate.** A new `panels_v2.py` or
+  `router_dynamic.py`-style successor lands in the SAME commit that deletes
+  its predecessor. No `_v2`/`_v3` files, no old router beside the new one.
+  (Pruned 2026-12-13: panels_v2.py, panels_v3.py, router.py,
+  model_discovery.py, lora_training_pipeline.py, dev_runner.py, smoke_test.py,
+  test_suite.py, trials/, todo.json, TheLibrary.spec — all dead or superseded.)
+- **Merged branches die.** A `proposal/*` branch merged into main is deleted
+  on merge. `master`-style second lineages get reconciled into main or removed.
+- **Dev tools earn their place.** A script stays only if it is wired in
+  (deploy, tests, a documented workflow) — not because it once worked.
+- **The audit is one command.** Reachability from the entry points
+  (launch_library.py, deploy/, tests/) plus textual references; anything
+  unreachable and unreferenced is pruned or documented as intentional
+  (live_panels/* is loaded by path through hot_panels.py, and
+  library_runtime/trial_child.py is launched as a subprocess — both look
+  "dead" to an import graph and are alive).
+
 ## Live changes
 
 For a live visual change, coding stages a validated set of fields. The Librarian checks the proposal. Acceptance publishes library/appearance.json atomically. The browser follows changes while open, and the private room forwards supported fields to Android. Android scales text within its theme limits. The ordinary file and code tools remain available for larger edits.
