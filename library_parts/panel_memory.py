@@ -17,6 +17,18 @@ class MemoryPanel(BasePanel):
         self.memory, self.gateway, self.document_rag = memory, gateway, document_rag
         self._working = []
 
+    def _refresh_tier1(self, working_state=None, identity=""):
+        """Rebuild the Tier-1 core block in place (best-effort, never raises)."""
+        try:
+            from library_runtime.core_block import refresh_core_block
+            ledger = getattr(self.memory, "ledger", None)
+            records = ledger.list() if ledger is not None else []
+            return refresh_core_block(
+                getattr(self.memory, "storage_dir", "") or "",
+                records, working_state or {}, identity)
+        except Exception:
+            return None
+
     def _format_hits(self, memories, documents, claims=None, query=""):
         lines = []
         for item in memories:
@@ -105,6 +117,7 @@ class MemoryPanel(BasePanel):
                 record = ledger.confirm(str(data.get("memory_id", "")))
             except (KeyError, ValueError) as exc:
                 return {"origin": "memory", "status": "error", "data": {"error": str(exc)}}
+            self._refresh_tier1()
             return {"origin": "memory", "status": "success", "data": {"record": record, "result": record},
                     "functioning": "Confirmed or reconfirmed a memory after checking its dependencies; source evidence remains linked."}
         if action == "memory_supersede":
@@ -120,6 +133,7 @@ class MemoryPanel(BasePanel):
                                           depends_on=data.get("depends_on"))
             except (KeyError, TypeError, ValueError) as exc:
                 return {"origin": "memory", "status": "error", "data": {"error": str(exc)}}
+            self._refresh_tier1()
             return {"origin": "memory", "status": "success", "data": {"record": record, "result": record},
                     "functioning": "Superseded the prior claim without deleting its history."}
         if action == "memory_confirm_supersede":
@@ -129,6 +143,7 @@ class MemoryPanel(BasePanel):
                 record = ledger.confirm_supersede(str(data.get("memory_id", "")))
             except (KeyError, TypeError, ValueError) as exc:
                 return {"origin": "memory", "status": "error", "data": {"error": str(exc)}}
+            self._refresh_tier1()
             return {"origin": "memory", "status": "success", "data": {"record": record, "result": record},
                     "functioning": "Confirmed a proposed supersession: the prior claim is superseded by this replacement; the candidate is consumed."}
         if action == "sleep_consolidation":
@@ -219,8 +234,24 @@ class MemoryPanel(BasePanel):
                 record = ledger.retract(str(data.get("memory_id", "")), data.get("reason", ""))
             except (KeyError, ValueError) as exc:
                 return {"origin": "memory", "status": "error", "data": {"error": str(exc)}}
+            self._refresh_tier1()
             return {"origin": "memory", "status": "success", "data": {"record": record, "result": record},
                     "functioning": "Retracted this memory from normal recall; its evidence and event history remain."}
+        if action == "core_block":
+            working = data.get("working_state") if isinstance(data.get("working_state"), dict) else {
+                "location": data.get("location", ""), "phase": data.get("phase", ""),
+                "next_need": data.get("next_need") or query}
+            block = self._refresh_tier1(working, str(data.get("identity", "")))
+            if block is None:
+                return {"origin": "memory", "status": "error", "data": {"error": "Tier-1 core block refresh failed."}}
+            return {"origin": "memory", "status": "success",
+                    "data": {**block, "result": block},
+                    "functioning": (
+                        f"Tier-1 core block refreshed in place: {len(block.get('slots') or {})} slot(s) "
+                        f"({', '.join(block.get('slot_names') or []) or 'none'}), "
+                        f"{block.get('token_estimate')} token estimate of {block.get('max_tokens')} cap"
+                        + (f"; omitted (recall lane): {', '.join(block.get('omitted_slots') or [])}" if block.get("omitted_slots") else "")
+                        + ("" if block.get("enabled") else "; DISABLED via LIBRARY_TIER1=0 — text empty, consumers fall back."))}
         if action == "memory_feedback":
             helpful_value = data.get("helpful")
             if isinstance(helpful_value, bool):
@@ -295,6 +326,17 @@ class MemoryPanel(BasePanel):
                 result["hybrid_retrieval"] = status_brief()
             except Exception:
                 result["hybrid_retrieval"] = {"hybrid": False}
+            try:
+                from library_runtime.core_block import status_brief as _tier1_brief
+                result["tier1_core_block"] = _tier1_brief(getattr(self.memory, "storage_dir", "") or "")
+                # Keep the persisted snapshot honest even if status is the
+                # first lane touched after a ledger change.
+                if result["tier1_core_block"].get("tier1_core_block"):
+                    fresh = self._refresh_tier1()
+                    if fresh is not None:
+                        result["tier1_core_block"] = _tier1_brief(getattr(self.memory, "storage_dir", "") or "")
+            except Exception:
+                result["tier1_core_block"] = {"tier1_core_block": False}
             if self.document_rag:
                 result["document_index"] = self.document_rag.status()
             return {"origin": "memory", "status": "success", "data": result,

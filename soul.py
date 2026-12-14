@@ -120,6 +120,25 @@ class SoulPanel(BasePanel):
             f"MEMORY REFERENCES: {json.dumps(memory_refs[:8], ensure_ascii=False, default=str)[:300]}\n"
             f"SELF-EDITING CONTEXT: {excerpt}"
         )
+        # Tier-1 core block (item 8b): slot-addressable always-in-context
+        # state, refreshed in place at every transition. Best-effort — a
+        # failure here must never fail the step (recall lane still serves).
+        core_block = None
+        try:
+            from library_runtime.core_block import refresh_core_block
+            ledger = getattr(self.memory, "ledger", None)
+            records = ledger.list() if ledger is not None else []
+            core_block = refresh_core_block(
+                getattr(self.memory, "storage_dir", "") or "",
+                records,
+                {"location": location, "phase": phase,
+                 "next_need": next_need, "last_step": compact_last},
+                compact_identity,
+            )
+            if core_block.get("text"):
+                soul_context += "\n" + core_block["text"]
+        except Exception:
+            core_block = None
         # Per-entry current state is authoritative (concurrent entries do
         # not clobber each other); soul/current.json remains as the familiar
         # last-writer snapshot for operators/tests.
@@ -144,6 +163,7 @@ class SoulPanel(BasePanel):
                 "state": state,
                 "state_path": current_path,
                 "soul_context": soul_context,
+                "core_block": core_block,
             },
             "functioning": f"Reloaded identity and self-editing guide; moved to {location} for entry {entry_id}.",
         }
