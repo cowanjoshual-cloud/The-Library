@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from . import voice, google_live
 from .concierge import respond
+from . import gpu_broker
 from .letters import summary as letters_summary
 from .letters import list_letters, load as load_letter, mark_read as mark_letter_read
 from .letters import compose_group_reply
@@ -88,7 +89,30 @@ def create(lib):
                 "queue": sum(j["status"] == "queued" for j in jobs),
                 "jobs": jobs[-30:], "appearance": Theme(lib).read(),
                 "letters": letters_summary(),
+                "gpu": desk.broker.brief(),
                 "memory": lib.document_rag.status()}
+
+    # -------- GPU broker: exclusive media leases in front of Studio ----------
+
+    @app.get("/api/gpu/broker")
+    def gpu_status():
+        return desk.broker.status()
+
+    @app.post("/api/gpu/broker")
+    def gpu_action(data: dict):
+        broker = desk.broker
+        action = str(data.get("action") or "status").strip().lower()
+        if action == "acquire":
+            return broker.acquire(str(data.get("holder") or ""),
+                                  ttl=data.get("ttl"), model=data.get("model"),
+                                  force=bool(data.get("force")))
+        if action == "release":
+            return broker.release(data.get("holder"))
+        if action == "renew":
+            return broker.renew(str(data.get("holder") or ""), ttl=data.get("ttl"))
+        if action == "attest":
+            return broker.attest(data.get("model"))
+        return broker.status()
 
     # -------- The Letterbox: letters are folios, threads, grouped replies ----
 

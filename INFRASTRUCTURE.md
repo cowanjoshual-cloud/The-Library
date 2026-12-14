@@ -42,8 +42,18 @@ Jarvis uses Google Live. The Librarian uses the configured Unsloth Qwen4. The sp
 | Screening and model selection by Qwen | bench.py, assignments.py |
 | Public subtask, local execution and fallback | panel_work.py, specialists.py |
 | Direct evaluation and reproducible regression cases | evaluation.py, ../retrieval_eval.py |
+| GPU arbitration, leases, attestation | gpu_broker.py |
 
 Use the Model catalog button in the sidebar. The desktop view lives in desk/catalog.js and desk/catalog.css. Say “model status” or “refresh models” in a direct Jarvis conversation. An evaluation runs against completed folios and records the actual measured counts. Failed or unfinished runs stay in the journal for inspection.
+
+## GPU broker
+
+The arbiter in front of Unsloth Studio (`library_runtime/gpu_broker.py`, panel `gpu`, routes `GET/POST /api/gpu/broker`). The Librarian brain holds a resident profile (`brain-q8-me`, the configured `LIBRARY_LIBRARIAN_MODEL` + `LIBRARY_QUANT`); media panels (image/video/audio generation) take **exclusive leases** — evict-is-routable: a lease evicts the resident brain, and release routes back to it.
+
+- **Queue pause, not expiry.** The Desk worker checks the broker before every dispatch. While a lease is active the queue pauses: open job deadlines extend by the granted pause time (`JobStore.extend_deadlines`, broker `pause_grant()`), so a long generation never expires a 3600s job. Paused ≠ failed. The idle agenda stays quiet too.
+- **Identity attestation** on every model load (acquire with a model attests it): quant, context length, chat-template sha256, per-shard GGUF sha256 from the HF cache (newest snapshot only, mmproj excluded; background thread, cached by size+mtime), resident-since. State persists to `library/gpu_broker.json`.
+- **Knobs:** `LIBRARY_GPU_BROKER=0` disables the pause signal · `LIBRARY_GPU_LEASE_TTL` (default 3600) · `LIBRARY_GPU_BRAIN_PROFILE` (default `brain-q8-me`). Studio is the source of truth for what is loaded — the broker never starts or stops a model, it arbitrates and records.
+- The broker never blocks on Studio: every probe degrades to `unreachable`, and state survives a dead provider.
 
 ## One source tree
 

@@ -13,6 +13,7 @@ import traceback
 import uuid
 from pathlib import Path
 from jobs import JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES
+from . import gpu_broker
 from .idle import agenda
 from . import audits
 from .catalog import Catalog
@@ -45,6 +46,7 @@ class Desk:
         self.provider = "Starting"
         self.mesh = "Off"
         self.thread = None
+        self.broker = gpu_broker.get()
 
     def start(self):
         with self.cv:
@@ -150,6 +152,17 @@ class Desk:
             self.store.expire_overdue()
             if self.store.prune_terminal():
                 self.store._save()
+            # GPU broker: an exclusive media lease PAUSES the queue. Open job
+            # deadlines extend by the granted pause time — paused ≠ failed —
+            # and the idle agenda stays quiet until the lease ends.
+            lease = self.broker.active_lease() if self.broker.enabled else None
+            if lease:
+                elapsed = self.broker.pause_grant()
+                if elapsed > 0:
+                    self.store.extend_deadlines(elapsed)
+                self.phase = "GPU lease · " + str(lease.get("holder") or "?")
+                self.cv.wait(2)
+                return True
             job = self.select()
             audit = not job and audits.wanted(self)
             if not job and not audit:

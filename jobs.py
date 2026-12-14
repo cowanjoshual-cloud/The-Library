@@ -217,6 +217,24 @@ class JobStore:
             self._save()
         return expired
 
+    def extend_deadlines(self, seconds: float) -> int:
+        """Push every open job's deadline forward by `seconds` (queue PAUSED,
+        not expired — the GPU broker's lease signal). A job that would have
+        died mid-pause keeps its instruction and its deadline headroom.
+        Returns the number of jobs extended."""
+        if seconds <= 0:
+            return 0
+        now = time.time()
+        extended = 0
+        for job in self._jobs.values():
+            if job.get("status") in OPEN_STATUSES:
+                job["deadline"] = float(job.get("deadline", 0)) + seconds
+                job["updated"] = now
+                extended += 1
+        if extended:
+            self._save()
+        return extended
+
     def prune_terminal(self, max_keep: int = 1000,
                        max_age_s: float = 30 * 86400.0,
                        now: Optional[float] = None) -> int:

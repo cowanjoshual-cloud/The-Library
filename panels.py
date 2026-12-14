@@ -63,6 +63,8 @@ class PanelRegistry:
         self.register(RouterPanel(self, self.gateway))
         self.register(BlueGreenPanel(memory=self.memory))
         self.register(LettersPanel(self.memory, self.gateway))
+        from library_parts.panel_gpu import GpuPanel
+        self.register(GpuPanel(self.memory, self.gateway))
         self._core_ids = frozenset(self._panels) | {
             "self_modifier", "coding", "research", "systems", "archivist", "reviewer",
         }
