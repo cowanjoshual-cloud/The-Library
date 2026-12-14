@@ -329,12 +329,6 @@ class MemoryPanel(BasePanel):
             try:
                 from library_runtime.core_block import status_brief as _tier1_brief
                 result["tier1_core_block"] = _tier1_brief(getattr(self.memory, "storage_dir", "") or "")
-                # Keep the persisted snapshot honest even if status is the
-                # first lane touched after a ledger change.
-                if result["tier1_core_block"].get("tier1_core_block"):
-                    fresh = self._refresh_tier1()
-                    if fresh is not None:
-                        result["tier1_core_block"] = _tier1_brief(getattr(self.memory, "storage_dir", "") or "")
             except Exception:
                 result["tier1_core_block"] = {"tier1_core_block": False}
             if self.document_rag:
