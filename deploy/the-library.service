@@ -7,11 +7,12 @@ Type=simple
 WorkingDirectory=%h/library_project
 Environment=LIBRARY_HOME=%h/library_project
 Environment=PYTHONUNBUFFERED=1
-# Open-host posture is INTENTIONAL for this single-user deployment (see
-# LIBRARIAN_SOUL.md): the Librarian operates its own host. It is spelled
-# out here so the posture is visible in ops config, not implicit in code
-# defaults. Set either to 0 to opt into the restrictive modes.
-Environment=LIBRARY_OPEN_ACCESS=1
+# LIBRARY_OPEN_ACCESS is deliberately NOT set in the unit: the code default
+# is OFF (secure by default). It stays an explicit per-host choice in
+# ~/.config/the-library/*.env for the single-user deployment — flipping the
+# unit back to =1 silently overrides the secure default, which is how the
+# 2026-12-14 live status came to report open_access=true after the default
+# fix landed. LIBRARY_ALLOW_OUTSIDE_PROJECT below remains the host-tools knob.
 Environment=LIBRARY_ALLOW_OUTSIDE_PROJECT=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=%h/.config/the-library/unsloth.env
