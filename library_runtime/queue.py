@@ -74,7 +74,10 @@ class Desk:
             except Exception:
                 traceback.print_exc()
 
-    def enqueue(self, text, owner="jarvis", model=None, key=None):
+    def enqueue(self, text, owner="jarvis", model=None, key=None, *, mailbox_ids=None):
+        payload = {"text": text, "model": model}
+        if mailbox_ids:
+            payload["mailbox_ids"] = list(mailbox_ids)
         with self.cv:
             if key:
                 existing = self.store.get(key)
@@ -88,13 +91,13 @@ class Desk:
                     # return of the dead job as if freshly sent.
                     retry_id = f"{key}-r{int(existing.get('attempts', 0)) + 1}-{uuid.uuid4().hex[:6]}"
                     job = self.store.create(
-                        "librarian", owner, {"text": text, "model": model},
+                        "librarian", owner, payload,
                         job_id=retry_id)
                     job["retry_of"] = key
                     self.next_idle = time.time() + self.interval
                     self.cv.notify_all()
                     return job
-            job = self.store.create("librarian", owner, {"text": text, "model": model}, job_id=key)
+            job = self.store.create("librarian", owner, payload, job_id=key)
             self.next_idle = time.time() + self.interval
             self.cv.notify_all()
             return job
@@ -120,8 +123,7 @@ class Desk:
         folio — nothing woke the Librarian, so Josh's letters sat unanswered
         indefinitely. Now, unanswered letters addressed to the Librarian
         (from someone else, unread or read, never replied to) enqueue one
-        jarvis-owned job telling the Librarian to run the letters reply
-        action over exactly those ids. Deduped three ways: a queued/working
+        jarvis-owned job carrying trusted reply IDs for direct mailbox composition. Deduped three ways: a queued/working
         job carrying the same head-letter marker, and a 30-minute cooldown
         per head letter after a terminal attempt so a failing brain cannot
         spin the queue. Only called from select()'s autonomous branch, so
@@ -138,24 +140,25 @@ class Desk:
             return None
         if not unanswered:
             return None
-        head = unanswered[0]["id"]  # all_letters is newest-first
-        marker = f"mailbox-reply:{head}"
+        first = unanswered[-1]  # oldest first
+        head = first["id"]
         for job in jobs:
-            if job.get("status") in OPEN_STATUSES and marker in str((job.get("payload") or {}).get("text", "")):
+            payload = job.get("payload") or {}
+            if job.get("status") in OPEN_STATUSES and (
+                payload.get("mailbox_ids") or "[mailbox-reply:" in str(payload.get("text", ""))
+            ):
                 return None
         attempts = getattr(self, "_mailbox_attempts", None)
         if attempts is None:
             attempts = self._mailbox_attempts = {}
-        import time as _time
-        if _time.time() - attempts.get(head, 0.0) < 1800:
+        if time.time() - attempts.get(head, 0.0) < 1800:
             return None
-        attempts[head] = _time.time()
-        ids = [l["id"] for l in unanswered]
-        text = (f"Reply to unanswered letter(s) in the mailbox: {', '.join(ids)}. "
-                f"Use the letters panel reply action covering exactly these letter "
-                f"ids {ids} (one grouped reply) so they are marked replied. "
-                f"[{marker}]")
-        return self.enqueue(text, "jarvis")
+        ids = [l["id"] for l in unanswered
+               if l.get("from") == first.get("from")
+               and l.get("thread_id") == first.get("thread_id")]
+        job = self.enqueue("Reply to pending mailbox letters", "jarvis", mailbox_ids=ids)
+        attempts[head] = time.time()
+        return job
 
     def select(self):
         jobs = self.jobs()
@@ -241,16 +244,29 @@ class Desk:
             self.store.mark_working(jid)
         try:
             payload = job.get("payload") or {}
-            model = payload.get("model") or getattr(self.lib, "chat_model", None)
-            # Per-job model wins over the global default; the
-            # LIBRARY_LIBRARIAN_MODEL env override is applied inside
-            # process_input/director only when no explicit model was given.
-            res = self.lib.process_input(job.get("owner", "jarvis"), payload.get("text", ""),
-                                         model=model or assigned("librarian"), directed=True,
-                                         progress=lambda phase: setattr(self, "phase", phase),
-                                         deadline=float(job.get("deadline", 0)) or None)
-            ok = res.get("status") == "success"
-            result = {k: res[k] for k in ("entry_id", "final_answer", "steps_count") if k in res}
+            if payload.get("mailbox_ids"):
+                from .letters import compose_group_reply
+                self.phase = "Writing a mailbox reply"
+                reply = compose_group_reply(self.lib, letter_ids=payload["mailbox_ids"],
+                                            automatic=True)
+                ok = "error" not in reply
+                if ok:
+                    result = {"final_answer": ("Reply saved in the Mailbox."
+                                               if reply.get("count") else
+                                               "No pending letters remained in this batch.")}
+                else:
+                    result = {"final_answer": reply["error"]}
+            else:
+                model = payload.get("model") or getattr(self.lib, "chat_model", None)
+                # Per-job model wins over the global default; the
+                # LIBRARY_LIBRARIAN_MODEL env override is applied inside
+                # process_input/director only when no explicit model was given.
+                res = self.lib.process_input(job.get("owner", "jarvis"), payload.get("text", ""),
+                                             model=model or assigned("librarian"), directed=True,
+                                             progress=lambda phase: setattr(self, "phase", phase),
+                                             deadline=float(job.get("deadline", 0)) or None)
+                ok = res.get("status") == "success"
+                result = {k: res[k] for k in ("entry_id", "final_answer", "steps_count") if k in res}
         except Exception as exc:
             traceback.print_exc()
             ok, result = False, {"final_answer": f"Work interrupted. {exc}",
