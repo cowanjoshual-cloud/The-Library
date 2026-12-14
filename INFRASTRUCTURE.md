@@ -4,7 +4,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 
 ## Follow a request
 
-1. A desktop send, microphone transcript or direct private-room message reaches library_runtime/concierge.py. Short conversation uses Jarvis. Assign work or /work forces a job. /chat forces conversation.
+1. A desktop send, microphone transcript or direct private-room message reaches library_runtime/concierge.py. Jarvis answers chat directly. Assign Work, /work, or an explicit request to ask the Librarian creates a job. /chat always stays with Jarvis.
 2. library_runtime/queue.py writes the job to jobs.py before dispatch. It prioritizes people ahead of pending initiatives. One main worker owns the Librarian. Voice, chat and status stay available separately.
 3. main.py opens the folio. library_runtime/context.py writes before retrieval, rewrites Soul location and loads compact active claims, prior episodes and source excerpts. Each model request is fresh.
 4. library_runtime/director.py asks the Librarian to assign, retry, independently verify, accept or report a blocker. library_runtime/specialists.py defines coding, research, systems, archivist and reviewer. library_runtime/tools.py executes and records their concrete work. Evidence returns to the Librarian before acceptance. Review is a model judgment, not proof of correctness.

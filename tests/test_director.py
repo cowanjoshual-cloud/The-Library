@@ -77,8 +77,8 @@ def test_tool_failure_cannot_be_approved(out):
 
 def test_jarvis_stays_available_and_deduplicates_delivery(desk, monkeypatch):
     monkeypatch.setattr(concierge, 'chat', lambda text, emit: 'Hi from Google')
-    a=concierge.respond(desk,"Read /etc/hostname","mesh","same-id")
-    b=concierge.respond(desk,"Read /etc/hostname","mesh","same-id")
+    a=concierge.respond(desk,"/work Read /etc/hostname","mesh","same-id")
+    b=concierge.respond(desk,"/work Read /etc/hostname","mesh","same-id")
     assert a==b and len(desk.jobs()) == 1
     assert "job" not in concierge.respond(desk,"hello")
     assert Desk(desk.lib).select()["id"] == a["job"]
@@ -429,3 +429,59 @@ def test_automatic_reply_model_failure_leaves_letter_pending(desk, monkeypatch):
     assert "remain pending" in desk.jobs()[0]["result"]["final_answer"]
     assert not letters.load(first["id"]).get("replied_by")
     assert len(letters.all_letters()) == 1
+@pytest.mark.parametrize("question", [
+    "Check my wording", "What happened today?", "Show me how to write a poem",
+    "Can I ask the Librarian to verify it?", "What do you think of https://example.test?",
+    "/chat Ask the Librarian to write this", "What does the Librarian do?",
+])
+def test_ordinary_jarvis_chat_never_enqueues(desk, monkeypatch, question):
+    monkeypatch.setattr(concierge, "chat", lambda *_: "Here's my answer.")
+    res = concierge.respond(desk, question, force=question.startswith("/chat"))
+    assert res["final_answer"] == "Here's my answer."
+    assert "job" not in res and not desk.jobs()
+
+
+def test_jarvis_discards_handoff_text_and_audio_without_a_job(desk, monkeypatch):
+    turns = iter([("I'll tell the Librarian.", "bad"), ("Here is my answer.", "good")])
+
+    def chat(prompt, emit):
+        answer, pcm = next(turns)
+        emit({"pcm": pcm})
+        return answer
+
+    monkeypatch.setattr(concierge, "chat", chat)
+    audio = []
+    res = concierge.respond(desk, "Hello", emit=audio.append)
+    assert res["final_answer"] == "Here is my answer."
+    assert audio == [{"pcm": "good"}]
+    assert not desk.jobs()
+
+
+def test_jarvis_never_enqueues_even_when_model_keeps_saying_work(desk, monkeypatch):
+    monkeypatch.setattr(concierge, "chat", lambda *_: "WORK")
+    res = concierge.respond(desk, "Investigate this idea")
+    assert "couldn't generate a direct reply" in res["final_answer"]
+    assert not desk.jobs()
+
+
+def test_jarvis_web_endpoint_chat_and_explicit_assignment(desk, monkeypatch):
+    from fastapi.testclient import TestClient
+    from library_runtime.api import create
+
+    monkeypatch.setattr(concierge, "chat", lambda *_: "I can answer that.")
+    app = create(desk.lib)
+    client = TestClient(app)
+    for flag in (False, "false"):
+        response = client.post("/api/jarvis", json={"input": "Check this wording", "work": flag})
+        assert response.status_code == 200
+        assert response.json()["final_answer"] == "I can answer that."
+        assert "job" not in response.json()
+    for request in (
+        {"input": "Read the sample", "work": True},
+        {"input": "/work Read the sample"},
+        {"input": "Could you ask the Librarian to read the sample?"},
+    ):
+        response = client.post("/api/jarvis", json=request)
+        assert response.status_code == 200
+        assert response.json()["job"]
+    assert len(app.state.desk.jobs()) == 3
