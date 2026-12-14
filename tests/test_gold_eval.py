@@ -1,6 +1,6 @@
 """Offline tests for the gold-standard paired memory eval (evals/gold_eval.py).
 
-No model calls: schema validation against the real case file, the
+No model calls: schema validation against a synthetic case file, the
 deterministic scorer, judge-response parsing, and the ON-arm context
 builder against a stub memory.
 """
@@ -8,20 +8,60 @@ import json
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "evals"))
 
 import gold_eval
 
 
-def test_case_file_is_25_wellformed_grounded_cases():
+def test_public_case_file_is_wellformed_and_grounded():
     cases = gold_eval.load_cases()  # validates fields + source_refs exist
-    assert len(cases) == 25
+    assert len(cases) == 3
     categories = {c["category"] for c in cases}
     assert {"change_of_mind", "config_debug"} <= categories
     for case in cases:
         assert len(case["key_facts"]) >= 1
         assert case["question"].strip().endswith("?")
         assert case["source_refs"]
+
+
+def test_missing_source_still_fails_validation(tmp_path):
+    cases = gold_eval.load_cases()
+    with pytest.raises(ValueError, match="source_ref does not exist"):
+        gold_eval.validate_cases(cases, root=tmp_path)
+
+
+def test_remote_requires_explicit_opt_in_before_probe(monkeypatch, capsys):
+    monkeypatch.setenv("GOLD_EVAL_BASE_URL", "https://example.test/v1")
+    monkeypatch.setattr(gold_eval.urllib.request, "build_opener",
+                        lambda *a: pytest.fail("must not open a provider"))
+    assert gold_eval.main(["--mode", "paired"]) == 3
+    assert "--allow-remote" in capsys.readouterr().err
+
+
+def test_local_default_does_not_inherit_hermes_key(monkeypatch):
+    for key in ("GOLD_EVAL_BASE_URL", "GOLD_EVAL_API_KEY", "GOLD_EVAL_MODEL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "not-an-eval-key")
+    client = gold_eval.ModelClient()
+    assert client.base_url == "http://127.0.0.1:8888/v1"
+    assert client.api_key is None
+    assert not any(isinstance(x, gold_eval.urllib.request.ProxyHandler)
+                   for x in client.opener.handlers)
+    assert gold_eval.NoRedirect().redirect_request(
+        None, None, 307, "", {}, "https://example.test") is None
+
+
+def test_remote_opt_in_requires_https_and_explicit_model(monkeypatch):
+    monkeypatch.delenv("GOLD_EVAL_MODEL", raising=False)
+    with pytest.raises(ValueError, match="HTTPS"):
+        gold_eval.ModelClient("http://example.test/v1", allow_remote=True)
+    with pytest.raises(ValueError, match="GOLD_EVAL_MODEL"):
+        gold_eval.ModelClient("https://example.test/v1", allow_remote=True)
+    client = gold_eval.ModelClient("https://example.test/v1", model="fixture-model",
+                                   allow_remote=True)
+    assert client.model == "fixture-model"
 
 
 def test_keyfact_coverage_alternatives():

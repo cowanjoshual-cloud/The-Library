@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Gold-standard paired memory evaluation for The Library.
 
-25 real tricky questions (evals/gold_cases.json) drawn from actual project
-history: mid-project changes of mind, superseded decisions, subtle config
-debugs. Each case is answered twice by the SAME model:
+The default cases are fictional and portable. Pass --cases and --storage
+explicitly to evaluate your own memories. Each case is answered twice by
+the SAME model:
 
   OFF  -- the bare question, no memory.
   ON   -- the question plus injected memory context: active typed ledger
@@ -18,18 +18,9 @@ Modes:
   dry      Retrieval only, no model calls: reports what memory WOULD inject
            per case and whether the injected text covers the key facts.
            Runnable while the brain lane is down.
-  paired   Full OFF vs ON answers + judge. Needs a reachable model endpoint
-           (GOLD_EVAL_BASE_URL / GOLD_EVAL_MODEL / GOLD_EVAL_API_KEY, or
-           OPENROUTER_API_KEY from env / ~/.hermes/.env).
-
-Note on "through the real concierge path": the live concierge work lane
-queues jobs onto the Librarian brain; while that lane is down (:8888
-unreachable) a live-service paired run cannot answer at all. This harness
-therefore injects the same memory channels the concierge/Librarian path
-uses (ledger + recall) into an identical prompt for both arms — it measures
-the memory's marginal value, which is what every following 8b item needs.
-When the brain lane is restored, re-running with
-GOLD_EVAL_BASE_URL=http://127.0.0.1:8888/v1 exercises the local model.
+  paired   Full OFF vs ON answers + judge. Uses local Studio by default.
+           Set GOLD_EVAL_BASE_URL and GOLD_EVAL_MODEL for another endpoint.
+           Non-loopback endpoints require explicit --allow-remote consent.
 """
 from __future__ import annotations
 
@@ -41,12 +32,13 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-DEFAULT_CASES = ROOT / "evals" / "gold_cases.json"
+DEFAULT_CASES = ROOT / "evals" / "fixtures" / "workshop.json"
 DEFAULT_STORAGE = ROOT / "library"
 
 
@@ -78,7 +70,7 @@ def validate_cases(cases, root=ROOT):
             p = Path(ref).expanduser()
             if not p.is_absolute():
                 p = Path(root) / p
-            if not p.exists():
+            if not p.is_file():
                 raise ValueError(f"{case['id']}: source_ref does not exist: {ref}")
     return True
 
@@ -135,19 +127,43 @@ def build_memory_context(memory, question, top_k=5, claim_k=3):
 # Model endpoint (OpenAI-compatible)
 # --------------------------------------------------------------------------
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class ModelClient:
-    def __init__(self, base_url=None, model=None, api_key=None, timeout=120):
+    def __init__(self, base_url=None, model=None, api_key=None, timeout=120,
+                 *, allow_remote=False):
         self.base_url = (base_url or os.getenv("GOLD_EVAL_BASE_URL")
-                         or "https://openrouter.ai/api/v1").rstrip("/")
-        self.model = model or os.getenv("GOLD_EVAL_MODEL") or "meta/muse-ember-1.1:free"
-        self.api_key = api_key or os.getenv("GOLD_EVAL_API_KEY") or _env_key()
+                         or "http://127.0.0.1:8888/v1").rstrip("/")
+        parsed = urlsplit(self.base_url)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username or parsed.password or parsed.query or parsed.fragment):
+            raise ValueError("Set GOLD_EVAL_BASE_URL to a plain HTTP(S) API URL.")
+        local = parsed.hostname in ("127.0.0.1", "::1")
+        if not local and (not allow_remote or parsed.scheme != "https"):
+            raise ValueError(
+                "Use a literal loopback endpoint or explicitly pass --allow-remote "
+                "with HTTPS; remote paired eval sends questions, memory excerpts, and answer keys."
+            )
+        self.model = model or os.getenv("GOLD_EVAL_MODEL") or (
+            "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF" if local else None
+        )
+        if not self.model:
+            raise ValueError("Set GOLD_EVAL_MODEL for remote paired eval.")
+        self.api_key = api_key or os.getenv("GOLD_EVAL_API_KEY")
         self.timeout = timeout
+        handlers = [NoRedirect()]
+        if local:
+            handlers.append(urllib.request.ProxyHandler({}))
+        self.opener = urllib.request.build_opener(*handlers)
 
     def probe(self):
         req = urllib.request.Request(
             self.base_url + "/models",
             headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with self.opener.open(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8", "replace"))
         ids = [m.get("id") for m in data.get("data", [])]
         return self.model in ids, ids[:5]
@@ -165,7 +181,7 @@ class ModelClient:
                 headers={"Content-Type": "application/json",
                          **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})})
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                with self.opener.open(req, timeout=self.timeout) as resp:
                     data = json.loads(resp.read().decode("utf-8", "replace"))
                 msg = data["choices"][0]["message"]
                 text = (msg.get("content") or "").strip()
@@ -180,19 +196,6 @@ class ModelClient:
                 last = f"{type(exc).__name__}: {exc}"
             time.sleep(2 ** attempt)
         raise RuntimeError(f"model call failed after {retries} tries: {last}")
-
-
-def _env_key():
-    if os.getenv("OPENROUTER_API_KEY"):
-        return os.getenv("OPENROUTER_API_KEY")
-    env_file = Path.home() / ".hermes" / ".env"
-    try:
-        for line in env_file.read_text().splitlines():
-            if line.startswith("OPENROUTER_API_KEY="):
-                return line.split("=", 1)[1].strip().strip('"')
-    except OSError:
-        pass
-    return None
 
 
 # --------------------------------------------------------------------------
@@ -330,6 +333,8 @@ def main(argv=None):
     ap.add_argument("--cases", default=str(DEFAULT_CASES))
     ap.add_argument("--storage", default=str(DEFAULT_STORAGE))
     ap.add_argument("--mode", choices=("dry", "paired"), default="dry")
+    ap.add_argument("--allow-remote", action="store_true",
+                    help="Permit paired eval to send data to the configured remote HTTPS endpoint.")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--offset", type=int, default=0)
     ap.add_argument("--out-json", default=None)
@@ -342,18 +347,25 @@ def main(argv=None):
     if args.limit:
         cases = cases[:args.limit]
 
-    from memory import TheLibraryMemory
-    memory = TheLibraryMemory(storage_dir=args.storage)
-
     client = None
     if args.mode == "paired":
-        client = ModelClient()
-        ok, sample = client.probe()
-        print(f"model probe: {client.model} listed={ok} sample={sample} "
-              f"endpoint={client.base_url}", file=sys.stderr)
-        if not client.api_key and "openrouter" in client.base_url:
-            print("BLOCKED: no API key for the model endpoint", file=sys.stderr)
+        try:
+            client = ModelClient(allow_remote=args.allow_remote)
+            ok, _ = client.probe()
+        except ValueError as exc:
+            print(f"BLOCKED: {exc}", file=sys.stderr)
             return 3
+        except OSError:
+            print("BLOCKED: paired eval could not use the configured model endpoint.",
+                  file=sys.stderr)
+            return 3
+        if not ok:
+            print("BLOCKED: the requested model is not listed by the endpoint.",
+                  file=sys.stderr)
+            return 3
+
+    from memory import TheLibraryMemory
+    memory = TheLibraryMemory(storage_dir=args.storage)
 
     rows = []
     for i, case in enumerate(cases, 1):
