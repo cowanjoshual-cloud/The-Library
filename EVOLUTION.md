@@ -22,8 +22,9 @@ writes, and upgrades that compound.
    touched files, recopy to `~/library_project`, restart, verify, and log the
    failure. Runtime data under `~/.config/the-library/` is only ever written
    through the app's own APIs — never by hand.
-5. Tests: `~/.local/share/the-library/voice-env/bin/pytest` (repo root) before
-   deploying backend changes; full suite green or the new tests explain the diff.
+5. Tests: `~/.local/share/the-library/voice-env/bin/python -m pytest` (repo
+   root) before deploying backend changes; full suite green or the new tests
+   explain the diff. (There is no `bin/pytest` in voice-env — use `python -m`.)
 6. Commit + push (`git push origin main`), message style: `L-xx: <what>`.
 7. Update this file: check the item, append a log line
    (`YYYY-MM-DD HH:MM — <item> — <one-line result>`), add any new ideas.
@@ -39,7 +40,7 @@ writes, and upgrades that compound.
 ## Backlog
 
 ### Librarian aliveness & continuity (the heart)
-- [ ] **A1 — Self-modulating heartbeat.** Librarian heartbeat loop whose interval
+- [x] **A1 — Self-modulating heartbeat.** Librarian heartbeat loop whose interval
   modulates with state: busy/deep work → longer pause, idle → quicker beat.
   Log each beat (state, interval chosen, what it did) so the modulation is
   inspectable. Expose current heartbeat state on the presence lamp API.
@@ -64,6 +65,15 @@ writes, and upgrades that compound.
 - [ ] **A7 — Nightly consolidation.** Scheduled pass: shelves compiler refresh,
   dossier stitching, stale-entry sweep, ledger rollup — logged as its own
   dossier so Josh can read what the library did while he slept.
+- [ ] **A8 — Heartbeat → memory.** Feed the heartbeat's beat log into A2:
+  on state transitions and every Nth beat, write an observation record to
+  `memory_records.jsonl` so the pulse shows up on the LEDGER shelf and in
+  day-books. The beat log already carries state/reason/signals — this is the
+  natural follow-on now that A1 has shipped.
+- [ ] **A9 — Heartbeat observability in the scene.** A small "pulse" readout
+  somewhere in the library (office chalkboard or lamp hover card): last beat,
+  state history, interval curve — so Josh can *see* the librarian's pulse
+  modulating through the day, not just infer it.
 
 ### Functionality
 - [ ] **F1 — Panel rooms feel real.** Room shows panel state (running/idle/
@@ -101,3 +111,12 @@ writes, and upgrades that compound.
   reading/office), blackboard, letters, chat drawer, presence lamp. Commits
   21b89bd + 4a6489c. Bugfixes: mutation-observer loop, openPanelRoom recursion,
   badge [hidden].
+- 2026-12-14 23:47 — A1 self-modulating heartbeat — shipped (460b26a):
+  `library_runtime/heartbeat.py` thread on the Desk; state idle/tending/deep
+  derived from real signals (running job + phase regex, queue, pending letters,
+  pause file); intervals 60/300/900s (env LIBRARY_HEARTBEAT_*); every beat
+  logged to library/heartbeat.jsonl (state, prev, interval, reason, signals);
+  `/api/heartbeat` + folded into `/api/jarvis/status`; scene lamp tooltip shows
+  state + reason + next-beat countdown. 10 new tests; stale test_gui route test
+  fixed (pre-existing L-03 failure); suite 340 passed / 1 skipped. Deployed,
+  restarted, beats observed accumulating on the live service.
