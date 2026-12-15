@@ -62,8 +62,9 @@ writes, and upgrades that compound.
   to Josh) and updates at the end — so "the librarian" persists across beats
   and restarts. Seed from the latest day-book. (Shipped in L-08 as
   `library_runtime/continuity.py` + `/api/continuity`.)
-- [ ] **A6 — Daily letter.** Librarian writes Josh one letter a day (day-book
+- [x] **A6 — Daily letter.** Librarian writes Josh one letter a day (day-book
   digest: what happened, what's open, what it noticed) filed to the mailbox.
+  (Shipped in L-08 as `library_runtime/daily_letter.py` + `/api/daily-letter`.)
 - [ ] **A7 — Nightly consolidation.** Scheduled pass: shelves compiler refresh,
   dossier stitching, stale-entry sweep, ledger rollup — logged as its own
   dossier so Josh can read what the library did while he slept.
@@ -215,3 +216,31 @@ writes, and upgrades that compound.
   `note()` has no desk-side caller yet — the Librarian brain (Unsloth job)
   could file its own notes via the API; (3) open_loops could deep-link to the
   queue/letters in the scene once F5 (global search) lands.
+- 2026-12-15 05:36 — A6 daily letter — shipped (35108b0):
+  new `library_runtime/daily_letter.py` — one day-book digest per dawn.
+  `digest()` gathers real signals only (today's heartbeat beats + state
+  distribution + transitions, the day-book's own summary line, continuity
+  open loops/promises/notes, mailbox summary, verification verdicts, recent
+  completed work); the Librarian brain writes the letter under the same
+  no-invention discipline as the morning letter, and a deterministic digest
+  body is the floor — a letter always goes out, stamped `composed_by:
+  brain|digest`. The heartbeat tend pass runs every beat: dawn delivery of
+  due `morning` AND `daily` letters (self-heals missed deliveries across
+  restarts; `letters.morning_deliver` generalized to newest-wins per type),
+  and composition on the first beat at/after `LIBRARY_DAILY_LETTER_HOUR`
+  (default 22), one per dawn unless forced (`LIBRARY_DAILY_LETTER=0`
+  disables; never fatal). API: `GET/POST /api/daily-letter`; letters panel
+  action `daily` (compose/deliver/status). 14 new tests; suite 405 passed /
+  1 skipped. Deployed; live smoke: forced a real compose — the brain wrote
+  a fully grounded letter (92 beats, real state distribution, day-book
+  line, the L-06 verdict, real work excerpts), filed to the mailbox, and
+  the office drawer browser-walked clean at 1600×900.
+- Ideas found this run: (1) the two morning-letter systemd timers
+  (compose 23:45 / deliver dawn) are loaded but **disabled** — the heartbeat
+  tend pass now supersedes them for daily letters; either enable them for
+  the brain morning letters or retire them and note it; (2) the daily letter
+  could carry the presence snapshot ("what the lamp saw") — flagged in the
+  A3 run; (3) `deliver_due()` runs every beat even when nothing is due —
+  cheap, but a "next delivery time" short-circuit would keep the beat lean;
+  (4) the daily letter's `metadata.facts` cap (2000 chars) could grow into
+  a full digest folio on the shelf once F3 (letters → folios) lands.
