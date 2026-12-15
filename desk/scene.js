@@ -335,18 +335,32 @@ async function pollPresence() {
     const queued = Number(st.queue || st.jobs?.queued || 0) > 0;
     if (busy && (queued || String(st.phase || "").match(/deep/i))) p = "deep";
     else if (busy || queued) p = "managing";
+    // A1: the Librarian's own pulse refines the lamp — its heartbeat knows
+    // what the desk is doing even when no job is visibly "running".
+    const hb = st.heartbeat || {};
+    const hbState = hb.state;
+    if (hbState === "deep") p = "deep";
+    else if (hbState === "tending" && p === "idle") p = "managing";
     state.presence = p;
     const cfg = PRESENCE[p];
     ["libLamp", "officeLamp"].forEach((id) => {
       const el = $("#" + id);
       if (el) el.style.setProperty("--lamp-c", cfg.color);
     });
+    const last = hb.last_beat;
+    const why = last && last.reason ? `${last.reason} · next beat in ${Math.round(last.next_beat_in_s || 0)}s` : "";
     $("#libPresence").textContent = cfg.label;
     const bulb = j(".office-lamp .bulb");
     bulb.forEach((b) => {
       b.style.background = p === "idle" ? "#5fbf7f" : p === "managing" ? "#e9a13b" : "#6f9fe8";
       b.style.boxShadow = `0 0 12px ${cfg.color}`;
     });
+    const libLamp = $("#libLamp");
+    if (libLamp) {
+      libLamp.title = why
+        ? `The Librarian's light — ${cfg.label}\nHeartbeat: ${hbState || "?"} (${Math.round(hb.interval_s || 0)}s pulse)\n${why}`
+        : "The Librarian's light";
+    }
   } catch (_) {}
 }
 setInterval(pollPresence, 10000);

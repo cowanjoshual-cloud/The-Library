@@ -35,6 +35,10 @@ def create(lib):
             if task:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+            try:
+                desk.heartbeat.stop()
+            except Exception:
+                pass
             with desk.cv:
                 desk.stopping = True
                 desk.cv.notify_all()
@@ -93,7 +97,14 @@ def create(lib):
                 "letters": letters_summary(),
                 "voice": voice.brief(),
                 "gpu": desk.broker.brief(),
-                "memory": lib.document_rag.status()}
+                "memory": lib.document_rag.status(),
+                "heartbeat": desk.heartbeat.status()}
+
+    # -------- The Librarian's heartbeat: state, interval, beat log ----------
+
+    @app.get("/api/heartbeat")
+    def heartbeat_status(limit: int = 20):
+        return desk.heartbeat.status() | {"log": desk.heartbeat.recent(limit)}
 
     # -------- GPU broker: exclusive media leases in front of Studio ----------
 

@@ -37,13 +37,18 @@ def test_chat_stream(monkeypatch):
     assert "event: error" not in r.text
 
 
-def test_reading_room_is_default_and_workshop_is_separate():
-    room = client.get("/")
+def test_scene_is_default_and_workshop_is_separate():
+    # L-03: "/" is the library scene; the old reading room lives at
+    # /reading-room and the workshop at /workshop.
+    scene = client.get("/")
+    assert scene.status_code == 200
+    assert "scene.js" in scene.text
+    assert "THE LIBRARY" in scene.text.upper()
+
+    room = client.get("/reading-room")
     assert room.status_code == 200
     assert 'id="deskTitle">Jarvis' in room.text
     assert 'The Librarian' in room.text and 'id="openJournal"' in room.text
-    assert 'href="/workshop"' in room.text
-    assert 'id="panels"' not in room.text and 'Model catalog' not in room.text
 
     workshop = client.get("/workshop")
     assert workshop.status_code == 200

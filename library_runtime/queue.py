@@ -15,6 +15,7 @@ from pathlib import Path
 from jobs import JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES
 from . import gpu_broker
 from .idle import agenda
+from .heartbeat import Heartbeat
 from . import audits
 from .catalog import Catalog
 from .models import assigned
@@ -47,6 +48,7 @@ class Desk:
         self.mesh = "Off"
         self.thread = None
         self.broker = gpu_broker.get()
+        self.heartbeat = Heartbeat(self)
         self._mailbox_attempts = {}  # head letter id -> last enqueue epoch
 
     def start(self):
@@ -64,6 +66,10 @@ class Desk:
             self.stopping = False
             self.thread = threading.Thread(name="librarian", target=self.loop, daemon=True)
             self.thread.start()
+        try:
+            self.heartbeat.start()
+        except Exception:
+            traceback.print_exc()
         for jid in interrupted:
             try:
                 self.store.fail(jid, {
