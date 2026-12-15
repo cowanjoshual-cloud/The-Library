@@ -1,5 +1,8 @@
 from model_defaults import role_model
 from typing import Any, Dict, List, Optional
+# Transport hook: test_stateless_router monkeypatches
+# router_dynamic.urllib.request.urlopen — deliberate seam, not dead.
+import urllib.request  # noqa: F401
 from gateway import ToolGateway
 from panels import PanelRegistry
 from memory import LibraryEntry
