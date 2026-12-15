@@ -44,7 +44,7 @@ writes, and upgrades that compound.
   modulates with state: busy/deep work → longer pause, idle → quicker beat.
   Log each beat (state, interval chosen, what it did) so the modulation is
   inspectable. Expose current heartbeat state on the presence lamp API.
-- [ ] **A2 — Heartbeat memory writes.** Each beat (every Nth beat, or on state
+- [x] **A2 — Heartbeat memory writes.** Each beat (every Nth beat, or on state
   change) the librarian writes a real record to `memory_records.jsonl`: an
   observation, a consolidation, or a note about the library's own state.
   These should show up on the LEDGER shelf and in day-books.
@@ -65,15 +65,21 @@ writes, and upgrades that compound.
 - [ ] **A7 — Nightly consolidation.** Scheduled pass: shelves compiler refresh,
   dossier stitching, stale-entry sweep, ledger rollup — logged as its own
   dossier so Josh can read what the library did while he slept.
-- [ ] **A8 — Heartbeat → memory.** Feed the heartbeat's beat log into A2:
+- [x] **A8 — Heartbeat → memory.** Feed the heartbeat's beat log into A2:
   on state transitions and every Nth beat, write an observation record to
   `memory_records.jsonl` so the pulse shows up on the LEDGER shelf and in
   day-books. The beat log already carries state/reason/signals — this is the
-  natural follow-on now that A1 has shipped.
+  natural follow-on now that A1 has shipped. (Shipped with A2 in L-05: the
+  trigger rules *are* A2's mechanism.)
 - [ ] **A9 — Heartbeat observability in the scene.** A small "pulse" readout
   somewhere in the library (office chalkboard or lamp hover card): last beat,
   state history, interval curve — so Josh can *see* the librarian's pulse
   modulating through the day, not just infer it.
+- [ ] **A10 — Restart-aware pulse continuity.** Discovered in L-05: the first
+  beat after a restart has no `prev_state`, so a state change *across* a
+  restart files no transition claim. On the first beat, compare against the
+  last active pulse-state claim on the ledger and file the transition if the
+  state drifted while the library was down.
 
 ### Functionality
 - [ ] **F1 — Panel rooms feel real.** Room shows panel state (running/idle/
@@ -89,6 +95,10 @@ writes, and upgrades that compound.
   all nine shelves, results as book pages in the reading area.
 - [ ] **F6 — Workshop inside the library.** Add/edit panels from a panel room
   (the room *is* the panel's control surface); remove panel = door closes.
+- [ ] **F7 — Day-book pulse digest.** The day-book compiler reads the day's
+  heartbeat beats + pulse claims and writes one line per state period
+  ("08:00–09:40 deep — 3 jobs; 09:40–12:00 idle") so the day-books narrate
+  the librarian's pulse the way they narrate entries and letters.
 
 ### Magic & feel
 - [ ] **M1 — Atmosphere pass.** Dust motes in lamplight, candle flicker on the
@@ -120,3 +130,21 @@ writes, and upgrades that compound.
   state + reason + next-beat countdown. 10 new tests; stale test_gui route test
   fixed (pre-existing L-03 failure); suite 340 passed / 1 skipped. Deployed,
   restarted, beats observed accumulating on the live service.
+- 2026-12-15 00:55 — A2+A8 heartbeat memory writes — shipped (bda2d76):
+  the pulse files real records on `memory_records.jsonl` through the app's
+  own MemoryLedger. State transition → a *pulse-state* claim (claim_key
+  `heartbeat.pulse_state`) that supersedes the previous one, so exactly one
+  active claim always tells the library's current pulse; every
+  `LIBRARY_HEARTBEAT_MEM_EVERY` beats (default 20) → a *pulse note*
+  observation. Both evidence-linked to the beat's line in heartbeat.jsonl,
+  type project_state, confidence 0.9, propose+confirm. `/api/heartbeat` now
+  carries `mem_every` + `memory_writes`; lamp tooltip gains a "Ledger: N
+  beats, M pulse record(s) filed" line. A ledger failure never kills the
+  pulse (swallowed + tested). 7 new tests; suite 347 passed / 1 skipped.
+  Deployed with MEM_EVERY=2 for live proof: a restart-time job flipped
+  idle→tending and filed the first real pulse claim + pulse note #2, both
+  visible on the LEDGER shelf and in /api/heartbeat; env reverted to default,
+  service healthy. Pitfall logged: the Desk's lib is the TheLibrary facade —
+  the ledger lives at `lib.memory.ledger`, not `lib.ledger` (flat form kept
+  as fallback); the first test pass used a flat fake and missed it, caught
+  by watching the live service.
