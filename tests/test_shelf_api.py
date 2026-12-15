@@ -387,3 +387,30 @@ def test_real_compiled_data():
     assert dossier["summary"]
     jobs = c.get("/api/shelves/projects/entries").json()
     assert jobs["total"] >= 1
+
+
+def test_shelf_entries_cache_invalidates_on_write(tmp_path):
+    """The mtime/size signature cache must never serve a stale list
+    across a write (2026-12-15 code upgrades)."""
+    from library_runtime.shelf_api import shelf_entries
+
+    _fixture(str(tmp_path))
+    first = shelf_entries(str(tmp_path), "traces")
+    coding_first = next(e for e in first if e["id"] == "coding")
+    assert "3 records" in coding_first["summary"]
+
+    # Cached: identical result, and mutating the returned copy must not
+    # poison the cache.
+    again = shelf_entries(str(tmp_path), "traces")
+    assert again == first
+    again[0]["title"] = "mutated"
+    assert shelf_entries(str(tmp_path), "traces")[0]["title"] != "mutated"
+
+    # A write changes the signature -> fresh entries.
+    trace_path = tmp_path / "library" / "activity" / "coding.jsonl"
+    with open(trace_path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"ts": "2026-12-15T08:00:00", "panel": "coding",
+                             "caller": "gui", "status": "success"}) + "\n")
+    refreshed = shelf_entries(str(tmp_path), "traces")
+    coding_after = next(e for e in refreshed if e["id"] == "coding")
+    assert "4 records" in coding_after["summary"]

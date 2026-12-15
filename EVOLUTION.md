@@ -95,6 +95,9 @@ writes, and upgrades that compound.
   somewhere in the library (office chalkboard or lamp hover card): last beat,
   state history, interval curve — so Josh can *see* the librarian's pulse
   modulating through the day, not just infer it.
+  (API half shipped 2026-12-15: loop_errors/consecutive_errors in
+  /api/heartbeat status + presence why-line on pulse failure; the scene
+  readout itself is still owed.)
 - [ ] **A10 — Restart-aware pulse continuity.** Discovered in L-05: the first
   beat after a restart has no `prev_state`, so a state change *across* a
   restart files no transition claim. On the first beat, compare against the
@@ -135,8 +138,59 @@ writes, and upgrades that compound.
 - [ ] **M6 — Scene sounds (toggle).** Optional: fire crackle, page turn, chalk
   squeak, door creak — all behind one sound toggle on each desk.
 
+## Code upgrades (2026-12-15, Josh-directed: "do all of these")
+
+Done in L-09…L-14 (see Log): unified model resolver + TTL cache +
+loud config validation; shared HTTP client (retry/Retry-After/timeout
+budgets) adopted by the model layer and completion; JsonStore
+(atomic+lock+quarantine) adopted by every gui config write; central
+settings/env parsing + `LIBRARY_DATA_DIR` support; optional
+`LIBRARY_API_TOKEN` auth (the Host-header check alone does not
+authenticate a 0.0.0.0 bind); argv-first command execution in the
+terminal tools (shell only when syntax needs it); JS `escJs` for
+inline-handler interpolation; shelf entries cached by source
+signature + POSIX citations on every OS; heartbeat thread supervisor
+(loop_errors/consecutive_errors in /api/heartbeat + a presence
+why-line when the pulse is failing — A9's API half); dead-code moves
+(trial script to trials/ with a __main__ guard, bench tests to
+tests/, panel consolidation renamed out of the collision);
+pyproject.toml + ruff (F+E9) in CI. Ruff also caught a real bug:
+hot_panels.py used `json.load` without importing json, silently
+losing saved panel models on hot reload — fixed + logged.
+
+Deferred (deliberate, with reasons):
+- **Graph state → SQLite.** `graph_state.json` is whole-file
+  load/save per write; migrating it is a design change, not a tidy-up.
+  Queued as its own item.
+- **Full data-dir move.** `LIBRARY_DATA_DIR` is supported by
+  local_config/settings, but moving the live `library/` tree out of
+  the project dir is an operator deploy decision (service stopped
+  for model testing 2026-12-15 — not during the test window).
+- **Vendored mesh assets.** `mesh/public/assets/aistudio/` is
+  excluded from ruff/pytest meanwhile; deleting published assets
+  needs a mesh-owner decision, not a cleanup commit.
+- **gui.py route split.** Routes still live in gui.py (28) beside the
+  api.create factory; JsonStore adoption removed the dangerous part
+  (non-atomic config writes). A full router split is queued behind
+  A11/F-work so diffs stay reviewable.
+
 ## Log
 
+- 2026-12-15 15:19 — Code upgrades L-09…L-14 (Josh-directed audit,
+  service left down for his model test): unified model resolver
+  (panel > role env > librarian env > config > provider default,
+  TTL-cached provider lists, loud fallback on stale config; lazy
+  ModelRegistry); shared http_client adopted in model layer +
+  completion (LIBRARY_COMPLETION_TIMEOUT_S); JsonStore atomic/locked/
+  quarantining writes for all gui config persistence + settings
+  module + LIBRARY_DATA_DIR; LIBRARY_API_TOKEN auth, escJs,
+  argv-first safe_command; shelf signature cache + POSIX citations;
+  heartbeat supervisor (loop_errors/consecutive_errors + presence
+  why-line — A9 API half, scene readout still owed); ruff F+E9 green
+  in CI (caught+fixed hot_panels json NameError bug); %-d strftime
+  portability fixed via clock.long_date. New tests: model
+  resolution, http_client, json_store, safe_command, shelf cache,
+  api token, heartbeat supervisor. Deferred items listed above.
 - 2026-12-15 06:50 — DIAGNOSIS (Josh: "92 folios compiled and I've never used
   the library once"): the soul loop's idle initiative files a self-directed
   folio every few minutes (look/measure/choose/review), the heartbeat adds

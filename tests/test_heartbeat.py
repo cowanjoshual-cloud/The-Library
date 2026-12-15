@@ -4,7 +4,6 @@ typed memory ledger (pulse-state claims on transitions, pulse notes every N
 beats)."""
 import json
 import time
-from pathlib import Path
 
 import pytest
 
@@ -314,3 +313,33 @@ def test_api_exposes_heartbeat(tmp_path, monkeypatch):
     body = r.json()
     assert body["state"] in ("idle", "tending", "deep")
     assert "log" in body
+
+
+def test_heartbeat_loop_supervises_beat_failures(tmp_path, monkeypatch):
+    """A beat() that raises must be counted + exposed in status()
+    (loop_errors/consecutive_errors), never silently kill the pulse
+    thread or vanish into stderr (2026-12-15 code upgrades)."""
+    hb = make_desk(tmp_path)
+    hb.interval = 0.1
+    calls = {"n": 0}
+
+    def flaky_beat():
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise RuntimeError("boom")
+        return {"interval_s": 0.1, "state": "idle"}
+
+    monkeypatch.setattr(hb, "beat", flaky_beat)
+    hb.start()
+    try:
+        deadline = time.time() + 10
+        while time.time() < deadline and calls["n"] < 3:
+            time.sleep(0.05)
+    finally:
+        hb.stop(timeout=3)
+    st = hb.status()
+    assert calls["n"] >= 3  # recovered and kept beating
+    assert st["consecutive_errors"] == 0  # reset on first success
+    assert len(st["loop_errors"]) == 2
+    assert st["loop_errors"][0]["error"] == "boom"
+    assert st["loop_errors"][1]["consecutive"] == 2

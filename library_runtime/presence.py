@@ -178,6 +178,7 @@ def snapshot(desk) -> Dict[str, Any]:
                 "beat_count": st.get("beat_count"),
                 "next_beat_in_s": last.get("next_beat_in_s"),
                 "reason": last.get("reason"),
+                "consecutive_errors": st.get("consecutive_errors", 0),
             }
         except Exception:
             hb_info = {}
@@ -238,6 +239,12 @@ def snapshot(desk) -> Dict[str, Any]:
         if r.get("status") == "error":
             reasons.append(f"the {r['panel']} panel last errored {_when_label(r['mins_ago'])}")
             break
+
+    # A failing pulse is the most important why-line of all: the lamp
+    # must never look calm while the heartbeat thread is erroring.
+    consec = hb_info.get("consecutive_errors") or 0
+    if consec:
+        reasons.insert(0, f"the Librarian's pulse is failing ({consec} beat(s) in a row)")
 
     if not reasons:
         reasons.append("the library is quiet — the librarian is at the desk")

@@ -277,10 +277,8 @@ class LibraryEntry:
     def to_markdown(self) -> str:
         """Renders the entire folio as clean GitHub-flavored Markdown."""
         created_dt = _parse_dt(self.created_at)
-        try:
-            fmt_date = created_dt.strftime("%B %-d, %Y %H:%M:%S")
-        except ValueError:
-            fmt_date = created_dt.strftime("%B %d, %Y %H:%M:%S")
+        from library_runtime.clock import long_date
+        fmt_date = f"{long_date(created_dt)} {created_dt.strftime('%H:%M:%S')}"
 
         lines: List[str] = []
 

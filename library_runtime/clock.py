@@ -46,3 +46,9 @@ def date_time_str() -> str:
     """Compact grounded stamp for prompts that already say 'date: ...'."""
     return datetime.datetime.now().astimezone().strftime(
         "%A, %B %d, %Y, %I:%M %p %Z")
+
+
+def long_date(dt: datetime.datetime) -> str:
+    """'December 5, 2026' — %-d is POSIX-only (Windows strftime raises
+    ValueError), so build the no-leading-zero day by hand."""
+    return f"{dt.strftime('%B')} {dt.day}, {dt.year}"

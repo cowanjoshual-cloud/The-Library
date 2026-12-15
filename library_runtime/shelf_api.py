@@ -34,15 +34,18 @@ AND inside one of that shelf's registered sources (no ``..`` escapes, no
 cross-shelf reads). ``.json`` parses, ``.jsonl`` supports ``line=N``
 (1-based) for single-record fetches, text caps at ``TEXT_CAP`` chars.
 
-Entries are recomputed per request (no wall-clock in ordering — the
-spine is record day/time, deterministic for L-04's contract).
+Entries are cached per shelf keyed by a signature of their source
+files (size + mtime), so repeat reads don't re-parse the whole tree
+but any write is picked up immediately. Ordering is the record
+day/time spine (no wall-clock), deterministic for L-04's contract.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
-from dataclasses import dataclass, field
+import threading
+from dataclasses import dataclass
 
 from fastapi import APIRouter, FastAPI, Query
 from fastapi.responses import JSONResponse
@@ -140,6 +143,12 @@ def _excerpt(text: str, cap: int = 160) -> str:
     return t if len(t) <= cap else t[:cap].rsplit(" ", 1)[0] + "…"
 
 
+def _rel_posix(path: str, root: str) -> str:
+    """Relative path with forward slashes on every platform — citations
+    are a wire format, not OS paths (Windows relpath gave backslashes)."""
+    return os.path.relpath(path, root).replace(os.sep, "/")
+
+
 # --------------------------------------------------------------------------
 # entry builders — one per shelf, newest first, deterministic ordering
 # --------------------------------------------------------------------------
@@ -153,7 +162,7 @@ def _entries_day_books(root: str) -> list[dict]:
             continue
         day = name[:-3]
         path = os.path.join(d, name)
-        rel = os.path.relpath(path, root)
+        rel = _rel_posix(path, root)
         lines = _first_lines(path, 4)
         title = lines[0][2:].strip() if lines and lines[0].startswith("# ") else f"Day Book — {day}"
         counts = next((ln for ln in lines if ln.startswith("Records on this day:")), "")
@@ -177,7 +186,7 @@ def _entries_dossiers(root: str) -> list[dict]:
             continue
         slug = name[:-3]
         path = os.path.join(d, name)
-        rel = os.path.relpath(path, root)
+        rel = _rel_posix(path, root)
         lines = _first_lines(path, 8)
         title = lines[0][2:].strip() if lines and lines[0].startswith("# ") else slug
         family, occ, first_day, last_day, statuses = "", "", "", "", ""
@@ -263,7 +272,7 @@ def _entries_study(root: str) -> list[dict]:
     out = []
     for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         path = os.path.join(d, name)
-        rel = os.path.relpath(path, root)
+        rel = _rel_posix(path, root)
         if name.endswith(".md"):
             lines = _first_lines(path, 12)
             title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")),
@@ -306,7 +315,7 @@ def _entries_traces(root: str) -> list[dict]:
         if not name.endswith(".jsonl"):
             continue
         path = os.path.join(d, name)
-        rel = os.path.relpath(path, root)
+        rel = _rel_posix(path, root)
         n = 0
         last: dict = {}
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
@@ -366,7 +375,7 @@ def _entries_librarian(root: str) -> list[dict]:
             if not name.endswith(".current.json"):
                 continue
             path = os.path.join(ed, name)
-            rel = os.path.relpath(path, root)
+            rel = _rel_posix(path, root)
             try:
                 L = json.loads(_read_text(path))
             except (json.JSONDecodeError, OSError):
@@ -395,12 +404,60 @@ _BUILDERS = {
 }
 
 
+_ENTRIES_CACHE: dict = {}
+_ENTRIES_CACHE_LOCK = threading.Lock()
+
+
+def _shelf_signature(root: str, shelf: ShelfDef) -> tuple:
+    """(relpath, size, mtime_ns) for every file under the shelf's sources.
+
+    Stat-only: walking the tree is cheap compared to re-parsing every
+    folio, and any content write changes size and/or mtime_ns, so the
+    cache can never serve a stale entry list across a write.
+    """
+    parts: list = []
+    for prefix in shelf.sources:
+        p = os.path.join(root, prefix)
+        if os.path.isfile(p):
+            try:
+                st = os.stat(p)
+                parts.append((prefix, st.st_size, st.st_mtime_ns))
+            except OSError:
+                parts.append((prefix, None, None))
+        elif os.path.isdir(p):
+            for dirpath, dirnames, filenames in os.walk(p):
+                dirnames.sort()
+                for name in sorted(filenames):
+                    fp = os.path.join(dirpath, name)
+                    try:
+                        st = os.stat(fp)
+                    except OSError:
+                        continue
+                    parts.append((_rel_posix(fp, root), st.st_size, st.st_mtime_ns))
+        else:
+            parts.append((prefix, None, None))
+    return tuple(parts)
+
+
 def shelf_entries(root: str, shelf_id: str) -> list[dict]:
-    """All entries of one shelf, newest first (recomputed per call)."""
+    """All entries of one shelf, newest first.
+
+    Cached by source signature (see ``_shelf_signature``); returns
+    per-entry copies so callers can't mutate the cached list.
+    """
     d = SHELF_BY_ID.get(shelf_id)
     if d is None:
         raise KeyError(shelf_id)
-    return _BUILDERS[d.builder](root)
+    sig = _shelf_signature(root, d)
+    key = (os.path.realpath(root), shelf_id)
+    with _ENTRIES_CACHE_LOCK:
+        hit = _ENTRIES_CACHE.get(key)
+        if hit is not None and hit[0] == sig:
+            return [dict(e) for e in hit[1]]
+    entries = _BUILDERS[d.builder](root)
+    with _ENTRIES_CACHE_LOCK:
+        _ENTRIES_CACHE[key] = (sig, entries)
+    return [dict(e) for e in entries]
 
 
 # --------------------------------------------------------------------------
@@ -493,13 +550,15 @@ def fetch_source(root: str, shelf_id: str, rel: str,
     rel = (rel or "").strip().replace("\\", "/")
     if not rel or rel.startswith("/") or ".." in rel.split("/"):
         raise _SourceError(400, "path must be a relative library path")
-    rel_n = os.path.normpath(rel)
-    if not _source_allowed(root, shelf, rel_n):
-        raise _SourceError(403, f"{rel_n} is not a source of the "
+    rel_os = os.path.normpath(rel)
+    if not _source_allowed(root, shelf, rel_os):
+        raise _SourceError(403, f"{rel_os} is not a source of the "
                                 f"{shelf.label} shelf")
-    full = os.path.join(root, rel_n)
+    full = os.path.join(root, rel_os)
     if not os.path.isfile(full):
-        raise _SourceError(404, f"no such file: {rel_n}")
+        raise _SourceError(404, f"no such file: {rel_os}")
+    # Citations/paths are a wire format: forward slashes on every OS.
+    rel_n = rel_os.replace(os.sep, "/")
     citation = rel_n
     if rel_n.endswith(".json"):
         try:
