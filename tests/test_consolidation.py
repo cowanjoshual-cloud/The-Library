@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from library_runtime import consolidation, letters, shelves
+from library_runtime import consolidation, shelves
 from library_runtime.heartbeat import Heartbeat
 from memory_ledger import MemoryLedger
 

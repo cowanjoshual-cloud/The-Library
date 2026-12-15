@@ -1,7 +1,6 @@
 import importlib.util
 import os
 
-import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SELFMOD = os.path.join(ROOT, "live_panels", "self_modifier.py")

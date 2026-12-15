@@ -25,7 +25,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 | Built-in panel | library_parts/panel_<name>.py |
 | Durable data | memory.py, library_parts/folios.py, graph_storage.py, graph_writes.py |
 | Search and learning | document_rag.py, memory_ledger.py, library_parts/recall.py, graph_evidence.py, tfidf.py |
-| Compilation, archive and datasets | librarian.py, library_parts/consolidation.py, articles.py, graph_links.py, dataset.py, training.py |
+| Compilation, archive and datasets | librarian.py, library_parts/panel_consolidation.py, articles.py, graph_links.py, dataset.py, training.py |
 | Letters and the mailbox | library_runtime/letters.py, library_parts/panel_letters.py, desk/reading-room.js |
 | Compatibility router | router_dynamic.py, library_parts/routing_*.py and synthesis.py |
 

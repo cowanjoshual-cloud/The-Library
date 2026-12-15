@@ -213,7 +213,7 @@ class MemoryPanel(BasePanel):
                                            node.get("content", "")]))
                     if len(items) >= limit:
                         break
-            headers = headers_for(items, texts, kind, store=store,
+            _headers = headers_for(items, texts, kind, store=store,
                                   generate_fn=generate_fn) if items else []
             origins = {}
             for it in items:

@@ -1,9 +1,7 @@
-from model_defaults import default_model, role_model
-from typing import Any, Dict, List, Optional, Callable, Tuple
+from typing import Any, Dict, List, Optional
+import logging
 import os
 import json
-import re
-import datetime
 from gateway import ToolGateway
 from model_registry import ModelRegistry
 
@@ -14,7 +12,9 @@ from library_parts.panel_code_runner import CodeRunnerPanel
 from library_parts.panel_file_system import FileSystemPanel
 from library_parts.panel_web_reader import WebReaderPanel
 from library_parts.panel_model_selection import ModelSelectionPanel
-from library_parts.panel_custom import CustomPanel
+# Re-exported: main.py constructs CustomPanel via panels (public surface
+# of this module — ruff F401 would wrongly strip it; see pyproject).
+from library_parts.panel_custom import CustomPanel  # noqa: F401
 from library_parts.panel_librarian import LibrarianPanel
 from library_parts.panel_router import RouterPanel
 from library_parts.panel_computer_use import ComputerUsePanel
@@ -76,8 +76,9 @@ class PanelRegistry:
             import hot_panels
             ctx = {"registry": self.model_registry, "gateway": self.gateway, "memory": self.memory, "document_rag": self.document_rag}
             hot_panels.load_all(self, ctx)
-        except Exception as e:
-            pass
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "hot panel loading failed; built-in panels only", exc_info=True)
 
         # Restore persisted panel model selections (config/models.json "panels")
         try:

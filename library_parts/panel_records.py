@@ -26,7 +26,6 @@ class RecordsPanel(BasePanel):
         self.gateway = gateway
 
     def execute(self, input_data: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        BASE = os.path.dirname(os.path.abspath(self.memory.storage_dir))
         ENTRIES = os.path.join(self.memory.storage_dir, "entries")
         action = input_data.get("action", "list")
 

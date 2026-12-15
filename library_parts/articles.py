@@ -35,7 +35,7 @@ class Articles:
         lines.append(f"| **Contributing Folios** | {len(folios)} records |")
         lines.append(f"| **Average Quality Score** | `{avg_quality:.2f}` / 1.00 |")
         lines.append(f"| **LoRA-Eligible Folios** | {len(lora_eligible)} / {len(folios)} |")
-        lines.append(f"| **Status** | Active Knowledge Node |")
+        lines.append("| **Status** | Active Knowledge Node |")
         lines.append("\n---\n")
 
         lines.append("## 1. Executive Knowledge Synthesis\n")

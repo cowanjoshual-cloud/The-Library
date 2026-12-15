@@ -2,7 +2,6 @@
 day, filed to the mailbox and delivered at dawn. Grounded facts only,
 deterministic digest as the floor, one per dawn, heartbeat tend pass."""
 import datetime
-import json
 
 import pytest
 

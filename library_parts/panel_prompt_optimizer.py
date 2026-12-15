@@ -129,7 +129,7 @@ class PromptOptimizerPanel(BasePanel):
                 )
                 if isinstance(instruction, dict) and instruction.get("response"):
                     payload["panel_instruction"] = instruction["response"].strip()[:1800]
-            except Exception as exc:
+            except Exception:
                 payload["panel_instruction"] = f"Use the structured action payload for {target_panel}; model refinement unavailable."
 
 

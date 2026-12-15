@@ -14,7 +14,7 @@ from lora_manager import LoRAManager
 from session_manager import SessionManager
 from router_dynamic import DynamicRouter
 from document_rag import DocumentRAG
-from library_parts.redaction import redact, redact_text
+from library_parts.redaction import redact_text
 
 # -- single-instance enforcement -------------------------------------------
 # One live process per library/ directory. Memory/session/job files have no

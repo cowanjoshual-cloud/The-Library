@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from memory_ledger import MemoryLedger
 from library_runtime.core_block import (
     build_core_block, enabled, estimate_tokens, load_core_block,
-    max_tokens, refresh_core_block, slotted_records, status_brief,
+    max_tokens, refresh_core_block, status_brief,
 )
 
 
@@ -70,7 +70,7 @@ def test_disabled_lane_renders_no_text(monkeypatch):
 
 def test_refresh_persists_in_place_and_loads_back(tmp_path):
     storage = str(tmp_path / "library")
-    block = refresh_core_block(storage, [_rec("rover.battery", "12V bus")],
+    _block = refresh_core_block(storage, [_rec("rover.battery", "12V bus")],
                                {"location": "desk"}, "I am The Library.")
     path = os.path.join(storage, "core_block.json")
     assert os.path.isfile(path)

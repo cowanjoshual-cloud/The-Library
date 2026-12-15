@@ -27,21 +27,17 @@ Architecture note:
 
 from __future__ import annotations
 
-from model_defaults import default_model
 import os
-import json
-import re
 import datetime
-import math
 import queue
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional
 
 from gateway import ToolGateway
 
 
 
-from library_parts.consolidation import Consolidation
+from library_parts.panel_consolidation import Consolidation
 from library_parts.articles import Articles
 from library_parts.dataset import Dataset
 from library_parts.training import Training

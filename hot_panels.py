@@ -84,18 +84,21 @@ def load_all(registry, namespace_ctx: dict):
     applied = []
     failed = []
     import json as _json
+    import logging
     from library_runtime.local_config import config_path
     models_file = config_path("models.json")
     saved_models = {}
     try:
         if os.path.exists(models_file):
             with open(models_file) as fh:
-                _data = json.load(fh)
+                _data = _json.load(fh)
             _panels = _data.get("panels", {}) if isinstance(_data, dict) else {}
             saved_models = {k: v for k, v in _panels.items() if isinstance(v, str)} \
                 if isinstance(_panels, dict) else {}
     except Exception:
-        pass
+        logging.getLogger(__name__).warning(
+            "could not read saved panel models from %s; hot panels keep defaults",
+            models_file, exc_info=True)
     candidates = {}
     for source_dir in dict.fromkeys((PACKAGED_DIR, LIVE_DIR)):
         if not os.path.isdir(source_dir):

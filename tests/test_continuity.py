@@ -2,12 +2,10 @@
 touches (state, open loops, promises, notes), manual notes, corrupt-file
 survival, heartbeat integration, and the API surface."""
 import json
-from pathlib import Path
 
-import pytest
 
 from library_runtime import letters
-from library_runtime.continuity import Continuity, continuity_path, latest_daybook
+from library_runtime.continuity import Continuity, latest_daybook
 from library_runtime.heartbeat import Heartbeat
 
 
@@ -145,7 +143,6 @@ class FakeDesk:
         self.phase = "Ready"
         self.thread = None
         self._jobs = []
-        desk = self
         self.pause_file = type("PF", (), {"exists": lambda self: False})()
 
     def jobs(self):

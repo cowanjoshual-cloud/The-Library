@@ -4,7 +4,9 @@ import os
 import re
 import time
 from .context import Notebook, compact
-from .models import ask, assigned, ask_brain, BrainChainExhausted
+# `ask` is re-exported as a test seam (tests monkeypatch director.ask);
+# ruff F401 would strip it — kept deliberately, see pyproject notes.
+from .models import ask, assigned, ask_brain, BrainChainExhausted  # noqa: F401
 from .specialists import ROLES
 from .theme import Theme, appearance_request
 from .assignments import invitation

@@ -213,7 +213,7 @@ def test_compile_creates_day_pages_and_dossiers(tmp_path):
 
 def test_dossier_cross_links_both_ways(tmp_path):
     _fixture(str(tmp_path))
-    report = shelves.compile_shelves(str(tmp_path))
+    _report = shelves.compile_shelves(str(tmp_path))
     dossiers_dir = tmp_path / "library" / "shelves" / "dossiers"
     files = sorted(os.listdir(dossiers_dir))
     assert len(files) == 2

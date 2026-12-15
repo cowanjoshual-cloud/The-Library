@@ -54,23 +54,28 @@ def retrieve(query, docs, top_k=3):
     scores.sort(key=lambda x: -x[1])
     return scores[:top_k]
 
-# --- Strategy A: Pre-summarized (first 50 chars) ---
-summaries = [e[:50] for e in ENTRIES]
-query = "what model does the librarian use"
-print("=== Strategy A: Pre-summarized (first 50 chars) ===")
-print(f"Query: {query}")
-for idx, score in retrieve(query, summaries):
-    print(f"  [{score:.3f}] {summaries[idx]}")
+def main():
+    # --- Strategy A: Pre-summarized (first 50 chars) ---
+    summaries = [e[:50] for e in ENTRIES]
+    query = "what model does the librarian use"
+    print("=== Strategy A: Pre-summarized (first 50 chars) ===")
+    print(f"Query: {query}")
+    for idx, score in retrieve(query, summaries):
+        print(f"  [{score:.3f}] {summaries[idx]}")
 
-# --- Strategy B: Lazy JIT (raw text, retrieve then answer) ---
-print("\n=== Strategy B: Lazy JIT (raw text) ===")
-print(f"Query: {query}")
-hits = retrieve(query, ENTRIES)
-for idx, score in hits:
-    print(f"  [{score:.3f}] {ENTRIES[idx]}")
+    # --- Strategy B: Lazy JIT (raw text, retrieve then answer) ---
+    print("\n=== Strategy B: Lazy JIT (raw text) ===")
+    print(f"Query: {query}")
+    hits = retrieve(query, ENTRIES)
+    for idx, score in hits:
+        print(f"  [{score:.3f}] {ENTRIES[idx]}")
 
-# Simple extractive answer from top hit
-best_idx = hits[0][0]
-print(f"\nAnswer (from top chunk): {ENTRIES[best_idx]}")
-print(f"\nConstruction cost: A=summarize {len(ENTRIES)} at write, B=0 at write")
-print(f"Retrieval cost:    A=TF-IDF on {len(summaries)} short docs, B=TF-IDF on {len(ENTRIES)} full docs")
+    # Simple extractive answer from top hit
+    best_idx = hits[0][0]
+    print(f"\nAnswer (from top chunk): {ENTRIES[best_idx]}")
+    print(f"\nConstruction cost: A=summarize {len(ENTRIES)} at write, B=0 at write")
+    print(f"Retrieval cost:    A=TF-IDF on {len(summaries)} short docs, B=TF-IDF on {len(ENTRIES)} full docs")
+
+
+if __name__ == "__main__":
+    main()

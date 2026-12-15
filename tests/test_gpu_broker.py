@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from jobs import DONE, EXPIRED, QUEUED, JobStore
+from jobs import DONE, QUEUED, JobStore
 from library_parts.panel_gpu import GpuPanel
 from library_runtime import gpu_broker
 from library_runtime.gpu_broker import GpuBroker

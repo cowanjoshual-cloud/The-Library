@@ -1,13 +1,8 @@
 from model_defaults import role_model
 from typing import Any, Dict, List, Optional
-import json
-import re
-import os
-import urllib.request  # shared provider transport hook for existing integrations
 from gateway import ToolGateway
-from panels import PanelRegistry, BasePanel
+from panels import PanelRegistry
 from memory import LibraryEntry
-from library_parts.routing_rules import _extract_terminal_cmd
 
 from library_parts.routing_loop import RoutingLoop
 from library_parts.routing_model import RoutingModel
@@ -38,7 +33,6 @@ class DynamicRouter(RoutingLoop, RoutingModel, RoutingRules, RoutingPayload, Syn
         # Router model is role-driven (config/models.json "roles"). Defaults to the
         # fast 'router' role (lfm3) so routing never waits on a heavy model.
         self.model_name = model_name or role_model("router")
-        import json as _json, os as _os
         from library_runtime.local_config import config_path
         self.rules_path = config_path("routing_rules.json")
         self.routing_rules = self._load_routing_rules()

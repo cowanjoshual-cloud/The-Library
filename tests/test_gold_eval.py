@@ -4,7 +4,6 @@ No model calls: schema validation against a synthetic case file, the
 deterministic scorer, judge-response parsing, and the ON-arm context
 builder against a stub memory.
 """
-import json
 import os
 import sys
 

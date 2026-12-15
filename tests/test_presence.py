@@ -3,7 +3,6 @@ signals (heartbeat pulse, panel activity, letters, jobs, pause file) and comes
 with *why*-lines for the tooltip. Exposed on /api/presence and folded into
 /api/jarvis/status as `presence`."""
 import datetime as dt
-import time
 
 import pytest
 

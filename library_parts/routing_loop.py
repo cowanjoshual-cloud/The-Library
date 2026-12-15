@@ -1,7 +1,6 @@
 from model_defaults import role_model
 from typing import Any, Dict, List, Optional
 
-import re
 
 
 from memory import LibraryEntry
@@ -134,7 +133,7 @@ class RoutingLoop:
             # 3. Check for Completion
             if is_complete or synthesis:
                 final_answer = synthesis if synthesis else self._extract_latest_result(entry)
-                print(f" [AutonomousRouter] Goal resolved. Finalizing entry synthesis.")
+                print(" [AutonomousRouter] Goal resolved. Finalizing entry synthesis.")
                 break
 
             # 4. Resolve Target Panel

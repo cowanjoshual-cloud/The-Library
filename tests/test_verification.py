@@ -334,7 +334,6 @@ def test_api_verification_endpoints(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_LETTERS_TELEGRAM", "0")
     (tmp_path / "library" / "letters").mkdir(parents=True, exist_ok=True)
     client, app = _api_client(tmp_path, monkeypatch)
-    desk = app.state.desk
 
     r = client.get("/api/verification")
     assert r.status_code == 200 and r.json()["total"] == 0

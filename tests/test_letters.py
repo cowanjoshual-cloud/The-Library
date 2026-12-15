@@ -6,7 +6,6 @@ the deepening archive, morning-letter composition/delivery, and the panel
 surface. Delivery channels are faked; the real ones are exercised live.
 """
 import datetime
-import json
 
 import pytest
 

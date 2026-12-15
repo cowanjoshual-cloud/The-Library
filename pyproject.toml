@@ -1,0 +1,30 @@
+# The Library — project tooling config.
+# Deliberately no [build-system]: this is an application tree run from
+# the checkout (voice-env on the P920), not a distributable package.
+# Lint/type tooling lives here so editors, CI, and the P920 venv agree.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py312"
+# Vendored mesh assets are published files, not maintained source;
+# trial_child.py is spawned as a standalone child by upgrade_sandbox
+# and keeps its own import surface on purpose.
+exclude = ["mesh/public/assets", "library_runtime/trial_child.py", "trials"]
+
+[tool.ruff.lint]
+# Critical correctness only (undefined names, syntax, unused imports).
+# Style (E501 etc.) is intentionally not gated — the tree predates it.
+select = ["F", "E9"]
+
+[tool.ruff.lint.per-file-ignores]
+# Re-export/style modules where "unused" imports are the public API.
+"__init__.py" = ["F401"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_return_any = false
+check_untyped_defs = false
