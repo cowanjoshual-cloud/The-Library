@@ -60,6 +60,13 @@ def _entries() -> list:
 # ------------------------------------------------------------------ routes
 @app.get("/", response_class=HTMLResponse)
 def index():
+    """The Library scene opens at the concierge desk; workshop stays at /workshop."""
+    return (Path(BASE) / "desk/scene.html").read_text(encoding="utf-8")
+
+
+@app.get("/reading-room", response_class=HTMLResponse)
+def reading_room():
+    """The reading room: letters, Jarvis and the Librarian in one room."""
     return (Path(BASE) / "desk/reading-room.html").read_text(encoding="utf-8")
 
 

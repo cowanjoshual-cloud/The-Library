@@ -1,0 +1,463 @@
+/* ============================ THE LIBRARY · SCENE ============================ */
+"use strict";
+
+/* ------------------------------- helpers ---------------------------------- */
+const $ = (s) => document.querySelector(s);
+const j = (s) => Array.from(document.querySelectorAll(s));
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} → ${r.status}`);
+  return r.json();
+}
+async function postJSON(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `${url} → ${r.status}`);
+  return d;
+}
+
+/* seeded rng for book spines */
+function seeded(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967295; };
+}
+const SPINE_COLORS = ["#7a2e2e", "#2e4a3a", "#2e3a5a", "#8a6a2e", "#5a3a5a", "#3a5a5a", "#6b4a2e", "#4a3a2a", "#7a5a2e", "#3a2e4a"];
+function spines(id, n) {
+  const rnd = seeded(id);
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    const c = SPINE_COLORS[Math.floor(rnd() * SPINE_COLORS.length)];
+    const w = 4 + Math.floor(rnd() * 6);
+    const hgt = 58 + Math.floor(rnd() * 42);
+    out += `<i class="spine" style="width:${w}px;height:${hgt}%;background:${c}"></i>`;
+  }
+  return out;
+}
+
+/* ------------------------------- state ------------------------------------ */
+const state = {
+  shelves: [],
+  panels: [],
+  shelf: null,          // {id, name, description}
+  shelfPage: 1,
+  shelfPages: 1,
+  shelfQuery: "",
+  panel: null,          // panel id
+  panelMeta: null,
+  bbIndex: 0,
+  bbEvents: [],
+  returnTo: "ground",   // where "back" goes from the reading area
+  chatTarget: "jarvis", // jarvis | librarian
+  mic: false,
+  muted: false,
+  presence: "idle",
+};
+
+/* ------------------------------- views ------------------------------------ */
+const VIEWS = ["ground", "upper", "panelRoom", "reading", "office"];
+function go(name, opts = {}) {
+  VIEWS.forEach((v) => $("#" + v).classList.toggle("on", v === name));
+  if (name === "upper") loadPanels();
+  if (name === "panelRoom") loadBlackboard();
+  if (name === "reading") loadShelf(opts.shelf || state.shelf?.id, opts.query ?? state.shelfQuery);
+  if (name === "office") { loadLetters(); pollPresence(); }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-back]");
+  if (b) go(b.dataset.back);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if ($("#chatDrawer").classList.contains("on")) return closeChat();
+    if ($("#lettersDrawer").classList.contains("on")) return $("#lettersDrawer").classList.remove("on");
+    const on = VIEWS.find((v) => $("#" + v).classList.contains("on"));
+    if (on === "upper" || on === "panelRoom" || on === "office") go("ground");
+    else if (on === "reading") go(state.returnTo);
+  }
+});
+
+/* ------------------------------ shelves ----------------------------------- */
+async function loadShelves() {
+  try {
+    const d = await getJSON("/api/shelves");
+    state.shelves = d.shelves || d || [];
+    const left = $("#shelvesLeft"), right = $("#shelvesRight");
+    left.innerHTML = ""; right.innerHTML = "";
+    state.shelves.forEach((s, i) => {
+      const el = document.createElement("div");
+      el.className = "shelf-unit";
+      el.title = s.description || s.name || s.id;
+      el.innerHTML = `
+        <div class="spines">${spines(s.id, 14)}</div>
+        <div class="shelf-board"></div>
+        <div class="shelf-plate"><b>${esc(s.name || s.label || s.id)}</b><span>${s.count ?? ""}</span></div>`;
+      el.onclick = () => openShelf(s);
+      (i < Math.ceil(state.shelves.length / 2) ? left : right).appendChild(el);
+    });
+  } catch (e) { console.warn("shelves", e); }
+}
+function openShelf(s) {
+  state.shelf = { id: s.id, name: s.name || s.label || s.id, description: s.description || "" };
+  state.shelfPage = 1; state.shelfQuery = "";
+  state.returnTo = $("#ground").classList.contains("on") ? "ground" : "upper";
+  go("reading");
+}
+
+/* ---------------------------- reading area -------------------------------- */
+async function loadShelf(shelfId, query) {
+  if (!shelfId) return;
+  state.shelf = state.shelf || { id: shelfId };
+  state.shelf.id = shelfId;
+  state.shelfQuery = query ?? state.shelfQuery;
+  $("#shelfSearch").value = state.shelfQuery;
+  const meta = state.shelves.find((s) => s.id === shelfId) || {};
+  $("#readingTitle").textContent = meta.name || meta.label || shelfId;
+  $("#readingDesc").textContent = meta.description || "";
+  $("#readingBack").dataset.back = state.returnTo;
+  const list = $("#readingList");
+  list.innerHTML = `<div class="book-page"><div class="bp-head"><b>Opening the shelf…</b></div></div>`;
+  try {
+    let d;
+    if (state.shelfQuery) {
+      d = await getJSON(`/api/shelves/${shelfId}/search?q=${encodeURIComponent(state.shelfQuery)}&limit=20`);
+    } else {
+      d = await getJSON(`/api/shelves/${shelfId}/entries?limit=20&page=${state.shelfPage}`);
+    }
+    const entries = d.entries || d.results || (Array.isArray(d) ? d : []);
+    state.shelfPages = d.pages || Math.max(1, Math.ceil((d.total || entries.length) / 20));
+    $("#pageInfo").textContent = state.shelfQuery ? `${entries.length} match${entries.length === 1 ? "" : "es"}` : `page ${d.page || state.shelfPage} of ${state.shelfPages}`;
+    $("#pagePrev").style.visibility = (!state.shelfQuery && (d.page || 1) > 1) ? "visible" : "hidden";
+    $("#pageNext").style.visibility = (!state.shelfQuery && (d.page || 1) < state.shelfPages) ? "visible" : "hidden";
+    list.innerHTML = "";
+    if (!entries.length) {
+      list.innerHTML = `<div class="book-page"><div class="bp-head"><b>The shelf is quiet.</b></div><p class="bp-sum">Nothing filed here yet.</p></div>`;
+      return;
+    }
+    entries.forEach((en) => list.appendChild(bookPage(en, shelfId)));
+  } catch (e) {
+    list.innerHTML = `<div class="book-page"><div class="bp-head"><b>Could not open the shelf.</b></div><p class="bp-sum">${esc(e.message)}</p></div>`;
+  }
+}
+function bookPage(en, shelfId) {
+  const el = document.createElement("div");
+  el.className = "book-page";
+  const title = en.title || en.subject || en.id || "Untitled";
+  const when = [en.day || en.date || "", en.time || ""].filter(Boolean).join(" · ");
+  el.innerHTML = `
+    <div class="bp-head"><b>${esc(title)}</b><span>${esc(when)}</span></div>
+    ${en.summary || en.snippet ? `<p class="bp-sum">${esc(en.summary || en.snippet)}</p>` : ""}
+    <div class="bp-tags">
+      ${en.kind ? `<span class="bp-tag">${esc(en.kind)}</span>` : ""}
+      ${en.status ? `<span class="bp-tag">${esc(en.status)}</span>` : ""}
+      ${en.citation ? `<span class="bp-tag">${esc(en.citation)}</span>` : ""}
+    </div>
+    <div class="bp-body" hidden></div>`;
+  el.onclick = async () => {
+    const body = el.querySelector(".bp-body");
+    if (!body.hidden) { body.hidden = true; el.classList.remove("open"); return; }
+    el.classList.add("open");
+    body.hidden = false;
+    if (body.dataset.loaded) return;
+    body.textContent = "Fetching from the stacks…";
+    try {
+      const src = en.source || {};
+      const qs = new URLSearchParams();
+      if (src.path) qs.set("path", src.path);
+      if (src.line) qs.set("line", src.line);
+      const d = await getJSON(`/api/shelves/${shelfId}/source?${qs}`);
+      body.textContent = d.content ?? d.text ?? (d.lines ? d.lines.join("\n") : JSON.stringify(d, null, 1));
+      body.dataset.loaded = "1";
+    } catch (e) { body.textContent = `(source unavailable — ${e.message})`; }
+  };
+  return el;
+}
+$("#pagePrev").onclick = () => { state.shelfPage = Math.max(1, state.shelfPage - 1); loadShelf(); };
+$("#pageNext").onclick = () => { state.shelfPage = Math.min(state.shelfPages, state.shelfPage + 1); loadShelf(); };
+$("#shelfSearchBtn").onclick = () => { state.shelfPage = 1; loadShelf(state.shelf?.id, $("#shelfSearch").value.trim()); };
+$("#shelfSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#shelfSearchBtn").click(); });
+$("#readingArea").onclick = () => openShelf(state.shelves.find((s) => s.id === "conversations") || state.shelves[0]);
+
+/* ------------------------------- panels ----------------------------------- */
+async function loadPanels() {
+  try {
+    const panels = await getJSON("/api/panels");
+    state.panels = panels || [];
+    const half = Math.ceil(state.panels.length / 2);
+    const render = (list, rack) => {
+      rack.innerHTML = "";
+      list.forEach((p) => {
+        const el = document.createElement("div");
+        el.className = "panel-door";
+        el.innerHTML = `
+          <div class="pd-frame" title="${esc(p.name)} — ${esc(p.description || "")}">
+            <div class="pd-leaf"></div><div class="pd-leaf"></div>
+          </div>
+          <span class="pd-plate">${esc(p.name || p.id)}</span>
+          <div class="pd-shelf" title="This room's history">${spines(p.id + "h", 7)}</div>`;
+        el.querySelector(".pd-frame").onclick = () => openPanelRoom(p.id);
+        el.querySelector(".pd-shelf").onclick = (ev) => {
+          ev.stopPropagation();
+          openPanelRoom(p.id);
+        };
+        rack.appendChild(el);
+      });
+    };
+    render(state.panels.slice(0, half), $("#doorsLeft"));
+    render(state.panels.slice(half), $("#doorsRight"));
+  } catch (e) { console.warn("panels", e); }
+}
+
+/* ----------------------------- panel room --------------------------------- */
+function openPanelRoom(pid) {
+  state.panel = pid;
+  state.bbIndex = 0;
+  const meta = state.panels.find((p) => p.id === pid);
+  state.panelMeta = meta;
+  $("#panelRoomTitle").textContent = meta?.name || pid;
+  $("#panelRoomDesc").textContent = meta?.description || "";
+  go("panelRoom");
+}
+async function loadBlackboard() {
+  $("#bbPrompt").textContent = "…";
+  try {
+    const d = await getJSON(`/api/panel/${state.panel}/activity`);
+    state.bbEvents = Array.isArray(d) ? d : (d.events || d.items || []);
+    state.bbIndex = 0;
+    renderBB();
+    renderPanelHistory();
+  } catch (e) {
+    state.bbEvents = [];
+    $("#bbFrom").textContent = $("#bbPrompt").textContent = $("#bbTo").textContent = "—";
+    $("#bbCount").textContent = "0 / 0";
+  }
+}
+function renderBB() {
+  const ev = state.bbEvents[state.bbIndex];
+  const n = state.bbEvents.length;
+  $("#bbCount").textContent = `${n ? state.bbIndex + 1 : 0} / ${n}`;
+  if (!ev) {
+    $("#bbFrom").textContent = $("#bbPrompt").textContent = $("#bbTo").textContent = $("#bbTime").textContent = "—";
+    return;
+  }
+  $("#bbFrom").textContent = ev.caller || ev.source || ev.from || "the library";
+  let inp = ev.input ?? ev.prompt ?? "";
+  if (typeof inp === "string" && inp.trim().startsWith("{")) {
+    try { inp = JSON.stringify(JSON.parse(inp), null, 1); } catch (_) {}
+  }
+  $("#bbPrompt").textContent = String(inp || "—").slice(0, 1200);
+  const out = ev.output ?? ev.result ?? ev.destination ?? ev.status ?? "";
+  $("#bbTo").textContent = (ev.destination || ev.to || (typeof out === "string" ? out.slice(0, 200) : JSON.stringify(out).slice(0, 200)) || "—");
+  $("#bbTime").textContent = ev.ts || ev.time || ev.created || "";
+  j(".ph-item").forEach((el, i) => el.classList.toggle("active", i === state.bbIndex));
+}
+function renderPanelHistory() {
+  const rack = $("#panelHistory");
+  rack.innerHTML = "";
+  state.bbEvents.forEach((ev, i) => {
+    const el = document.createElement("div");
+    el.className = "ph-item" + (i === state.bbIndex ? " active" : "");
+    const c = SPINE_COLORS[(ev.caller || "?").length % SPINE_COLORS.length];
+    el.innerHTML = `<i class="ph-book" style="background:${c}"></i><small>${esc((ev.ts || ev.time || "").slice(0, 16).replace("T", " "))}<br>${esc(ev.caller || "library")}</small>`;
+    el.onclick = () => { state.bbIndex = i; renderBB(); };
+    rack.appendChild(el);
+  });
+}
+$("#bbPrev").onclick = () => { if (state.bbIndex < state.bbEvents.length - 1) { state.bbIndex++; renderBB(); } };
+$("#bbNext").onclick = () => { if (state.bbIndex > 0) { state.bbIndex--; renderBB(); } };
+
+/* ------------------------------- office ----------------------------------- */
+$("#officeDoor").onclick = () => go("office");
+$("#officeMail").onclick = () => $("#lettersDrawer").classList.toggle("on");
+$("#lettersClose").onclick = () => $("#lettersDrawer").classList.remove("on");
+
+async function loadLetters() {
+  try {
+    const d = await getJSON("/api/letters");
+    const letters = d.letters || [];
+    const badge = $("#mailBadge");
+    badge.hidden = !(d.unread > 0);
+    badge.textContent = d.unread || 0;
+    const list = $("#lettersList");
+    list.innerHTML = "";
+    if (!letters.length) {
+      list.innerHTML = `<div class="letter-item"><b>The mailbox is empty.</b><small>Write below and the Librarian will receive it.</small></div>`;
+      return;
+    }
+    letters.forEach((lt) => {
+      const el = document.createElement("div");
+      el.className = "letter-item" + (lt.read ? "" : " unread");
+      const subj = lt.subject || lt.title || lt.letter_type || "Letter";
+      const who = lt.sender ? `from ${lt.sender}` : (lt.to ? `to ${lt.to}` : "");
+      el.innerHTML = `<b>${esc(subj)}</b><small>${esc(who)} · ${esc((lt.created || lt.date || "").slice(0, 16).replace("T", " "))}</small><div class="letter-body" hidden></div>`;
+      el.onclick = async () => {
+        const body = el.querySelector(".letter-body");
+        if (!body.hidden) { body.hidden = true; return; }
+        body.hidden = false;
+        el.classList.remove("unread");
+        if (!body.dataset.loaded) {
+          body.textContent = "Unfolding…";
+          try {
+            const full = await getJSON(`/api/letters/${lt.id || lt.letter_id}`);
+            body.textContent = full.body ?? full.text ?? JSON.stringify(full, null, 1);
+            body.dataset.loaded = "1";
+            postJSON("/api/letters/read", { letter_id: lt.id || lt.letter_id }).catch(() => {});
+          } catch (e) { body.textContent = `(could not unfold — ${e.message})`; }
+        }
+      };
+      list.appendChild(el);
+    });
+  } catch (e) { console.warn("letters", e); }
+}
+$("#letterSend").onclick = async () => {
+  const body = $("#letterText").value.trim();
+  if (!body) return;
+  try {
+    await postJSON("/api/letters/send", { body, sender: "Josh", to: "Librarian" });
+    $("#letterText").value = "";
+    loadLetters();
+  } catch (e) { alert("Seal failed: " + e.message); }
+};
+
+/* ------------------------------ presence ---------------------------------- */
+const PRESENCE = {
+  idle:     { label: "At the desk — ready for a quick chat", color: "rgba(95,191,127,.55)" },
+  managing: { label: "Tending the library — pausable, come chat soon", color: "rgba(233,161,59,.55)" },
+  deep:     { label: "Deep work — it will take a while to step away", color: "rgba(111,159,232,.6)" },
+};
+async function pollPresence() {
+  try {
+    const st = await getJSON("/api/jarvis/status");
+    let p = "idle";
+    const busy = Boolean(st.running) || String(st.phase || "").match(/dispatch|research|execut|verif/i);
+    const queued = Number(st.queue || st.jobs?.queued || 0) > 0;
+    if (busy && (queued || String(st.phase || "").match(/deep/i))) p = "deep";
+    else if (busy || queued) p = "managing";
+    state.presence = p;
+    const cfg = PRESENCE[p];
+    ["libLamp", "officeLamp"].forEach((id) => {
+      const el = $("#" + id);
+      if (el) el.style.setProperty("--lamp-c", cfg.color);
+    });
+    $("#libPresence").textContent = cfg.label;
+    const bulb = j(".office-lamp .bulb");
+    bulb.forEach((b) => {
+      b.style.background = p === "idle" ? "#5fbf7f" : p === "managing" ? "#e9a13b" : "#6f9fe8";
+      b.style.boxShadow = `0 0 12px ${cfg.color}`;
+    });
+  } catch (_) {}
+}
+setInterval(pollPresence, 10000);
+
+/* ------------------------------ chat drawer -------------------------------- */
+function openChat(target) {
+  state.chatTarget = target;
+  const drawer = $("#chatDrawer");
+  if (target === "librarian") {
+    $("#chatWho").textContent = "The Librarian";
+    $("#chatSub").textContent = "in the office";
+    $("#chatGreetingText").textContent = "“Sit down. What have you brought me?”";
+    $("#chatGreetingBy").textContent = "The Librarian";
+    $("#chatWork").hidden = true;
+  } else {
+    $("#chatWho").textContent = "Jarvis";
+    $("#chatSub").textContent = "concierge";
+    $("#chatGreetingText").textContent = "“Welcome in. How can I help?”";
+    $("#chatGreetingBy").textContent = "Jarvis, your concierge";
+    $("#chatWork").hidden = false;
+  }
+  pollPresence();
+  drawer.classList.add("on");
+  setTimeout(() => $("#chatInput").focus(), 350);
+}
+function closeChat() { $("#chatDrawer").classList.remove("on"); }
+$("#chatClose").onclick = closeChat;
+$("#jarvisFig").onclick = () => openChat("jarvis");
+$("#jarvisDesk").onclick = () => openChat("jarvis");
+$("#librarianFig").onclick = () => openChat("librarian");
+$("#libLamp").onclick = () => openChat("librarian");
+
+function addMsg(text, who) {
+  const el = document.createElement("div");
+  el.className = "msg " + who;
+  el.textContent = text;
+  const box = $("#chatMessages");
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+  return el;
+}
+
+/* sendJarvis — used by the drawer AND by voice.js (STT results) */
+async function sendJarvis(text, work = false) {
+  text = String(text || "").trim();
+  if (!text) return;
+  addMsg(text, "user");
+  const pending = addMsg("…", "assist");
+  try {
+    let r;
+    if (state.mic && !state.muted) {
+      r = await liveReply(text, work);
+    } else {
+      r = await postJSON("/api/jarvis", { input: text, work: state.chatTarget === "librarian" ? true : work });
+    }
+    const answer = r.final_answer ?? r.answer ?? r.text ?? r.reply ?? JSON.stringify(r);
+    const spoken = r.spoken ?? answer;
+    pending.textContent = answer;
+    if (!state.muted) say(spoken);
+  } catch (e) {
+    pending.textContent = "⚠ " + e.message;
+  }
+}
+function libraryVoiceWork() {
+  return state.chatTarget === "librarian" ? true : $("#chatWork").classList.contains("armed");
+}
+$("#chatSend").onclick = () => {
+  const v = $("#chatInput").value;
+  if (!v.trim()) return;
+  $("#chatInput").value = "";
+  sendJarvis(v, false);
+};
+$("#chatInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#chatSend").click(); }
+});
+$("#chatWork").onclick = () => {
+  const v = $("#chatInput").value;
+  if (!v.trim()) return;
+  $("#chatInput").value = "";
+  sendJarvis(v, true);
+};
+
+/* voice toggles: desk buttons mirror the drawer ones */
+$("#chatMic").onclick = () => $("#listen").click();
+$("#chatMute").onclick = () => $("#quiet").click();
+new MutationObserver(() => {
+  const p = $("#listen").getAttribute("aria-pressed") === "true";
+  if (state.mic !== p) {
+    state.mic = p;
+    $("#chatMic").setAttribute("aria-pressed", String(p));
+  }
+  const m = $("#quiet").hasAttribute("hidden") || $("#quiet").classList.contains("muted");
+  if (state.muted !== !m) {
+    state.muted = !m;
+    $("#chatMute").textContent = state.muted ? "🔇" : "🔊";
+  }
+}).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-pressed", "class", "hidden"] });
+
+/* ------------------------------- stairs ------------------------------------ */
+$("#goUpper").onclick = () => go("upper");
+$("#goGround").onclick = () => go("ground");
+
+/* ------------------------------- health ------------------------------------ */
+async function loadHealth() {
+  try {
+    const h = await getJSON("/api/health");
+    $("#groundHealth").textContent = `${h.panels} panels · ${h.entries} entries`;
+  } catch (_) {}
+}
+
+/* -------------------------------- boot -------------------------------------- */
+loadShelves();
+loadHealth();
+pollPresence();
