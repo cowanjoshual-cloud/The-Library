@@ -107,7 +107,7 @@ async function loadPanelExtra(id){
   } else {
     extra.innerHTML='<div style="font-size:12px;color:var(--muted)">Dynamic / Custom Panel Direct Execution</div>'
       +'<div style="display:flex;gap:8px"><input id="customPanelIn" placeholder="Input text or JSON..." style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)"/>'
-      +'<button class="btn" onclick="runCustomPanel(\''+esc(id)+'\')">▶ Execute</button></div>'
+      +'<button class="btn" onclick="runCustomPanel(\''+escJs(id)+'\')">▶ Execute</button></div>'
       +'<pre id="customPanelOut" style="background:var(--panel2);border:1px solid var(--border);padding:10px;border-radius:8px;max-height:240px;overflow:auto;margin:0;white-space:pre-wrap">—</pre>';
   }
 }

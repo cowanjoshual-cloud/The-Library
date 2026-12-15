@@ -7,7 +7,6 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from . import voice, google_live
 from .concierge import respond
-from . import gpu_broker
 from . import presence
 from .letters import summary as letters_summary
 from .letters import list_letters, load as load_letter, mark_read as mark_letter_read
@@ -53,6 +52,18 @@ def create(lib):
 
     @app.middleware("http")
     async def local_client(request: Request, call_next):
+        # Optional shared-secret token (LIBRARY_API_TOKEN). The Host-header
+        # check below stops DNS-rebinding from a browser, but Host is
+        # client-controlled: anything that can reach a 0.0.0.0 bind can
+        # simply send "Host: localhost". When the operator sets a token,
+        # /api routes (except health) additionally require it, so a
+        # non-loopback bind is authenticated, not just polite.
+        from . import settings
+        token = settings.api_token()
+        path = request.url.path
+        if token and path.startswith("/api/") and path != "/api/health":
+            if request.headers.get("x-library-token", "") != token:
+                return JSONResponse({"error": "library token required"}, status_code=401)
         host = request.headers.get("host", "")
         origin = request.headers.get("origin")
         if (host.split(":")[0] not in {"localhost", "127.0.0.1", "testserver"} or

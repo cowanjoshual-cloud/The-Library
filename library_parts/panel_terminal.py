@@ -24,13 +24,12 @@ class TerminalPanel(BasePanel):
 
     def execute(self, input_data: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         import subprocess
+        from library_runtime.safe_command import run_command, clamp_timeout
         command = input_data.get("command") or input_data.get("cmd") or input_data.get("query") or ""
-        timeout = input_data.get("timeout", 30)
+        timeout = clamp_timeout(input_data.get("timeout", 30))
         cwd = input_data.get("cwd") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         try:
-            proc = subprocess.run(
-                command, shell=True, capture_output=True, text=True, timeout=timeout, cwd=cwd
-            )
+            proc = run_command(command, timeout=timeout, cwd=cwd)
             stdout = proc.stdout
             stderr = proc.stderr
             exit_code = proc.returncode

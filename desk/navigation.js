@@ -1,5 +1,12 @@
 const $=id=>document.getElementById(id);
-function esc(s){return (s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// For interpolation into a JS single-quoted string literal inside a
+// double-quoted HTML attribute (onclick="fn('...')"): escape the JS
+// string first, then HTML-escape — the browser entity-decodes the
+// attribute before the JS parser sees the quotes. (esc() alone was
+// not enough: it left ' untouched, so an id containing a quote broke
+// out of the handler.)
+function escJs(s){return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n').replace(/\r/g,'\\r').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 async function j(u,o){const r=await fetch(u,o);return r.json();}
 
 async function loadHealth(){try{const d=await j('/api/health');$('health').textContent=d.panels+' panels';}catch(e){$('health').textContent='offline';}}
@@ -8,7 +15,7 @@ async function loadPanels(){
   const d=await j('/api/panels');
   const items=[{id:'chat',name:'Jarvis',description:'Chat, voice and work requests.',capabilities:[]}].concat(d);
   $('panels').innerHTML=items.map(p=>`
-    <div class="item${window._currentPanelId===p.id?' active':''}" onclick="selectPanel('${esc(p.id)}')">
+    <div class="item${window._currentPanelId===p.id?' active':''}" onclick="selectPanel('${escJs(p.id)}')">
       <div><b>${esc(p.id)}</b></div>
       <div class="sub">${esc(p.name||'')}</div>
     </div>`).join('');
@@ -47,7 +54,7 @@ async function removePanel(id){
 
 async function loadEntries(){
   const d=await j('/api/entries');
-  $('entries').innerHTML=d.map(e=>`<div class="item" onclick="viewEntry('${esc(e)}')"><div>${esc(e)}</div></div>`).join('');
+  $('entries').innerHTML=d.map(e=>`<div class="item" onclick="viewEntry('${escJs(e)}')"><div>${esc(e)}</div></div>`).join('');
 }
 
 async function viewEntry(id){
@@ -98,7 +105,7 @@ async function selectPanel(id){
     +'<p style="margin:0 0 6px;color:var(--muted);font-size:13px">'+esc(p.description||'')+'</p>'
     +'<div style="display:flex;gap:4px;flex-wrap:wrap">'+(p.capabilities||[]).map(c=>'<span class="badge" style="background:#1a1e28">'+esc(c)+'</span>').join('')+'</div>'
     +'</div>'
-    +'<div style="display:flex;gap:6px"><button class="btn ghost" style="padding:6px 10px;font-size:11px" onclick="showCode(\''+esc(p.id)+'\')">📝 Full Code</button><button class="btn danger" style="padding:6px 10px;font-size:11px" onclick="removePanel(\''+esc(p.id)+'\')">✕ Delete</button></div>'
+    +'<div style="display:flex;gap:6px"><button class="btn ghost" style="padding:6px 10px;font-size:11px" onclick="showCode(\''+escJs(p.id)+'\')">📝 Full Code</button><button class="btn danger" style="padding:6px 10px;font-size:11px" onclick="removePanel(\''+escJs(p.id)+'\')">✕ Delete</button></div>'
     +'</div>'
     +'<div id="panelExtra" style="display:flex;flex-direction:column;gap:10px"></div>'
     +'<div style="flex:1;display:flex;flex-direction:column;gap:8px;min-height:200px;border-top:1px solid var(--border);padding-top:10px">'
@@ -110,15 +117,15 @@ async function selectPanel(id){
   $('folio').innerHTML='<div style="display:flex;flex-direction:column;gap:10px">'
     +'<h2>'+esc(p.id)+' — Management</h2>'
     +'<p><b>Current model:</b> <span id="curModel">'+esc(curModel)+'</span></p>'
-    +'<label>Model:</label><select id="panelModel" onchange="changePanelModel(\''+esc(p.id)+'\')" style="padding:8px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border);width:100%">'+modelOpts+'</select>'
-    +'<div class="row"><button class="btn" onclick="changePanelModel(\''+esc(p.id)+'\')">Change Model</button><button class="btn ghost" onclick="testPanelModel(\''+esc(p.id)+'\')">Model Test</button><button class="btn ghost" onclick="comparePanelModels(\''+esc(p.id)+'\')">Compare Models</button></div>'
+    +'<label>Model:</label><select id="panelModel" onchange="changePanelModel(\''+escJs(p.id)+'\')" style="padding:8px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border);width:100%">'+modelOpts+'</select>'
+    +'<div class="row"><button class="btn" onclick="changePanelModel(\''+escJs(p.id)+'\')">Change Model</button><button class="btn ghost" onclick="testPanelModel(\''+escJs(p.id)+'\')">Model Test</button><button class="btn ghost" onclick="comparePanelModels(\''+escJs(p.id)+'\')">Compare Models</button></div>'
     +'<div id="modelTestOut" class="panel-result" style="background:var(--panel2);padding:12px;border-radius:8px;white-space:pre-wrap;max-height:200px;overflow:auto">—</div>'
 +'<div id="routerRulesBlock" style="display:none;margin-top:10px"><label>Routing rules (JSON):</label><textarea id="routingRules" style="min-height:160px;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-family:monospace;font-size:11px;width:100%"></textarea><div class="row"><button class="btn" onclick="applyRoutingRules()">Apply</button></div></div>'
     +'<label>Input:</label><textarea id="panelInput" placeholder="Test prompt..." style="min-height:80px;padding:11px 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:14px;resize:vertical;width:100%"></textarea>'
-    +'<div class="row"><button class="btn" onclick="runPanel(\''+esc(p.id)+'\')">Run</button></div>'
+    +'<div class="row"><button class="btn" onclick="runPanel(\''+escJs(p.id)+'\')">Run</button></div>'
     +'<label>Result:</label><div id="panelResult" class="panel-result" style="background:var(--panel2);padding:12px;border-radius:8px;white-space:pre-wrap;max-height:300px;overflow:auto">—</div>'
     +'<label>Panel code (apply on save):</label><textarea id="panelCodeEditor" style="min-height:160px;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-family:monospace;font-size:12px;width:100%">'+esc(code)+'</textarea>'
-    +'<div class="row"><button class="btn" onclick="testCode(\'panel\')">Test</button><button class="btn ghost" onclick="savePanelCode(\''+esc(p.id)+'\')">Apply</button></div>'
+    +'<div class="row"><button class="btn" onclick="testCode(\'panel\')">Test</button><button class="btn ghost" onclick="savePanelCode(\''+escJs(p.id)+'\')">Apply</button></div>'
     +'<pre id="panelCodeOut" style="background:var(--panel2);padding:12px;border-radius:8px;white-space:pre-wrap;max-height:200px;overflow:auto">—</pre>'
     +'<p><b>Capabilities:</b> '+(p.capabilities||[]).map(esc).join(', ')+'</p>'
     +'</div>';

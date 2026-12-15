@@ -80,7 +80,6 @@ class HostTools:
         path = params.get("path", "").strip()
         if not path:
             return {"error": "Missing 'path' parameter"}
-        base_dir = self._BASE_DIR
         target, err = self.resolve_path(path)
         if err:
             return err
@@ -158,7 +157,6 @@ class HostTools:
             lines = proc.stdout.strip().splitlines()
             processes = []
             if len(lines) > 1:
-                header = lines[0].split()
                 for line in lines[1:limit+1]:
                     parts = line.split(None, 4)
                     if len(parts) >= 5:
@@ -239,12 +237,14 @@ class HostTools:
         return info
 
     def _do_terminal_execute(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Run a shell command as the host account."""
+        """Run a command as the host account (argv when simple, shell only
+        when the command actually uses shell syntax — see safe_command)."""
+        from library_runtime.safe_command import run_command, clamp_timeout
         cmd = params.get("command") or params.get("cmd") or ""
-        timeout = int(params.get("timeout", 30))
+        timeout = clamp_timeout(params.get("timeout", 30))
         cwd = params.get("cwd") or self._BASE_DIR
         try:
-            proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+            proc = run_command(cmd, timeout=timeout, cwd=cwd)
             return {
                 "command": cmd,
                 "stdout": proc.stdout,

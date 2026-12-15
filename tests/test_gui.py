@@ -56,6 +56,17 @@ def test_scene_is_default_and_workshop_is_separate():
     assert 'id="panels"' in workshop.text and 'Model catalog' in workshop.text
 
 
+def test_api_token_required_when_set(monkeypatch):
+    """LIBRARY_API_TOKEN gates /api routes (health exempt) — the token
+    is what authenticates a non-loopback bind, since the Host-header
+    check is client-controlled (2026-12-15 code upgrades)."""
+    monkeypatch.setenv("LIBRARY_API_TOKEN", "sekrit")
+    assert client.get("/api/panels").status_code == 401
+    assert client.get("/api/panels", headers={"X-Library-Token": "wrong"}).status_code == 401
+    assert client.get("/api/panels", headers={"X-Library-Token": "sekrit"}).status_code == 200
+    assert client.get("/api/health").status_code == 200
+
+
 def test_reading_room_assets_and_local_boundary():
     for path in ("reading-room.js", "reading-room.css", "reading-room.webp"):
         assert client.get("/desk/" + path).status_code == 200
