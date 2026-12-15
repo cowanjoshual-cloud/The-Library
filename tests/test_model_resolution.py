@@ -1,0 +1,117 @@
+"""Unified model resolution (2026-12-15 code upgrades):
+
+precedence panel > role env > librarian env > config role > config
+universal > provider default; config-tier names validated against the
+provider's live list with a loud fallback; provider lists TTL-cached
+so swapping the loaded model needs no restart.
+"""
+import json
+
+import pytest
+
+import model_defaults
+from library_runtime import models as runtime_models
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch, tmp_path):
+    monkeypatch.setattr(model_defaults, "_cache", {})
+    monkeypatch.setattr(model_defaults, "_cache_at", {})
+    for var in ("LIBRARY_LIBRARIAN_MODEL", "LIBRARY_OPENAI_COMPATIBLE_MODEL",
+                "LIBRARY_CODING_MODEL", "LIBRARY_ROUTER_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
+    return tmp_path
+
+
+def _config(tmp_path, roles=None, panels=None):
+    d = tmp_path / "library" / "local_config"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "models.json").write_text(json.dumps(
+        {"roles": roles or {}, "panels": panels or {}, "chat_model": None}))
+    return d / "models.json"
+
+
+def _no_provider(monkeypatch):
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: None)
+    monkeypatch.setattr(model_defaults, "default_model", lambda refresh=False: "provider-default")
+
+
+def test_precedence_panel_role_env_librarian_env_config(monkeypatch, tmp_path):
+    _no_provider(monkeypatch)
+    _config(tmp_path, roles={"coding": "cfg-coding", "universal": "cfg-universal"},
+            panels={"mypanel": "panel-model"})
+    # config tier
+    assert model_defaults.resolve_model("coding") == "cfg-coding"
+    assert model_defaults.resolve_model("router") == "cfg-universal"
+    assert model_defaults.resolve_model("coding", panel="mypanel") == "panel-model"
+    # librarian env beats config, loses to per-role env and panel
+    monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL", "env-librarian")
+    assert model_defaults.resolve_model("coding") == "env-librarian"
+    assert model_defaults.resolve_model("coding", panel="mypanel") == "panel-model"
+    monkeypatch.setenv("LIBRARY_CODING_MODEL", "env-coding")
+    assert model_defaults.resolve_model("coding") == "env-coding"
+    assert model_defaults.resolve_model("router") == "env-librarian"
+
+
+def test_provider_default_when_nothing_configured(monkeypatch, tmp_path):
+    _no_provider(monkeypatch)
+    _config(tmp_path)
+    assert model_defaults.resolve_model("coding") == "provider-default"
+
+
+def test_config_model_absent_from_provider_falls_back_loudly(monkeypatch, tmp_path, caplog):
+    _config(tmp_path, roles={"coding": "stale-model"})
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: "http://provider")
+    monkeypatch.setattr(model_defaults, "_compatible_model_ids",
+                        lambda refresh=False: ["fresh-model", "other"])
+    with caplog.at_level("WARNING"):
+        assert model_defaults.resolve_model("coding") == "fresh-model"
+    assert "stale-model" in caplog.text and "fresh-model" in caplog.text
+
+
+def test_config_model_present_on_provider_is_honoured(monkeypatch, tmp_path):
+    _config(tmp_path, roles={"coding": "cfg-model"})
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: "http://provider")
+    monkeypatch.setattr(model_defaults, "_compatible_model_ids",
+                        lambda refresh=False: ["cfg-model", "other"])
+    assert model_defaults.resolve_model("coding") == "cfg-model"
+
+
+def test_env_model_honoured_verbatim_even_if_unlisted(monkeypatch, tmp_path):
+    _config(tmp_path, roles={"coding": "cfg-model"})
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: "http://provider")
+    monkeypatch.setattr(model_defaults, "_compatible_model_ids",
+                        lambda refresh=False: ["someone-else"])
+    monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL", "testing-this-one")
+    assert model_defaults.resolve_model("coding") == "testing-this-one"
+
+
+def test_compatible_model_list_ttl_cache(monkeypatch, tmp_path):
+    monkeypatch.setenv("LIBRARY_MODEL_LIST_TTL_S", "60")
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: "http://provider")
+    monkeypatch.setattr(model_defaults, "compatible_api_key", lambda: None)
+    calls = {"n": 0}
+
+    def fake_get_json(url, timeout=5, headers=None):
+        calls["n"] += 1
+        return {"data": [{"id": "m1"}]}
+
+    monkeypatch.setattr("library_runtime.http_client.get_json", fake_get_json)
+    assert model_defaults._compatible_model_ids() == ["m1"]
+    assert model_defaults._compatible_model_ids() == ["m1"]
+    assert calls["n"] == 1  # second call served from TTL cache
+    # Expire the entry: next call refetches (model swap picked up live).
+    model_defaults._cache_at["compatible_models:http://provider"] -= 3600
+    assert model_defaults._compatible_model_ids() == ["m1"]
+    assert calls["n"] == 2
+
+
+def test_assigned_delegates_and_keeps_jarvis_fixed(monkeypatch, tmp_path):
+    _no_provider(monkeypatch)
+    _config(tmp_path, roles={"coding": "cfg-coding"})
+    monkeypatch.delenv("LIBRARY_JARVIS_MODEL", raising=False)
+    assert runtime_models.assigned("jarvis") == runtime_models.MODEL
+    assert runtime_models.assigned("coding") == "cfg-coding"
+    monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL", "local-Qwen")
+    assert runtime_models.assigned("librarian") == "local-Qwen"

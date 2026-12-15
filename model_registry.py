@@ -1,25 +1,55 @@
-from typing import Any, Dict, List, Optional
+import logging
 import os
-import json
-import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
 from model_defaults import compatible_api_key, compatible_base_url
 
+log = logging.getLogger(__name__)
+
+
+def default_model_dir() -> Path:
+    """Local GGUF store: LIBRARY_LOCAL_MODEL_DIR wins, else ~/.hermes/models."""
+    override = os.environ.get("LIBRARY_LOCAL_MODEL_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".hermes" / "models"
+
+
 class ModelRegistry:
-    """Dynamic registry for Ollama, configured OpenAI-compatible providers, and local GGUFs."""
+    """Dynamic registry for Ollama, configured OpenAI-compatible providers, and local GGUFs.
+
+    Discovery is lazy: construction does no network I/O (it used to, which
+    made every PanelRegistry/Router construction pay two 5s timeouts when
+    Ollama was down). First access to ``models``/``list_*``/``get_*``
+    triggers ``load_models()``; call ``refresh()`` to re-scan explicitly.
+    """
+
     def __init__(self, ollama_url: str = "http://localhost:11434"):
         self.ollama_url = ollama_url
-        self.models: List[Dict[str, Any]] = []
-        self.load_models()
+        self._models: List[Dict[str, Any]] = []
+        self._loaded = False
+
+    @property
+    def models(self) -> List[Dict[str, Any]]:
+        if not self._loaded:
+            self.load_models()
+        return self._models
+
+    @models.setter
+    def models(self, value: List[Dict[str, Any]]) -> None:
+        self._models = value
+        self._loaded = True
 
     def load_models(self):
-        self.models = []
-        
+        self._models = []
+        self._loaded = True
+
         # 1. Discover Ollama models
         try:
-            req = urllib.request.Request(f"{self.ollama_url}/api/tags")
-            with urllib.request.urlopen(req, timeout=5) as r:
-                data = json.loads(r.read())
-            for m in data.get("models", []):
+            from library_runtime.http_client import get_json
+            data = get_json(f"{self.ollama_url}/api/tags", timeout=5)
+            for m in data.get("models", []) if isinstance(data, dict) else []:
                 name = m.get("name", "")
                 details = m.get("details", {})
                 param_size = details.get("parameter_size", "")
@@ -27,8 +57,8 @@ class ModelRegistry:
                 ctx_len = details.get("context_length", 262144)
                 size_gb = round(m.get("size", 0) / (1024**3), 2)
                 caps = self._infer_ollama_capabilities(name, param_size, details.get("families", []))
-                
-                self.models.append({
+
+                self._models.append({
                     "name": name,
                     "source": "ollama",
                     "path": f"ollama://{name}",
@@ -40,7 +70,7 @@ class ModelRegistry:
                     "details": details
                 })
         except Exception as e:
-            print(f" [ModelRegistry] Warning: Could not reach Ollama at {self.ollama_url}: {e}")
+            log.warning("Could not reach Ollama at %s: %s", self.ollama_url, e)
 
         # 2. Discover explicitly configured OpenAI-compatible models.
         compatible_base = compatible_base_url()
@@ -50,14 +80,13 @@ class ModelRegistry:
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
             try:
-                req = urllib.request.Request(f"{compatible_base}/models", headers=headers)
-                with urllib.request.urlopen(req, timeout=5) as response:
-                    data = json.loads(response.read().decode("utf-8"))
-                for item in data.get("data", data.get("models", [])):
+                from library_runtime.http_client import get_json
+                data = get_json(f"{compatible_base}/models", timeout=5, headers=headers)
+                for item in data.get("data", data.get("models", [])) if isinstance(data, dict) else []:
                     name = str(item.get("id") or item.get("name") or "").strip()
-                    if not name or any(m["name"] == name and m.get("source") == "openai_compatible" for m in self.models):
+                    if not name or any(m["name"] == name and m.get("source") == "openai_compatible" for m in self._models):
                         continue
-                    self.models.append({
+                    self._models.append({
                         "name": name,
                         "source": "openai_compatible",
                         "path": f"{compatible_base}/models",
@@ -65,16 +94,16 @@ class ModelRegistry:
                         "details": item,
                     })
             except Exception as exc:
-                print(f" [ModelRegistry] Warning: Could not reach configured OpenAI-compatible provider: {exc}")
+                log.warning("Could not reach configured OpenAI-compatible provider: %s", exc)
 
         # 3. Discover local GGUF models in Hermes directory
-        model_dir = "/home/josh/.hermes/models/"
+        model_dir = str(default_model_dir())
         if os.path.exists(model_dir):
             for root, _, files in os.walk(model_dir):
                 for file in files:
                     if file.endswith(".gguf"):
                         full_path = os.path.join(root, file)
-                        self.models.append({
+                        self._models.append({
                             "name": file,
                             "source": "local_gguf",
                             "path": full_path,
@@ -112,7 +141,7 @@ class ModelRegistry:
         for m in self.models:
             if requirement in m.get("capabilities", []):
                 return m
-        return self.models[0] if self.models else {"name": "unknown", "path": "unknown", "capabilities": []}
+        return self._models[0] if self._models else {"name": "unknown", "path": "unknown", "capabilities": []}
 
     def list_all(self) -> List[Dict[str, Any]]:
         return self.models
@@ -123,5 +152,6 @@ class ModelRegistry:
 
     def refresh(self) -> "ModelRegistry":
         """Re-scans Ollama and local GGUF models. Returns self for chaining."""
+        self._loaded = False
         self.load_models()
         return self

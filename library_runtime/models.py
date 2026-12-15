@@ -17,13 +17,13 @@ def provider():
 
 
 def assigned(role):
-    from model_defaults import default_model
+    """The model for a role — delegates to the single resolver in
+    model_defaults (panel/role env/librarian env/config/provider).
+    Jarvis stays on the Google Live model; it is not role-configurable."""
     if role == "jarvis":
         return MODEL
-    env = os.getenv("LIBRARY_" + role.upper() + "_MODEL")
-    if env:
-        return env
-    return os.getenv("LIBRARY_LIBRARIAN_MODEL") or default_model()
+    from model_defaults import resolve_model
+    return resolve_model(role)
 
 
 def _parse_decision(answer, structured):

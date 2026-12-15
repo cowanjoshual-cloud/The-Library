@@ -1,16 +1,59 @@
-"""Model discovery and role-mapping utilities for The Library agent."""
+"""Model discovery and role resolution for The Library agent.
+
+Single resolver, one precedence (highest first):
+
+1. per-panel override (``config/models.json`` → ``panels[panel]``)
+2. per-role env (``LIBRARY_<ROLE>_MODEL``)
+3. librarian env (``LIBRARY_LIBRARIAN_MODEL``, then
+   ``LIBRARY_OPENAI_COMPATIBLE_MODEL``) — the operator's "use this now"
+4. config roles (``config/models.json`` → ``roles[role]``, then
+   ``roles["universal"]``)
+5. provider default (first model the configured provider lists, or the
+   first non-embedding Ollama model)
+
+Tiers 1–3 are explicit operator intent and are honoured verbatim.
+Tier 4 is validated against the provider's live model list when the
+provider is reachable: a configured-but-absent model (the classic
+stale-config-after-model-swap) logs a warning and falls back to the
+provider default instead of silently calling a model that isn't there
+— or, as before, silently calling whatever happened to be first.
+
+Provider model lists are cached with a TTL (``LIBRARY_MODEL_LIST_TTL_S``,
+default 60s) so swapping the loaded model in Unsloth/Ollama is picked
+up without a restart.
+"""
 
 import json
+import logging
 import os
-import urllib.request
-from typing import List, Optional
+import time
+from typing import List, Optional, Tuple
+
+log = logging.getLogger(__name__)
 
 _cache: dict = {}
+_cache_at: dict = {}
 # Single source of truth for model roles/panels/chat model: config/models.json
 from library_runtime.local_config import config_path
+from library_runtime import settings as _settings
+
 _COMPAT_BASE_ENV = "LIBRARY_OPENAI_COMPATIBLE_BASE_URL"
 _COMPAT_KEY_ENV = "LIBRARY_OPENAI_COMPATIBLE_API_KEY"
 _COMPAT_MODEL_ENV = "LIBRARY_OPENAI_COMPATIBLE_MODEL"
+
+
+def _cache_fresh(key: str, ttl_s: float) -> bool:
+    if key not in _cache:
+        return False
+    at = _cache_at.get(key)
+    if at is None:
+        return True  # externally seeded (tests): treat as fresh
+    return (time.time() - at) < ttl_s
+
+
+def _cache_put(key: str, value) -> None:
+    _cache[key] = value
+    _cache_at[key] = time.time()
 
 
 def compatible_base_url() -> Optional[str]:
@@ -32,24 +75,44 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
     if not base:
         return []
     cache_key = f"compatible_models:{base}"
-    if not refresh and cache_key in _cache:
+    if not refresh and _cache_fresh(cache_key, _settings.model_list_ttl_s()):
         return list(_cache[cache_key])
     headers = {}
     key = compatible_api_key()
     if key:
         headers["Authorization"] = f"Bearer {key}"
     try:
-        req = urllib.request.Request(f"{base}/models", headers=headers)
-        with urllib.request.urlopen(req, timeout=5) as response:
-            data = json.loads(response.read())
-        models = data.get("data", data.get("models", []))
+        from library_runtime.http_client import get_json
+        data = get_json(f"{base}/models", timeout=5, headers=headers)
+        models = data.get("data", data.get("models", [])) if isinstance(data, dict) else []
         ids = [str(item.get("id") or item.get("name") or "").strip()
                for item in models if isinstance(item, dict)]
         ids = [name for name in ids if name]
-    except Exception:
+    except Exception as exc:
+        log.warning("model discovery at %s/models failed: %s", base, exc)
         ids = []
-    _cache[cache_key] = ids
+    _cache_put(cache_key, ids)
     return list(ids)
+
+
+def _ollama_models(refresh: bool = False) -> List[str]:
+    """Ollama model names (embeddings filtered), TTL-cached."""
+    cache_key = "ollama_models"
+    if not refresh and _cache_fresh(cache_key, _settings.model_list_ttl_s()):
+        return list(_cache[cache_key])
+    names: List[str] = []
+    try:
+        from library_runtime.http_client import get_json
+        data = get_json("http://localhost:11434/api/tags", timeout=10)
+        names = [
+            model["name"]
+            for model in (data.get("models", []) if isinstance(data, dict) else [])
+            if "embed" not in model["name"].lower() and "bge" not in model["name"].lower()
+        ]
+    except Exception as exc:
+        log.warning("Ollama discovery at localhost:11434 failed: %s", exc)
+    _cache_put(cache_key, names)
+    return list(names)
 
 
 def default_model(refresh: bool = False) -> Optional[str]:
@@ -63,60 +126,81 @@ def default_model(refresh: bool = False) -> Optional[str]:
 
     if not refresh and _cache.get("default_model"):
         return _cache["default_model"]
-    name = None
-    try:
-        req = urllib.request.Request("http://localhost:11434/api/tags")
-        with urllib.request.urlopen(req, timeout=10) as response:
-            data = json.loads(response.read())
-        for model in data.get("models", []):
-            candidate = model["name"]
-            if "embed" not in candidate.lower() and "bge" not in candidate.lower():
-                name = candidate
-                break
-    except Exception:
-        pass
-    _cache["default_model"] = name
+    names = _ollama_models(refresh=refresh)
+    name = names[0] if names else None
+    _cache_put("default_model", name)
     return name
 
 
-def role_model(role: str) -> Optional[str]:
-    """Return an explicitly configured role, matched to the active provider."""
-    roles: dict = {}
+def _load_model_config() -> dict:
+    """Operator model config. Malformed/missing tolerates to {} — but loudly."""
     try:
         with open(config_path("models.json"), encoding="utf-8") as source:
             data = json.load(source)
-        roles = data.get("roles", data) if isinstance(data, dict) else {}
-        if not isinstance(roles, dict):
-            roles = {}
-    except Exception:
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (ValueError, OSError) as exc:
+        log.warning("config/models.json unreadable (%s); treating as empty", exc)
+        return {}
+
+
+def _resolve(role: str, panel: Optional[str] = None) -> Tuple[Optional[str], str]:
+    """(model, tier) by the precedence in the module docstring."""
+    cfg = _load_model_config()
+    panels = cfg.get("panels")
+    if not isinstance(panels, dict):
+        panels = {}
+    if panel:
+        saved = panels.get(panel)
+        if isinstance(saved, str) and saved.strip():
+            return saved.strip(), "panel"
+    role_env = os.getenv("LIBRARY_" + role.upper() + "_MODEL", "").strip()
+    if role_env:
+        return role_env, "role_env"
+    explicit = os.getenv("LIBRARY_LIBRARIAN_MODEL") or os.environ.get(_COMPAT_MODEL_ENV, "").strip()
+    if explicit:
+        return explicit, "librarian_env"
+    roles = cfg.get("roles")
+    if not isinstance(roles, dict):
         roles = {}
     name = roles.get(role)
     if not name and role != "universal":
         name = roles.get("universal")
+    if isinstance(name, str) and name.strip():
+        return name.strip(), "config"
+    return None, "provider_default"
 
+
+def resolve_model(role: str, panel: Optional[str] = None,
+                  refresh: bool = False) -> Optional[str]:
+    """THE model resolver. See module docstring for precedence/tiers."""
+    name, tier = _resolve(role, panel)
     if compatible_base_url():
-        explicit = os.getenv("LIBRARY_LIBRARIAN_MODEL") or os.environ.get(_COMPAT_MODEL_ENV, "").strip()
-        if explicit:
-            return explicit
-        available = _compatible_model_ids()
-        if name in available:
+        if tier == "config" and name:
+            available = _compatible_model_ids(refresh=refresh)
+            if available and name not in available:
+                log.warning(
+                    "configured model %r for role %r is not served by %s "
+                    "(available: %s); falling back to %r",
+                    name, role, compatible_base_url(), ", ".join(available), available[0])
+                return available[0]
+            if available:
+                return name
+            return name  # provider unreachable: honour config, completion will fail loudly
+        if name:
             return name
-        return available[0] if available else None
-    return name or default_model()
+        return default_model(refresh=refresh)
+    return name or default_model(refresh=refresh)
+
+
+def role_model(role: str) -> Optional[str]:
+    """Back-compat wrapper: the model for a role, matched to the provider."""
+    return resolve_model(role)
 
 
 def list_models() -> List[str]:
     """List available models from the active provider."""
     if compatible_base_url():
         return _compatible_model_ids(refresh=True)
-    try:
-        req = urllib.request.Request("http://localhost:11434/api/tags")
-        with urllib.request.urlopen(req, timeout=10) as response:
-            data = json.loads(response.read())
-        return [
-            model["name"]
-            for model in data.get("models", [])
-            if "embed" not in model["name"].lower() and "bge" not in model["name"].lower()
-        ]
-    except Exception:
-        return []
+    return _ollama_models(refresh=True)
