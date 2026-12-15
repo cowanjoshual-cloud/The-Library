@@ -228,7 +228,17 @@ class Heartbeat:
         # compose hour has passed. Never fatal — a letter must not kill
         # the pulse.
         self._tend_daily_letter()
+        # A7: the nightly consolidation pass once its hour has passed.
+        # Never fatal — the pass must not kill the pulse either.
+        self._tend_consolidation()
         return record
+
+    def _tend_consolidation(self) -> None:
+        from . import consolidation
+        try:
+            consolidation.tend(self.desk)
+        except Exception:
+            pass
 
     def _tend_daily_letter(self) -> None:
         from . import daily_letter

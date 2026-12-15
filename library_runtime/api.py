@@ -145,6 +145,21 @@ def create(lib):
             return JSONResponse(result, 502)
         return result
 
+    # -------- A7: nightly consolidation — the overnight pass -----------------
+
+    @app.get("/api/consolidation")
+    def consolidation_status():
+        from . import consolidation
+        return consolidation.status()
+
+    @app.post("/api/consolidation")
+    def consolidation_run(data: dict):
+        from . import consolidation
+        result = consolidation.run(desk, force=bool(data.get("force")))
+        if "error" in result:
+            return JSONResponse(result, 502)
+        return result
+
     # -------- A4: the verification loop — submitted work awaits a verdict ----
 
     @app.get("/api/verification")

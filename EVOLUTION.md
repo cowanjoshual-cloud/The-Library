@@ -65,9 +65,10 @@ writes, and upgrades that compound.
 - [x] **A6 — Daily letter.** Librarian writes Josh one letter a day (day-book
   digest: what happened, what's open, what it noticed) filed to the mailbox.
   (Shipped in L-08 as `library_runtime/daily_letter.py` + `/api/daily-letter`.)
-- [ ] **A7 — Nightly consolidation.** Scheduled pass: shelves compiler refresh,
+- [x] **A7 — Nightly consolidation.** Scheduled pass: shelves compiler refresh,
   dossier stitching, stale-entry sweep, ledger rollup — logged as its own
-  dossier so Josh can read what the library did while he slept.
+  dossier so Josh can read what the library did while he slept. (Shipped in
+  L-08 as `library_runtime/consolidation.py` + `/api/consolidation`.)
 - [x] **A8 — Heartbeat → memory.** Feed the heartbeat's beat log into A2:
   on state transitions and every Nth beat, write an observation record to
   `memory_records.jsonl` so the pulse shows up on the LEDGER shelf and in
@@ -244,3 +245,40 @@ writes, and upgrades that compound.
   cheap, but a "next delivery time" short-circuit would keep the beat lean;
   (4) the daily letter's `metadata.facts` cap (2000 chars) could grow into
   a full digest folio on the shelf once F3 (letters → folios) lands.
+- 2026-12-15 06:47 — A7 nightly consolidation — shipped:
+  new `library_runtime/consolidation.py` — one overnight pass per night,
+  triggered by the heartbeat tend run on the first beat at/after
+  `LIBRARY_CONSOLIDATION_HOUR` (default 23, one hour after the daily letter;
+  `LIBRARY_CONSOLIDATION=0` disables). Four paths, all grounded in real
+  records: (1) **shelves compiler refresh** — `compile_shelves()` finally
+  gets a service-side trigger (the A4 run's flagged gap): day-books,
+  dossiers and the index rebuilt, stale pages pruned; (2) **dossier
+  stitching** — the rebuild's multi-day dossiers are counted in the report
+  so the stitching is visible; (3) **stale-entry sweep** — candidate
+  ledger records older than `LIBRARY_CONSOLIDATION_STALE_DAYS` (default 7)
+  listed by id/claim_key/age — reports only, never deletes; (4) **ledger
+  rollup** — one observation per night (totals by status, active slotted
+  claims, the pulse claim) under claim_key `consolidation.rollup`,
+  superseding the previous rollup (the pulse-claim discipline: exactly one
+  active rollup always tells the library's current ledger state). The
+  report is written to `library/consolidation/<day>.md` AND filed as its
+  own folio (`entry_…_nightly_consolidation_…`) so it lands on the
+  day-books, conversations shelf and reading area — Josh can read what the
+  library did while he slept. `library/consolidation/state.json` keeps the
+  last run + 30-night history (one-per-night guard; `force` bypasses).
+  API: `GET /api/consolidation` (status), `POST /api/consolidation`
+  (`{"force": true}` runs now). Never fatal — a broken pass can't kill
+  the pulse. 14 new tests; suite 419 passed / 1 skipped. Deployed; live
+  smoke: forced a real pass — 13 day pages, 5 dossiers, 19 written / 1
+  pruned, 3696 activity + 92 folio records compiled, 111 beats counted,
+  rollup claim filed, folio tops `/api/entries`; beats kept flowing.
+- Ideas found this run: (1) the morning letter could quote the previous
+  night's consolidation report ("what the library did while you slept") —
+  the report is a real record, the letter already reads the day-book;
+  (2) stale-sweep escalation: after N nights a candidate still awaiting
+  judgment could be auto-decided by the Librarian brain (retire or
+  confirm) instead of just listed; (3) the consolidation report is a
+  natural feed for a "librarian's journal" card in the office (with A9);
+  (4) `stale_sweep` swallows a broken `ledger.list()` into `[]` — a
+  one-line `reason` in the sweep result would make a silently-broken
+  ledger visible in the report.
