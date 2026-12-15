@@ -116,6 +116,20 @@ def create(lib):
     def presence_status():
         return presence.snapshot(desk)
 
+    # -------- A5: the Librarian's continuity file ----------------------------
+
+    @app.get("/api/continuity")
+    def continuity_status():
+        return desk.heartbeat.continuity.summary()
+
+    @app.post("/api/continuity/note")
+    def continuity_note(data: dict):
+        text = str(data.get("text") or "").strip()
+        if not text:
+            return JSONResponse({"error": "Empty note"}, 400)
+        desk.heartbeat.continuity.note(text)
+        return desk.heartbeat.continuity.summary()
+
     # -------- A4: the verification loop — submitted work awaits a verdict ----
 
     @app.get("/api/verification")

@@ -45,6 +45,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .continuity import Continuity
+
 DEEP_RE = re.compile(r"deep|consolidat|compil|research|index|distill|synthes", re.I)
 TENDING_RE = re.compile(r"tending|reply|letter|audit|maint|queue|dispatch|writing", re.I)
 
@@ -108,6 +110,10 @@ class Heartbeat:
         self.memory_writes: List[Dict[str, Any]] = []
         # A4: verdicts the tend pass filed (recent ones, for /api/heartbeat).
         self.verifications_tended: List[Dict[str, Any]] = []
+        # A5: the Librarian's session memory — read/written every beat so the
+        # librarian persists across beats and restarts.
+        self.continuity = Continuity(str(base / "continuity.json"),
+                                     shelves_root=str(base.parent))
         # Line number of the last beat appended — source refs for ledger claims.
         self._beat_lineno = self._count_lines()
 
@@ -215,7 +221,22 @@ class Heartbeat:
         # A4: the tend pass — weigh the verification queue against real job
         # evidence. Letters and ledger entries are the verdict's echo.
         self._tend_verifications()
+        # A5: end-of-beat continuity update — the librarian writes down what
+        # it was doing, which loops are open, and (sometimes) a note.
+        self._tend_continuity(record, sig)
         return record
+
+    def _tend_continuity(self, record: Dict[str, Any], sig: Dict[str, Any]) -> None:
+        """A5: update the continuity file at the end of a beat. Never fatal —
+        a failed continuity write must not stall the pulse."""
+        cont = getattr(self, "continuity", None)
+        if cont is None:
+            return
+        try:
+            cont.touch(record, sig=sig, phase=str(sig.get("phase") or ""),
+                       desk=self.desk)
+        except Exception:
+            pass
 
     def _tend_verifications(self) -> List[Dict[str, Any]]:
         """A4: review pending verifications once per beat (never fatal)."""
@@ -376,6 +397,8 @@ class Heartbeat:
                 "mem_every": self.mem_every,
                 "memory_writes": list(self.memory_writes),
                 "verifications": list(self.verifications_tended[-5:]),
+                "continuity": (self.continuity.summary()
+                               if getattr(self, "continuity", None) else None),
             }
 
     # ----------------------------------------------------------------- thread
