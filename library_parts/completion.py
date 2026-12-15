@@ -1,15 +1,10 @@
-from model_defaults import compatible_api_key, compatible_base_url, role_model
+from model_defaults import compatible_base_url, role_model
 from typing import Dict, Any
 import os
 
-import json
-import urllib.request
-import urllib.parse
-import urllib.error
 
 import re
 
-import time
 
 
 class Completion:
@@ -42,39 +37,26 @@ class Completion:
                 if params.get("json"):
                     body["response_format"] = {"type": "json_object"}
                 from library_runtime.models import provider
-                payload = None
-                retry_after = 0.0
-                for attempt in range(4):
-                    endpoint, key = provider()
-                    headers = {"Content-Type": "application/json"}
+                from library_runtime.http_client import post_json
+                from library_runtime import settings
+
+                def _endpoint():
+                    endpoint, _key = provider()
+                    return endpoint + "/chat/completions"
+
+                def _headers():
+                    _endpoint_url, key = provider()
+                    headers = {}
                     if key:
                         headers["Authorization"] = f"Bearer {key}"
-                    req = urllib.request.Request(
-                        endpoint + "/chat/completions", data=json.dumps(body).encode("utf-8"), headers=headers
-                    )
-                    try:
-                        with urllib.request.urlopen(req, timeout=300) as response:
-                            payload = json.load(response)
-                        break
-                    except urllib.error.HTTPError as exc:
-                        if exc.code not in (408, 425, 429, 500, 502, 503, 504) or attempt >= 3:
-                            raise
-                        # Honour Retry-After when the provider sends it
-                        # (seconds form; HTTP-date form falls back to backoff).
-                        retry_after = 0.0
-                        raw = exc.headers.get("Retry-After") if exc.headers else None
-                        if raw:
-                            try:
-                                retry_after = max(0.0, min(float(raw), 120.0))
-                            except (TypeError, ValueError):
-                                retry_after = 0.0
-                    except (TimeoutError, OSError):
-                        if attempt >= 3:
-                            raise
-                        retry_after = 0.0
-                    time.sleep(retry_after if retry_after else 1 + attempt)
-                if payload is None:  # unreachable: loop breaks or raises
-                    raise RuntimeError("Compatible provider returned no payload")
+                    return headers
+
+                # Retry semantics (transient statuses, Retry-After capped,
+                # provider re-read per attempt) live in http_client.
+                payload = post_json(
+                    _endpoint, body,
+                    timeout=settings.completion_timeout_s(),
+                    headers=_headers, attempts=4)
                 choices = payload.get("choices") or []
                 message = choices[0].get("message", {}) if choices else {}
                 answer = message.get("content") or ""
@@ -103,13 +85,11 @@ class Completion:
             }
             if params.get("json"):
                 body["format"] = "json"
-            req = urllib.request.Request(
-                "http://localhost:11434/api/chat",
-                data=json.dumps(body).encode("utf-8"),
-                headers={"Content-Type": "application/json"}
-            )
-            with urllib.request.urlopen(req, timeout=300) as response:
-                payload = json.loads(response.read().decode("utf-8"))
+            from library_runtime.http_client import post_json
+            from library_runtime import settings
+            payload = post_json(
+                "http://localhost:11434/api/chat", body,
+                timeout=settings.completion_timeout_s(), attempts=1)
             message = payload.get("message", {})
             answer = (message.get("content") or "").strip()
             thinking = (message.get("thinking") or "").strip()

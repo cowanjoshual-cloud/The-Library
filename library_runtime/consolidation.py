@@ -69,11 +69,8 @@ def _root() -> Path:
 
 
 def _env_int(name: str, default: int) -> int:
-    try:
-        v = int(float(os.getenv(name, "")))
-    except (TypeError, ValueError):
-        return default
-    return v
+    from . import settings
+    return settings.env_int(name, default)
 
 
 def consolidation_hour() -> int:

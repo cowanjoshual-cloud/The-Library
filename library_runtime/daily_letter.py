@@ -60,11 +60,8 @@ def _root() -> Path:
 
 
 def _env_int(name: str, default: int) -> int:
-    try:
-        v = int(float(os.getenv(name, "")))
-    except (TypeError, ValueError):
-        return default
-    return v
+    from . import settings
+    return settings.env_int(name, default)
 
 
 def _excerpt(text: str, limit: int = 200) -> str:
@@ -236,8 +233,9 @@ def facts_block(d: Dict[str, Any]) -> str:
 def fallback_body(d: Dict[str, Any]) -> str:
     """Deterministic digest body — used when the brain chain cannot write."""
     dawn = next_dawn()
+    from .clock import long_date
     parts = [
-        f"Dear Josh,\n\nA letter for the dawn of {dawn.strftime('%B %-d, %Y')}, "
+        f"Dear Josh,\n\nA letter for the dawn of {long_date(dawn)}, "
         f"written from what the library actually recorded on {d.get('day')}.\n",
         facts_block(d),
         "\nThat is the whole of it — the day-book, the pulse, and the open "
@@ -288,7 +286,7 @@ def compose(desk, lib=None, force: bool = False) -> Dict[str, Any]:
             "You are the Librarian of The Library, and you write the daily "
             "letter that arrives for Josh at dawn. The date the letter covers "
             "(host clock, authoritative): " + d["day"]
-            + f". The letter arrives at the dawn of "
+            + ". The letter arrives at the dawn of "
             + dawn.strftime("%B %d, %Y").replace(" 0", " ") + ".\n\n"
             "Real facts you may use (everything else is not known to be true):\n"
             + facts_block(d) + "\n\n"

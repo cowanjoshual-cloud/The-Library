@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
 import threading
 import time
@@ -64,23 +63,15 @@ NOTE_TAGS = ["heartbeat", "pulse-note"]
 
 
 def _env_interval(name: str, default: float) -> float:
-    try:
-        v = float(os.getenv(name, ""))
-        if v > 0:
-            return v
-    except (TypeError, ValueError):
-        pass
-    return default
+    from . import settings
+    v = settings.env_float(name, default)
+    return v if v > 0 else default
 
 
 def _env_int(name: str, default: int) -> int:
-    try:
-        v = int(float(os.getenv(name, "")))
-        if v > 0:
-            return v
-    except (TypeError, ValueError):
-        pass
-    return default
+    from . import settings
+    v = settings.env_int(name, default)
+    return v if v > 0 else default
 
 
 def _utc_iso(epoch: float) -> str:
@@ -108,6 +99,11 @@ class Heartbeat:
         # state transitions always file (and supersede) a pulse-state claim.
         self.mem_every = _env_int("LIBRARY_HEARTBEAT_MEM_EVERY", 20)
         self.memory_writes: List[Dict[str, Any]] = []
+        # Thread supervisor: beat() failures are caught in _loop, counted
+        # here, and surfaced via status() — a dead pulse must be visible
+        # (presence/API), not just a traceback on the service's stderr.
+        self.loop_errors: List[Dict[str, Any]] = []
+        self.consecutive_errors = 0
         # A4: verdicts the tend pass filed (recent ones, for /api/heartbeat).
         self.verifications_tended: List[Dict[str, Any]] = []
         # A5: the Librarian's session memory — read/written every beat so the
@@ -380,7 +376,10 @@ class Heartbeat:
                     self.memory_writes.append(write)
                     self.memory_writes = self.memory_writes[-12:]
         except Exception:
-            pass  # a failed memory write must never stall the pulse
+            import logging
+            logging.getLogger(__name__).debug(
+                "heartbeat memory write failed (pulse continues)", exc_info=True)
+            # a failed memory write must never stall the pulse
 
     def recent(self, limit: int = 20) -> List[Dict[str, Any]]:
         if not self.beat_path.exists():
@@ -417,6 +416,8 @@ class Heartbeat:
                 "recent": self.recent(5),
                 "mem_every": self.mem_every,
                 "memory_writes": list(self.memory_writes),
+                "loop_errors": list(self.loop_errors),
+                "consecutive_errors": self.consecutive_errors,
                 "verifications": list(self.verifications_tended[-5:]),
                 "continuity": (self.continuity.summary()
                                if getattr(self, "continuity", None) else None),
@@ -447,10 +448,20 @@ class Heartbeat:
         while not self._stop.is_set():
             try:
                 record = self.beat()
-            except Exception:
-                import traceback
-                traceback.print_exc()
+                with self.lock:
+                    self.consecutive_errors = 0
+            except Exception as exc:
+                import logging
+                logging.getLogger(__name__).exception("heartbeat beat failed")
                 record = None
+                with self.lock:
+                    self.consecutive_errors += 1
+                    self.loop_errors.append({
+                        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                        "error": str(exc)[:300],
+                        "consecutive": self.consecutive_errors,
+                    })
+                    self.loop_errors = self.loop_errors[-20:]
             wait = record["interval_s"] if record else self.interval
             # Wake early on stop; sleep in slices so shutdown stays responsive.
             deadline = time.time() + wait
