@@ -18,11 +18,25 @@ produced them — so the modulation is inspectable after the fact. The latest
 snapshot is served on ``/api/heartbeat`` and folded into ``/api/jarvis/status``
 so the presence lamp can show *why* it glows the way it does.
 
+A2/A8 — the pulse writes itself into the typed memory ledger
+(``memory_records.jsonl``), so the library's own state becomes real memory:
+
+* a **state transition** files a *pulse-state* claim (claim_key
+  ``heartbeat.pulse_state``); the previous active claim is superseded, so
+  exactly one active claim always tells the library's current pulse;
+* every ``LIBRARY_HEARTBEAT_MEM_EVERY`` beats (default 20) a **pulse note**
+  is filed as an observation.
+
+Both are evidence-linked to the beat's line in ``heartbeat.jsonl`` and show up
+on the LEDGER shelf and in the day-books. A ledger failure never kills the
+pulse.
+
 The heartbeat never does heavy work itself: it observes, logs, and notes
 transitions. Actual work stays in the Desk queue and the idle agenda.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
@@ -40,6 +54,12 @@ STATE_INTERVALS = {
     "deep": ("LIBRARY_HEARTBEAT_DEEP", 900.0),
 }
 
+# A2: the claim_key of the library's "current pulse state" claim. Transition
+# writes supersede whatever active claim wears this key, keeping exactly one.
+PULSE_CLAIM_KEY = "heartbeat.pulse_state"
+PULSE_TAGS = ["heartbeat", "pulse-state"]
+NOTE_TAGS = ["heartbeat", "pulse-note"]
+
 
 def _env_interval(name: str, default: float) -> float:
     try:
@@ -49,6 +69,20 @@ def _env_interval(name: str, default: float) -> float:
     except (TypeError, ValueError):
         pass
     return default
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        v = int(float(os.getenv(name, "")))
+        if v > 0:
+            return v
+    except (TypeError, ValueError):
+        pass
+    return default
+
+
+def _utc_iso(epoch: float) -> str:
+    return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).isoformat()
 
 
 class Heartbeat:
@@ -68,6 +102,12 @@ class Heartbeat:
         self.beat_count = 0
         self.started_at = None
         self._transitions: List[Dict[str, Any]] = []
+        # A2: every mem_every beats, file a pulse note on the memory ledger;
+        # state transitions always file (and supersede) a pulse-state claim.
+        self.mem_every = _env_int("LIBRARY_HEARTBEAT_MEM_EVERY", 20)
+        self.memory_writes: List[Dict[str, Any]] = []
+        # Line number of the last beat appended — source refs for ledger claims.
+        self._beat_lineno = self._count_lines()
 
     # ------------------------------------------------------------------ state
 
@@ -154,15 +194,112 @@ class Heartbeat:
             }
             self.last_beat = record
         self._append(record)
+        self._remember(record)
         return record
+
+    def _count_lines(self) -> int:
+        try:
+            with open(self.beat_path, "r", encoding="utf-8") as f:
+                return sum(1 for _ in f)
+        except OSError:
+            return 0
 
     def _append(self, record: Dict[str, Any]) -> None:
         try:
             self.beat_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.beat_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            self._beat_lineno += 1
         except Exception:
             pass  # the pulse must never die over a log write
+
+    # ------------------------------------------------------- memory (A2/A8)
+
+    def _ledger(self):
+        """The typed memory ledger on the Desk's lib, or None when absent.
+
+        The Desk's lib is the TheLibrary facade; its memory (TheLibraryMemory)
+        carries the ledger. A flat ``lib.ledger`` is accepted as a fallback so
+        test fakes and future facades both work.
+        """
+        try:
+            return self.desk.lib.memory.ledger
+        except AttributeError:
+            pass
+        try:
+            return self.desk.lib.ledger
+        except AttributeError:
+            return None
+
+    def _active_pulse_claim(self, ledger) -> Optional[str]:
+        try:
+            for rec in ledger.list(status="active"):
+                if rec.get("claim_key") == PULSE_CLAIM_KEY:
+                    return rec["id"]
+        except Exception:
+            pass
+        return None
+
+    def _remember(self, record: Dict[str, Any]) -> None:
+        """File the beat's meaning on the typed memory ledger.
+
+        A state transition supersedes the previous pulse-state claim (exactly
+        one active claim always tells the library's current pulse); every
+        ``mem_every`` beats a pulse note is filed as an observation. Both are
+        evidence-linked to the beat's line in ``heartbeat.jsonl``. A ledger
+        failure is swallowed — the pulse must never die over a memory write.
+        """
+        try:
+            ledger = self._ledger()
+            if ledger is None:
+                return
+            ref = f"library/heartbeat.jsonl#L{self._beat_lineno}"
+            valid_from = _utc_iso(record["epoch"])
+            write = None
+            if record.get("transition"):
+                content = (
+                    f"The Librarian's pulse turned from {record['prev_state']} to "
+                    f"{record['state']} — {record['reason']} "
+                    f"Next beat in {round(record['interval_s'])}s."
+                )
+                target = self._active_pulse_claim(ledger)
+                if target:
+                    rec = ledger.supersede(
+                        target, content, kind="project_state", source_refs=[ref],
+                        confidence=0.9, valid_from=valid_from, tags=PULSE_TAGS,
+                        claim_key=PULSE_CLAIM_KEY)
+                    write = {"kind": "transition", "memory_id": rec["id"],
+                             "superseded": target}
+                else:
+                    rec = ledger.propose(
+                        content, kind="project_state", source_refs=[ref],
+                        confidence=0.9, valid_from=valid_from, tags=PULSE_TAGS,
+                        claim_key=PULSE_CLAIM_KEY)
+                    ledger.confirm(rec["id"])
+                    write = {"kind": "transition", "memory_id": rec["id"],
+                             "superseded": None}
+            elif self.beat_count and self.beat_count % self.mem_every == 0:
+                sig = record.get("signals") or {}
+                content = (
+                    f"Pulse note #{record['beat']}: the library is {record['state']} "
+                    f"— {record['reason']} "
+                    f"Queue: {sig.get('queued', 0)} job(s); "
+                    f"{sig.get('pending_letters', 0)} letter(s) await a reply. "
+                    f"Next beat in {round(record['interval_s'])}s."
+                )
+                rec = ledger.propose(
+                    content, kind="project_state", source_refs=[ref],
+                    confidence=0.9, valid_from=valid_from, tags=NOTE_TAGS)
+                ledger.confirm(rec["id"])
+                write = {"kind": "note", "memory_id": rec["id"], "superseded": None}
+            if write:
+                write.update({"at": record["ts"], "beat": record["beat"],
+                              "state": record["state"], "content": content})
+                with self.lock:
+                    self.memory_writes.append(write)
+                    self.memory_writes = self.memory_writes[-12:]
+        except Exception:
+            pass  # a failed memory write must never stall the pulse
 
     def recent(self, limit: int = 20) -> List[Dict[str, Any]]:
         if not self.beat_path.exists():
@@ -197,6 +334,8 @@ class Heartbeat:
                 "last_beat": last,
                 "transitions": list(self._transitions[-10:]),
                 "recent": self.recent(5),
+                "mem_every": self.mem_every,
+                "memory_writes": list(self.memory_writes),
             }
 
     # ----------------------------------------------------------------- thread

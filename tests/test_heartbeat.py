@@ -1,22 +1,28 @@
 """A1 — self-modulating heartbeat: state derivation, interval modulation,
-beat logging, and API exposure."""
+beat logging, and API exposure. A2/A8 — the pulse files real records on the
+typed memory ledger (pulse-state claims on transitions, pulse notes every N
+beats)."""
 import json
 import time
 from pathlib import Path
 
 import pytest
 
-from library_runtime.heartbeat import Heartbeat
+from library_runtime.heartbeat import Heartbeat, PULSE_CLAIM_KEY
+from memory_ledger import MemoryLedger
 
 
 class FakeMemory:
-    def __init__(self, storage_dir):
+    def __init__(self, storage_dir, ledger=None):
         self.storage_dir = str(storage_dir)
+        self.ledger = ledger
 
 
 class FakeLib:
-    def __init__(self, storage_dir):
-        self.memory = FakeMemory(storage_dir)
+    def __init__(self, storage_dir, ledger=None):
+        # Mirrors the real shape: TheLibrary facade -> memory (TheLibraryMemory)
+        # -> ledger (MemoryLedger).
+        self.memory = FakeMemory(storage_dir, ledger=ledger)
 
 
 class FakeDesk:
@@ -42,8 +48,8 @@ class FakeDesk:
         return list(self._jobs)
 
 
-def make_desk(tmp_path, **kw):
-    desk = FakeDesk(FakeLib(tmp_path))
+def make_desk(tmp_path, ledger=None, **kw):
+    desk = FakeDesk(FakeLib(tmp_path, ledger=ledger))
     for k, v in kw.items():
         setattr(desk, k, v)
     return Heartbeat(desk, beat_path=tmp_path / "heartbeat.jsonl")
@@ -145,6 +151,126 @@ def test_thread_starts_stops_and_beats(tmp_path):
         hb.stop(timeout=3)
     assert hb.status()["running"] is False
     assert hb.beat_path.exists()
+
+
+# ------------------------------------------------------------- memory (A2/A8)
+
+def test_transition_files_a_pulse_claim(tmp_path):
+    ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
+    hb = make_desk(tmp_path, ledger=ledger)
+    hb.beat()  # first beat: no transition yet, no memory write
+    assert ledger.list() == []
+    hb.desk.running = "job-9"
+    hb.desk.phase = "Deep consolidation pass"
+    hb.beat()  # idle -> deep: a transition
+    active = ledger.list(status="active")
+    assert len(active) == 1
+    rec = active[0]
+    assert rec["type"] == "project_state"
+    assert rec["claim_key"] == PULSE_CLAIM_KEY
+    assert "pulse turned from idle to deep" in rec["content"]
+    assert rec["status"] == "active"
+    assert rec["source_refs"][0].startswith("library/heartbeat.jsonl#L")
+    assert rec["confidence"] == 0.9
+    writes = hb.status()["memory_writes"]
+    assert writes[-1]["kind"] == "transition"
+    assert writes[-1]["memory_id"] == rec["id"]
+
+
+def test_second_transition_supersedes_the_first(tmp_path):
+    ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
+    hb = make_desk(tmp_path, ledger=ledger)
+    hb.beat()
+    hb.desk.running = "job-9"
+    hb.desk.phase = "Deep consolidation pass"
+    hb.beat()  # idle -> deep
+    hb.desk.running = None
+    hb.desk.phase = "Ready"
+    hb.beat()  # deep -> idle
+    active = ledger.list(status="active")
+    pulse = [r for r in active if r.get("claim_key") == PULSE_CLAIM_KEY]
+    assert len(pulse) == 1
+    assert "pulse turned from deep to idle" in pulse[0]["content"]
+    superseded = ledger.list(status="superseded")
+    assert len(superseded) == 1
+    assert superseded[0]["superseded_by"] == pulse[0]["id"]
+    assert hb.status()["memory_writes"][-1]["superseded"] == superseded[0]["id"]
+
+
+def test_pulse_note_every_n_beats(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIBRARY_HEARTBEAT_MEM_EVERY", "3")
+    ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
+    hb = make_desk(tmp_path, ledger=ledger)
+    hb.beat()
+    hb.beat()
+    assert ledger.list() == []  # beats 1-2: nothing filed
+    hb.beat()  # beat 3: a pulse note
+    active = ledger.list(status="active")
+    assert len(active) == 1
+    rec = active[0]
+    assert "pulse-note" in rec["tags"]
+    assert rec["claim_key"] is None  # notes stand alone, no conflict key
+    assert "Pulse note #3" in rec["content"]
+    assert "the library is idle" in rec["content"]
+    assert hb.status()["memory_writes"][-1]["kind"] == "note"
+
+
+def test_no_ledger_means_no_writes(tmp_path):
+    hb = make_desk(tmp_path)  # FakeLib with ledger=None
+    hb.beat()
+    hb.desk.running = "job-1"
+    hb.desk.phase = "Deep pass"
+    hb.beat()
+    assert hb.beat_path.exists()
+    assert hb.status()["memory_writes"] == []
+
+
+def test_broken_ledger_never_kills_the_pulse(tmp_path):
+    class BrokenLedger:
+        def list(self, **kw):
+            raise RuntimeError("ledger on fire")
+
+        def propose(self, *a, **kw):
+            raise RuntimeError("ledger on fire")
+
+        def confirm(self, *a, **kw):
+            raise RuntimeError("ledger on fire")
+
+        def supersede(self, *a, **kw):
+            raise RuntimeError("ledger on fire")
+
+    hb = make_desk(tmp_path, ledger=BrokenLedger())
+    rec = hb.beat()
+    assert rec["beat"] == 1
+    hb.desk.running = "job-1"
+    hb.desk.phase = "Deep pass"
+    rec = hb.beat()  # transition through a broken ledger: beat still logs
+    assert rec["transition"] is True
+    lines = hb.beat_path.read_text().splitlines()
+    assert len(lines) == 2
+
+
+def test_flat_lib_ledger_fallback(tmp_path):
+    # A facade exposing lib.ledger directly (no .memory) must still work.
+    ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
+    hb = make_desk(tmp_path, ledger=ledger)
+    hb.desk.lib = type("FlatLib", (), {"ledger": ledger})()
+    hb.beat()
+    hb.desk.running = "job-1"
+    hb.desk.phase = "Deep pass"
+    hb.beat()
+    assert len(ledger.list(status="active")) == 1
+
+
+def test_beat_lineno_reflects_the_beat_log(tmp_path):
+    ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
+    hb = make_desk(tmp_path, ledger=ledger)
+    hb.beat()
+    hb.desk.running = "job-1"
+    hb.desk.phase = "Deep pass"
+    hb.beat()
+    rec = ledger.list(status="active")[0]
+    assert rec["source_refs"] == ["library/heartbeat.jsonl#L2"]
 
 
 # --------------------------------------------------------------------- API

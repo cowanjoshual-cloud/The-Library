@@ -349,6 +349,10 @@ async function pollPresence() {
     });
     const last = hb.last_beat;
     const why = last && last.reason ? `${last.reason} · next beat in ${Math.round(last.next_beat_in_s || 0)}s` : "";
+    const mwrites = (hb.memory_writes || []).length;
+    const memLine = mwrites
+      ? `\nLedger: ${hb.beat_count || 0} beats, ${mwrites} pulse record(s) filed`
+      : "";
     $("#libPresence").textContent = cfg.label;
     const bulb = j(".office-lamp .bulb");
     bulb.forEach((b) => {
@@ -358,7 +362,7 @@ async function pollPresence() {
     const libLamp = $("#libLamp");
     if (libLamp) {
       libLamp.title = why
-        ? `The Librarian's light — ${cfg.label}\nHeartbeat: ${hbState || "?"} (${Math.round(hb.interval_s || 0)}s pulse)\n${why}`
+        ? `The Librarian's light — ${cfg.label}\nHeartbeat: ${hbState || "?"} (${Math.round(hb.interval_s || 0)}s pulse)\n${why}${memLine}`
         : "The Librarian's light";
     }
   } catch (_) {}
