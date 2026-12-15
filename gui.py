@@ -8,43 +8,47 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any, Dict
 
-from fastapi import FastAPI, Request
+from fastapi import Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 
 from main import TheLibrary
 
 BASE = str(Path(__file__).resolve().parent)
 from library_runtime.api import create
 from library_runtime.local_config import config_path
+from library_runtime.json_store import JsonStore
 lib = TheLibrary()
-import json as _json, os as _os
+import logging as _logging
+_log = _logging.getLogger(__name__)
+
+
+def _models_store() -> JsonStore:
+    return JsonStore(config_path("models.json", write=True))
+
+
+def _effective_models() -> dict:
+    """Operator models.json as effective today (override wins over the
+    repo-seeded config). Used to seed atomic writes so the first write
+    to the override location carries the full document, not just the
+    one key being changed."""
+    data = JsonStore(config_path("models.json")).read(default={})
+    return data if isinstance(data, dict) else {}
+
 
 def _load_chat_model():
-    try:
-        with open(config_path("models.json")) as f:
-            return _json.load(f).get("chat_model")
-    except Exception:
-        return None
+    return _effective_models().get("chat_model")
 
 def _save_chat_model(m):
-    try:
-        read_from = config_path("models.json")
-        target = config_path("models.json", write=True)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        data = {}
-        if read_from.exists():
-            with read_from.open(encoding="utf-8") as f:
-                data = _json.load(f)
+    def _set(data):
         if not isinstance(data, dict):
             data = {}
         data["chat_model"] = m
-        with target.open("w", encoding="utf-8") as f:
-            _json.dump(data, f, indent=2)
+        return data
+    try:
+        _models_store().update(_set, default=_effective_models())
     except Exception:
-        pass
+        _log.exception("failed to persist chat model %r", m)
 
 
 app = create(lib)
@@ -329,24 +333,17 @@ async def api_panel_model_set(pid: str, req: Request):
     model = data.get("model")
     if model:
         panel.modify(model_name=model)
+        def _set_panel(data):
+            if not isinstance(data, dict):
+                data = {}
+            saved = data.get("panels") if isinstance(data.get("panels"), dict) else {}
+            saved[pid] = model
+            data["panels"] = saved
+            return data
         try:
-            import json as _j, os as _o
-            read_from = config_path("models.json")
-            _f = config_path("models.json", write=True)
-            _data = {}
-            if read_from.exists():
-                with read_from.open(encoding="utf-8") as fh:
-                    _data = _j.load(fh)
-            if not isinstance(_data, dict):
-                _data = {}
-            _saved = _data.get("panels") if isinstance(_data.get("panels"), dict) else {}
-            _saved[pid] = model
-            _data["panels"] = _saved
-            _o.makedirs(_o.path.dirname(_f), exist_ok=True)
-            with open(_f, "w") as fh:
-                _j.dump(_data, fh, indent=2)
+            _models_store().update(_set_panel, default=_effective_models())
         except Exception:
-            pass
+            _log.exception("failed to persist model for panel %r", pid)
     return {"ok": True, "model": getattr(panel, "model_name", None)}
 @app.get("/api/panel/{pid}/activity")
 def api_panel_activity(pid: str, limit: int = 50):
@@ -356,16 +353,13 @@ def api_panel_activity(pid: str, limit: int = 50):
 
 @app.post("/api/routing_rules")
 async def api_routing_rules_set(req: Request):
-    import json as _j
     data = await req.json()
     rules = data.get("rules") if isinstance(data, dict) and isinstance(data.get("rules"), dict) else data
     if not isinstance(rules, dict):
         return JSONResponse({"error": "rules must be a JSON object"}, status_code=400)
     try:
         target = config_path("routing_rules.json", write=True)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("w", encoding="utf-8") as f:
-            _j.dump({"rules": rules}, f, indent=2)
+        JsonStore(target).write({"rules": rules})
         lib.router.rules_path = target
         lib.router.reload_routing_rules()
         return {"ok": True, "rules": lib.router.routing_rules}
@@ -378,11 +372,12 @@ def api_routing_rules_get():
     p = config_path("routing_rules.json")
     if not os.path.exists(p):
         return {"rules": {}}
-    try:
-        with open(p) as f:
-            return json.load(f)
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=500)
+    # Quarantine-on-corrupt read: a torn routing file self-heals to the
+    # repo-seeded config on the next read instead of 500ing forever.
+    data = JsonStore(p).read(default=None)
+    if data is None:
+        return JSONResponse({"error": "routing_rules.json was corrupt and has been quarantined"}, status_code=500)
+    return data
 
 
 @app.post("/api/panel/{pid}/test_model")
