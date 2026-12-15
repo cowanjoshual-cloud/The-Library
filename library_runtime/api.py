@@ -13,6 +13,7 @@ from .letters import list_letters, load as load_letter, mark_read as mark_letter
 from .letters import compose_group_reply
 from .models import ROOT, assigned
 from .queue import Desk
+from .shelf_api import mount_shelves
 from .theme import Theme
 
 
@@ -43,6 +44,7 @@ def create(lib):
     app.state.desk = desk
     app.mount("/desk", StaticFiles(directory=ROOT / "desk"), name="desk")
     voice.mount(app, desk)
+    mount_shelves(app, str(ROOT))
 
     @app.middleware("http")
     async def local_client(request: Request, call_next):
