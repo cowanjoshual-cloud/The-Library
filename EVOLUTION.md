@@ -48,10 +48,11 @@ writes, and upgrades that compound.
   change) the librarian writes a real record to `memory_records.jsonl`: an
   observation, a consolidation, or a note about the library's own state.
   These should show up on the LEDGER shelf and in day-books.
-- [ ] **A3 — Presence lamp truth.** Lamp state (idle / managing / deep work)
+- [x] **A3 — Presence lamp truth.** Lamp state (idle / managing / deep work)
   derived from real signals: panel `_state.json` activity, heartbeat phase,
   open letters, running jobs — not a static value. Lamp + tooltip on the
   second floor shows *why* (e.g. "tending: compaction ran 4m ago").
+  (Shipped in L-06 as `library_runtime/presence.py` + `/api/presence`.)
 - [ ] **A4 — Task verification loop (DESIGN §6.2–6.3).** Jarvis submits work →
   it lands in a verification queue → librarian accepts/rejects with a
   rationale letter to Josh. Rejection/acceptance visible in the office
@@ -147,4 +148,21 @@ writes, and upgrades that compound.
   service healthy. Pitfall logged: the Desk's lib is the TheLibrary facade —
   the ledger lives at `lib.memory.ledger`, not `lib.ledger` (flat form kept
   as fallback); the first test pass used a flat fake and missed it, caught
-  by watching the live service.
+  by watching the live service.- 2026-12-15 01:45 — A3 presence lamp truth — shipped (1d6b5e8):
+  new `library_runtime/presence.py` derives the lamp server-side from real
+  signals — heartbeat pulse (tending→managing mapped), panel `_state.json`
+  (running panels + 30-min recent window), open letters, jobs, pause file —
+  and returns state + label + ranked why-lines. Served on `/api/presence`,
+  folded into `/api/jarvis/status` as `presence`. Scene lamp now trusts the
+  server snapshot (client-side guess kept only as fallback) and the tooltip
+  lists the why-lines ("soul ran just now (3 panels tended recently) ·
+  next beat in 29s"). Also fixed a latent A1 bug: heartbeat/presence read
+  letters via `summary()["pending"]`, but summary() returns `unread` — the
+  letters signal was always 0. 14 new tests; suite 361 passed / 1 skipped.
+  Deployed, health ok, office browser-walked clean at 1600×900 with the
+  amber lamp + live tooltip.
+- Ideas found this run: (1) the office `officeLamp` tooltip could carry the
+  same why-lines as `libLamp` (only the bulb color follows it today);
+  (2) presence snapshot could feed A6's daily letter ("what the lamp saw");
+  (3) a `presence` history strip for A9's pulse readout — the snapshot is
+  cheap enough to sample every beat into heartbeat.jsonl.
