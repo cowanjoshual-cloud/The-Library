@@ -32,9 +32,10 @@ Rules (strongest wins):
 2. job running, deep phase -> deep
 3. job running / queued    -> managing
 4. heartbeat state          -> its state (tending/deep)
-5. a panel is running       -> managing
-6. letters await a reply    -> managing
-7. otherwise                -> idle
+5. tasks await a verdict    -> managing
+6. a panel is running       -> managing
+7. letters await a reply    -> managing
+8. otherwise                -> idle
 
 A panel that merely ran recently never *forces* managing on its own — but when
 the rest is quiet it lifts the lamp from idle to managing, and it always
@@ -142,10 +143,16 @@ def _signals(desk) -> Dict[str, Any]:
         paused = desk.pause_file.exists()
     except Exception:
         paused = False
+    try:
+        vq = getattr(desk, "verification", None)
+        verifs = int(vq.pending_count()) if vq is not None else 0
+    except Exception:
+        verifs = 0
     return {
         "running": bool(getattr(desk, "running", False)),
         "phase": phase,
         "queued": queued,
+        "pending_verifications": verifs,
         "pending_letters": letters,
         "paused": paused,
     }
@@ -202,6 +209,10 @@ def snapshot(desk) -> Dict[str, Any]:
         elif (sig.get("queued") or 0) > 0:
             state = "managing"
             reasons.append(f"{sig['queued']} job(s) queued")
+        elif (sig.get("pending_verifications") or 0) > 0:
+            state = "managing"
+            n = sig["pending_verifications"]
+            reasons.append(f"{n} task{'s' if n != 1 else ''} await a verdict")
         elif (sig.get("pending_letters") or 0) > 0:
             state = "managing"
             n = sig["pending_letters"]

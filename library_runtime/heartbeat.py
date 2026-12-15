@@ -106,6 +106,8 @@ class Heartbeat:
         # state transitions always file (and supersede) a pulse-state claim.
         self.mem_every = _env_int("LIBRARY_HEARTBEAT_MEM_EVERY", 20)
         self.memory_writes: List[Dict[str, Any]] = []
+        # A4: verdicts the tend pass filed (recent ones, for /api/heartbeat).
+        self.verifications_tended: List[Dict[str, Any]] = []
         # Line number of the last beat appended — source refs for ledger claims.
         self._beat_lineno = self._count_lines()
 
@@ -139,9 +141,19 @@ class Heartbeat:
             "phase": phase,
             "queued": queued,
             "pending_letters": letters,
+            "pending_verifications": self._pending_verifications(),
             "paused": paused,
             "worker_alive": bool(desk.thread and desk.thread.is_alive()),
         }
+
+    def _pending_verifications(self) -> int:
+        vq = getattr(self.desk, "verification", None)
+        if vq is None:
+            return 0
+        try:
+            return int(vq.pending_count())
+        except Exception:
+            return 0
 
     def derive_state(self, sig: Dict[str, Any]) -> tuple:
         """(state, reason) from the signals. Deep beats slow; idle beats quick."""
@@ -156,6 +168,10 @@ class Heartbeat:
             return "tending", "a job is running — steady pulse"
         if (sig.get("queued") or 0) > 0:
             return "tending", f"{sig['queued']} job(s) queued — steady pulse"
+        if (sig.get("pending_verifications") or 0) > 0:
+            n = sig["pending_verifications"]
+            return "tending", (f"{n} task(s) await the Librarian's verdict — "
+                               f"steady pulse")
         if sig.get("pending_letters") > 0:
             return "tending", f"{sig['pending_letters']} letter(s) await a reply — steady pulse"
         return "idle", "the library is quiet — quick beat to keep the pulse honest"
@@ -196,7 +212,29 @@ class Heartbeat:
             self.last_beat = record
         self._append(record)
         self._remember(record)
+        # A4: the tend pass — weigh the verification queue against real job
+        # evidence. Letters and ledger entries are the verdict's echo.
+        self._tend_verifications()
         return record
+
+    def _tend_verifications(self) -> List[Dict[str, Any]]:
+        """A4: review pending verifications once per beat (never fatal)."""
+        vq = getattr(self.desk, "verification", None)
+        if vq is None:
+            return []
+        try:
+            decided = vq.review_pending(self.desk)
+        except Exception:
+            return []
+        if decided:
+            with self.lock:
+                for rec in decided:
+                    self.verifications_tended.append(
+                        {"at": rec.get("decided_at"), "id": rec["id"],
+                         "verdict": rec["verdict"], "task": rec.get("task", "")})
+                if len(self.verifications_tended) > 20:
+                    del self.verifications_tended[:-20]
+        return decided
 
     def _count_lines(self) -> int:
         try:
@@ -337,6 +375,7 @@ class Heartbeat:
                 "recent": self.recent(5),
                 "mem_every": self.mem_every,
                 "memory_writes": list(self.memory_writes),
+                "verifications": list(self.verifications_tended[-5:]),
             }
 
     # ----------------------------------------------------------------- thread

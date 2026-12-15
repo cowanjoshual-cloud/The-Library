@@ -53,7 +53,7 @@ writes, and upgrades that compound.
   open letters, running jobs — not a static value. Lamp + tooltip on the
   second floor shows *why* (e.g. "tending: compaction ran 4m ago").
   (Shipped in L-06 as `library_runtime/presence.py` + `/api/presence`.)
-- [ ] **A4 — Task verification loop (DESIGN §6.2–6.3).** Jarvis submits work →
+- [x] **A4 — Task verification loop (DESIGN §6.2–6.3).** Jarvis submits work →
   it lands in a verification queue → librarian accepts/rejects with a
   rationale letter to Josh. Rejection/acceptance visible in the office
   (letters) and on the DOSSIERS shelf.
@@ -166,3 +166,32 @@ writes, and upgrades that compound.
   (2) presence snapshot could feed A6's daily letter ("what the lamp saw");
   (3) a `presence` history strip for A9's pulse readout — the snapshot is
   cheap enough to sample every beat into heartbeat.jsonl.
+- 2026-12-15 03:45 — A4 task verification loop — shipped:
+  `library_runtime/verification.py` (VerificationQueue on
+  `library/verification.json`: submit → pending → accepted/rejected with a
+  written rationale). `weigh()` reads the linked job's real evidence (done +
+  final_answer → accepted; done silent / failed / expired → rejected; still
+  open → stays pending). The heartbeat tend-pass reviews up to
+  `LIBRARY_VERIFICATION_PER_BEAT` (default 5) pending records every beat;
+  `concierge.submit()` files a verification for every job it enqueues (and
+  skips work already completed); `Desk.__init__` builds the queue. Deciding
+  a record echoes three ways: a `verification`-type rationale letter to
+  Josh's letterbox (desktop + telegram delivery), a confirmed memory record
+  (claim_key `verification.<id>`, source `library/verification.json`), and
+  the queue record itself — each echo failure swallowed so the verdict never
+  dies with a broken echo. API: `GET /api/verification`,
+  `POST /api/verification/submit`, `POST /api/verification/{id}/decide`;
+  counts folded into `/api/jarvis/status`; presence counts pending verdicts
+  (a waiting verdict lifts the lamp to *managing*). Shelves: day-books gain a
+  **Verifications** section, dossiers gain **Verdicts** (matched by job_id),
+  index counts the kind. 18 new tests; suite 379 passed / 1 skipped.
+  Deployed; live smoke test: submitted + accepted the L-06 work through
+  `/api/verification` — letter filed & telegram-delivered, ledger record
+  confirmed, day-book compiled with the verdict visible.
+- Ideas found this run: (1) the shelves compiler has no service-side trigger —
+  `compile_shelves()` was only ever called by tests, so the day-books/dossiers
+  shelves sat at count 0 on the live library until this run compiled them by
+  hand; fold an auto-compile into A7 (nightly) or a heartbeat state transition;
+  (2) expose `concierge.submit()` as an HTTP endpoint so panels/Jarvis can file
+  verifications without importing the runtime; (3) verification letters could
+  sort/filter in the office mailbox by `letter_type` (they're already tagged).

@@ -16,6 +16,7 @@ from jobs import JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES
 from . import gpu_broker
 from .idle import agenda
 from .heartbeat import Heartbeat
+from .verification import VerificationQueue
 from . import audits
 from .catalog import Catalog
 from .models import assigned
@@ -48,6 +49,8 @@ class Desk:
         self.mesh = "Off"
         self.thread = None
         self.broker = gpu_broker.get()
+        # A4: submitted work awaits the Librarian's verdict here.
+        self.verification = VerificationQueue(str(base / "verification.json"))
         self.heartbeat = Heartbeat(self)
         self._mailbox_attempts = {}  # head letter id -> last enqueue epoch
 

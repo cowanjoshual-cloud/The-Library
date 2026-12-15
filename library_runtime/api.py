@@ -100,7 +100,9 @@ def create(lib):
                 "gpu": desk.broker.brief(),
                 "memory": lib.document_rag.status(),
                 "heartbeat": desk.heartbeat.status(),
-                "presence": presence.snapshot(desk)}
+                "presence": presence.snapshot(desk),
+                "verification": {k: v for k, v in desk.verification.summary().items()
+                                 if k != "items"}}
 
     # -------- The Librarian's heartbeat: state, interval, beat log ----------
 
@@ -113,6 +115,43 @@ def create(lib):
     @app.get("/api/presence")
     def presence_status():
         return presence.snapshot(desk)
+
+    # -------- A4: the verification loop — submitted work awaits a verdict ----
+
+    @app.get("/api/verification")
+    def verification_status():
+        return desk.verification.summary()
+
+    @app.post("/api/verification/submit")
+    def verification_submit(data: dict):
+        task = str(data.get("task") or "").strip()
+        if not task:
+            return JSONResponse({"error": "Empty task"}, 400)
+        try:
+            return desk.verification.submit(
+                task, submitted_by=str(data.get("submitted_by") or "jarvis"),
+                job_id=data.get("job_id"))
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+
+    @app.post("/api/verification/{vid}/decide")
+    def verification_decide(vid: str, data: dict):
+        verdict = str(data.get("verdict") or "").strip().lower()
+        if verdict not in ("accepted", "rejected"):
+            return JSONResponse({"error": "verdict must be 'accepted' or 'rejected'"}, 400)
+        rec = desk.verification.get(vid)
+        if rec is None:
+            return JSONResponse({"error": "Unknown verification"}, 404)
+        rationale = str(data.get("rationale") or "").strip()
+        if not rationale:
+            from .verification import weigh
+            _, rationale = weigh(desk, rec)
+        try:
+            return desk.verification.decide(
+                vid, verdict, rationale, desk=desk,
+                decided_by=str(data.get("decided_by") or "librarian"))
+        except (KeyError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, 404)
 
     # -------- GPU broker: exclusive media leases in front of Studio ----------
 

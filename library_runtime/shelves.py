@@ -453,15 +453,56 @@ def _weekday(day: str) -> str:
     return f"{d.strftime('%A, %B')} {d.day}, {d.year}"
 
 
+def collect_verification(root: str) -> list[Rec]:
+    """A4 — decided verifications from ``library/verification.json``.
+
+    One record per accepted/rejected verdict, dated by its decision. Pending
+    records have no day yet — they surface on the queue API until decided.
+    """
+    recs: list[Rec] = []
+    path = os.path.join(root, "library", "verification.json")
+    if not os.path.isfile(path):
+        return recs
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return recs
+    for rec in (data.get("records") or {}).values():
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("status") not in ("accepted", "rejected"):
+            continue
+        decided = str(rec.get("decided_at") or "")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", decided):
+            continue
+        day, clock = decided[:10], decided[11:19]
+        verdict = str(rec["status"]).upper()
+        task = " ".join(str(rec.get("task") or "").split())
+        rationale = " ".join(str(rec.get("rationale") or "").split())
+        recs.append(Rec(
+            day=day, time=clock, kind="verification",
+            citation="library/verification.json",
+            fields={"id": rec.get("id"), "verdict": verdict, "task": task,
+                    "rationale": rationale, "job_id": rec.get("job_id") or "",
+                    "submitted_by": rec.get("submitted_by") or "",
+                    "decided_at": decided, "decided_by": rec.get("decided_by") or "",
+                    "letter_id": rec.get("letter_id") or "",
+                    "memory_id": rec.get("memory_id") or ""},
+        ))
+    return recs
+
+
 # --------------------------------------------------------------------------
 # page renderers
 # --------------------------------------------------------------------------
 
 
 def render_day(day: str, recs: list[Rec], dossiers: list[Dossier], root: str) -> str:
-    by_kind = {"activity": [], "job": [], "letter": [], "memory": [], "entry": []}
+    by_kind = {"activity": [], "job": [], "letter": [], "memory": [], "entry": [],
+               "verification": []}
     for r in recs:
-        by_kind[r.kind].append(r)
+        by_kind.setdefault(r.kind, []).append(r)
     for v in by_kind.values():
         v.sort(key=lambda r: (r.sort, r.citation))
 
@@ -474,7 +515,8 @@ def render_day(day: str, recs: list[Rec], dossiers: list[Dossier], root: str) ->
     out: list[str] = [f"# Day Book — {_weekday(day)}", ""]
     out.append(
         f"Records on this day: activity {len(activity)} · jobs {len(jobs)} · "
-        f"letters {len(letters)} · memory events {len(memory)} · folios {len(entries)}."
+        f"letters {len(letters)} · verifications {len(by_kind['verification'])} · "
+        f"memory events {len(memory)} · folios {len(entries)}."
     )
     out.append("")
     out.append("Compiled by `library_runtime/shelves.py` — every line cites its source record.")
@@ -533,6 +575,19 @@ def render_day(day: str, recs: list[Rec], dossiers: list[Dossier], root: str) ->
                        f"\"{_excerpt(f.get('subject', ''), 60)}\" · {f.get('status', '')} ↪ {r.citation}")
         out.append("")
 
+    # -- verifications (A4: the Librarian's verdicts) ------------------------
+    verifications = by_kind["verification"]
+    if verifications:
+        out.append("## Verifications")
+        out.append("")
+        for r in verifications:
+            f = r.fields
+            job = f" · job `{f['job_id']}`" if f.get("job_id") else ""
+            out.append(f"- {r.time[:5]} · `{f['id']}` · **{f['verdict']}** — "
+                       f"“{_excerpt(f.get('task') or '', 120)}”{job} — "
+                       f"{_excerpt(f.get('rationale') or '—', 200)} ↪ {r.citation}")
+        out.append("")
+
     # -- memory ledger -----------------------------------------------------
     if memory:
         out.append("## Memory ledger")
@@ -562,7 +617,8 @@ def render_day(day: str, recs: list[Rec], dossiers: list[Dossier], root: str) ->
     return "\n".join(out).rstrip() + "\n"
 
 
-def render_dossier(d: Dossier, root: str, related_entries: list[Rec]) -> str:
+def render_dossier(d: Dossier, root: str, related_entries: list[Rec],
+                   verdicts: list[Rec] | None = None) -> str:
     out: list[str] = [f"# Dossier — {d.title}", ""]
     st = d.statuses
     st_s = " · ".join(f"{k} {v}" for k, v in sorted(st.items()))
@@ -605,6 +661,17 @@ def render_dossier(d: Dossier, root: str, related_entries: list[Rec]) -> str:
         out.append(fence)
         out.append("")
 
+    # -- A4: the Librarian's verdicts on this task family --------------------
+    if verdicts:
+        out.append("## Verdicts")
+        out.append("")
+        for r in sorted(verdicts, key=lambda r: (r.sort, str(r.fields.get("id") or ""))):
+            f = r.fields
+            job = f" · job `{f['job_id']}`" if f.get("job_id") else ""
+            out.append(f"- {r.day} {r.time[:5]} · `{f['id']}` · **{f['verdict']}**{job} — "
+                       f"{_excerpt(f.get('rationale') or '—', 200)} ↪ {r.citation}")
+        out.append("")
+
     if related_entries:
         out.append("## Related folios")
         out.append("")
@@ -627,6 +694,7 @@ def render_index(days: list[tuple[str, dict]], dossiers: list[Dossier],
     out.append("")
     out.append(f"- Records compiled: activity {counts.get('activity', 0)} · "
                f"jobs {counts.get('job', 0)} · letters {counts.get('letter', 0)} · "
+               f"verifications {counts.get('verification', 0)} · "
                f"memory events {counts.get('memory', 0)} · folios {counts.get('entry', 0)}")
     out.append(f"- Day pages: {len(days)} · Dossiers: {len(dossiers)}")
     out.append("")
@@ -634,8 +702,9 @@ def render_index(days: list[tuple[str, dict]], dossiers: list[Dossier],
     out.append("")
     for day, kinds in days:
         parts = [f"{kinds.get(k, 0)} {label}" for k, label in
-                 (("job", "jobs"), ("letter", "letters"), ("memory", "memory events"),
-                  ("entry", "folios"), ("activity", "activity")) if kinds.get(k)]
+                 (("job", "jobs"), ("letter", "letters"), ("verification", "verifications"),
+                  ("memory", "memory events"), ("entry", "folios"),
+                  ("activity", "activity")) if kinds.get(k)]
         out.append(f"- [{day}](days/{day}.md) — {' · '.join(parts) or '—'}")
     out.append("")
     out.append("## Dossiers")
@@ -665,9 +734,17 @@ def compile_shelves(root: str = ".") -> dict:
     letters = collect_letters(root)
     memory = collect_memory(root)
     entries = collect_entries(root)
-    all_recs = activity + jobs + letters + memory + entries
+    verifications = collect_verification(root)
+    all_recs = activity + jobs + letters + memory + entries + verifications
 
     dossiers = build_dossiers(jobs)
+
+    # A4: verdicts hang off the dossier of the job they verified.
+    vmap: dict[str, list[Rec]] = {}
+    for r in verifications:
+        jid = str(r.fields.get("job_id") or "")
+        if jid:
+            vmap.setdefault(jid, []).append(r)
 
     by_day: dict[str, list[Rec]] = {}
     for r in all_recs:
@@ -702,8 +779,9 @@ def compile_shelves(root: str = ".") -> dict:
     for d in dossiers:
         related = [r for r, toks in entry_tok if len(toks & d.tokens) >= 2]
         related.sort(key=lambda r: (r.sort, r.citation))
+        verdicts = [r for o in d.occurrences for r in vmap.get(str(o.fields.get("id")), [])]
         path = os.path.join(dossiers_dir, f"{d.slug}.md")
-        text = render_dossier(d, root, related)
+        text = render_dossier(d, root, related, verdicts=verdicts)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
         written.append(os.path.relpath(path, root))

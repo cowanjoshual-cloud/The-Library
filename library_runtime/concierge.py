@@ -111,6 +111,14 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
 
 def submit(desk, text, owner, key):
     job = desk.enqueue(text, owner, key=key)
+    # A4: work Jarvis assigns to the Librarian lands in the verification
+    # queue; the heartbeat tend pass weighs it against the job's evidence.
+    vq = getattr(desk, "verification", None)
+    if vq is not None and job.get("status") != "done":
+        try:
+            vq.submit(text, submitted_by=owner or "jarvis", job_id=job["id"])
+        except Exception:
+            pass  # a verification filing failure must never lose the job
     if job.get("status") == "done":
         message = "That work already completed. I've kept the earlier result."
     elif job.get("retry_of"):
