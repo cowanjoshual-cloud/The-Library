@@ -125,7 +125,8 @@ class Heartbeat:
         try:
             letters = 0
             from .letters import summary as letters_summary
-            letters = int(letters_summary().get("pending", 0))
+            _ls = letters_summary()
+            letters = int(_ls.get("pending", _ls.get("unread", 0)))
         except Exception:
             letters = 0
         try:

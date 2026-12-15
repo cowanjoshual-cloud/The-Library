@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from . import voice, google_live
 from .concierge import respond
 from . import gpu_broker
+from . import presence
 from .letters import summary as letters_summary
 from .letters import list_letters, load as load_letter, mark_read as mark_letter_read
 from .letters import compose_group_reply
@@ -98,13 +99,20 @@ def create(lib):
                 "voice": voice.brief(),
                 "gpu": desk.broker.brief(),
                 "memory": lib.document_rag.status(),
-                "heartbeat": desk.heartbeat.status()}
+                "heartbeat": desk.heartbeat.status(),
+                "presence": presence.snapshot(desk)}
 
     # -------- The Librarian's heartbeat: state, interval, beat log ----------
 
     @app.get("/api/heartbeat")
     def heartbeat_status(limit: int = 20):
         return desk.heartbeat.status() | {"log": desk.heartbeat.recent(limit)}
+
+    # -------- A3: presence lamp truth (state + why) --------------------------
+
+    @app.get("/api/presence")
+    def presence_status():
+        return presence.snapshot(desk)
 
     # -------- GPU broker: exclusive media leases in front of Studio ----------
 

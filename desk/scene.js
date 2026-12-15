@@ -330,29 +330,48 @@ const PRESENCE = {
 async function pollPresence() {
   try {
     const st = await getJSON("/api/jarvis/status");
-    let p = "idle";
-    const busy = Boolean(st.running) || String(st.phase || "").match(/dispatch|research|execut|verif/i);
-    const queued = Number(st.queue || st.jobs?.queued || 0) > 0;
-    if (busy && (queued || String(st.phase || "").match(/deep/i))) p = "deep";
-    else if (busy || queued) p = "managing";
-    // A1: the Librarian's own pulse refines the lamp — its heartbeat knows
-    // what the desk is doing even when no job is visibly "running".
-    const hb = st.heartbeat || {};
-    const hbState = hb.state;
-    if (hbState === "deep") p = "deep";
-    else if (hbState === "tending" && p === "idle") p = "managing";
+    // A3: the server now derives the lamp from real signals (heartbeat pulse,
+    // panel activity, letters, jobs) and tells us *why*. Fall back to the old
+    // client-side guess only if the snapshot is missing.
+    const pv = st.presence;
+    let p;
+    if (pv && PRESENCE[pv.state]) {
+      p = pv.state;
+    } else {
+      p = "idle";
+      const busy = Boolean(st.running) || String(st.phase || "").match(/dispatch|research|execut|verif/i);
+      const queued = Number(st.queue || st.jobs?.queued || 0) > 0;
+      if (busy && (queued || String(st.phase || "").match(/deep/i))) p = "deep";
+      else if (busy || queued) p = "managing";
+      const hbState = (st.heartbeat || {}).state;
+      if (hbState === "deep") p = "deep";
+      else if (hbState === "tending" && p === "idle") p = "managing";
+    }
     state.presence = p;
     const cfg = PRESENCE[p];
     ["libLamp", "officeLamp"].forEach((id) => {
       const el = $("#" + id);
       if (el) el.style.setProperty("--lamp-c", cfg.color);
     });
+    // Why-lines: the server's reasons, strongest first.
+    let whyLines = (pv && Array.isArray(pv.reasons) && pv.reasons.length)
+      ? pv.reasons.slice(0, 4)
+      : [];
+    const hb = st.heartbeat || {};
     const last = hb.last_beat;
-    const why = last && last.reason ? `${last.reason} · next beat in ${Math.round(last.next_beat_in_s || 0)}s` : "";
+    if (!whyLines.length && last && last.reason) {
+      whyLines = [`${last.reason} · next beat in ${Math.round(last.next_beat_in_s || 0)}s`];
+    } else if (last && last.next_beat_in_s != null) {
+      whyLines.push(`next beat in ${Math.round(last.next_beat_in_s)}s`);
+    }
     const mwrites = (hb.memory_writes || []).length;
     const memLine = mwrites
-      ? `\nLedger: ${hb.beat_count || 0} beats, ${mwrites} pulse record(s) filed`
+      ? `Ledger: ${hb.beat_count || 0} beats, ${mwrites} pulse record(s) filed`
       : "";
+    const tipParts = [`The Librarian's light — ${cfg.label}`];
+    if (hb.state) tipParts.push(`Heartbeat: ${hb.state} (${Math.round(hb.interval_s || 0)}s pulse)`);
+    whyLines.forEach((r) => tipParts.push("• " + r));
+    if (memLine) tipParts.push(memLine);
     $("#libPresence").textContent = cfg.label;
     const bulb = j(".office-lamp .bulb");
     bulb.forEach((b) => {
@@ -360,11 +379,7 @@ async function pollPresence() {
       b.style.boxShadow = `0 0 12px ${cfg.color}`;
     });
     const libLamp = $("#libLamp");
-    if (libLamp) {
-      libLamp.title = why
-        ? `The Librarian's light — ${cfg.label}\nHeartbeat: ${hbState || "?"} (${Math.round(hb.interval_s || 0)}s pulse)\n${why}${memLine}`
-        : "The Librarian's light";
-    }
+    if (libLamp) libLamp.title = tipParts.join("\n");
   } catch (_) {}
 }
 setInterval(pollPresence, 10000);
