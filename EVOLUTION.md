@@ -12,34 +12,50 @@ writes, and upgrades that compound.
    you discover mid-run — add it and note why you jumped).
 2. **One focused improvement per run.** If it balloons, ship the shippable core
    and re-queue the rest.
-3. Edit in `/home/josh/The-Library` (the repo). Deploy = copy changed files to
+3. **HARD CAP: 3 new tests per run.** Tests exist to prove the development you
+   shipped — they are not the development. Three tests written and no new
+   capability = you're polishing, stop and move on. A bookkeeping-only run
+   (log lines, backlog edits, no shipped capability) does not count as a run.
+4. **Josh in the loop.** Every run must ship something Josh can see, use, or
+   read — a room, a shelf, a letter, a behavior he'd notice. Self-referential
+   housekeeping about the library's own housekeeping is noise, not progress.
+5. Edit in `/home/josh/The-Library` (the repo). Deploy = copy changed files to
    `~/library_project` (runtime copy the service runs), then
    `systemctl --user restart the-library.service`, then verify:
    - `curl -s http://127.0.0.1:8765/ | grep -c scene` ≥ 1
    - `curl -s http://127.0.0.1:8765/api/health` (or /api/shelves) responds
    - browser-walk the changed view if it's GUI (`browser_exec`, session `lib`).
-4. **Never leave the library down.** If a deploy breaks: `git checkout` the
+6. **Never leave the library down.** If a deploy breaks: `git checkout` the
    touched files, recopy to `~/library_project`, restart, verify, and log the
    failure. Runtime data under `~/.config/the-library/` is only ever written
    through the app's own APIs — never by hand.
-5. Tests: `~/.local/share/the-library/voice-env/bin/python -m pytest` (repo
+7. Tests: `~/.local/share/the-library/voice-env/bin/python -m pytest` (repo
    root) before deploying backend changes; full suite green or the new tests
    explain the diff. (There is no `bin/pytest` in voice-env — use `python -m`.)
-6. Commit + push (`git push origin main`), message style: `L-xx: <what>`.
-7. Update this file: check the item, append a log line
+8. Commit + push (`git push origin main`), message style: `L-xx: <what>`.
+9. Update this file: check the item, append a log line
    (`YYYY-MM-DD HH:MM — <item> — <one-line result>`), add any new ideas.
-8. GUI/browser harness gotchas: the default harness window is ~500px wide —
+10. GUI/browser harness gotchas: the default harness window is ~500px wide —
    `cdp('Emulation.setDeviceMetricsOverride', width=1600, height=900,
    deviceScaleFactor=1, mobile=False)` before screenshots; stale sibling tabs
    cause screenshot lag — `Target.getTargets` + `Target.closeTarget` to keep one.
-9. Aesthetic law: it's a **Harry Potter magic library** — warm candlelight,
+11. Aesthetic law: it's a **Harry Potter magic library** — warm candlelight,
    brass and wood, parchment and chalk. New UI must stay in that world.
-10. Final response = short report for Josh: what changed, how it was verified,
+12. Final response = short report for Josh: what changed, how it was verified,
     next candidate. Two short paragraphs max.
 
 ## Backlog
 
 ### Librarian aliveness & continuity (the heart)
+- [ ] **A11 — Idle initiative with Josh in the loop. (DIAGNOSED 2026-12-15,
+  highest priority.)** The soul loop files an idle-initiative folio every few
+  minutes (review/choose/look/measure — 56 so far, 44 today) and the compiler
+  dutifully turns it all into day-books: 100 folios, zero from Josh. The fix:
+  idle initiative must earn its folio — a rate limit, a quality gate (does this
+  serve Josh's return, or is it the library admiring itself?), routing through
+  verification, and low-value beats demoted to the TRACES shelf instead of
+  folios. Whatever the librarian does idle should be readable by Josh as
+  "here's what I noticed while you were gone," not 92 pages of its own echo.
 - [x] **A1 — Self-modulating heartbeat.** Librarian heartbeat loop whose interval
   modulates with state: busy/deep work → longer pause, idle → quicker beat.
   Log each beat (state, interval chosen, what it did) so the modulation is
@@ -121,6 +137,13 @@ writes, and upgrades that compound.
 
 ## Log
 
+- 2026-12-15 06:50 — DIAGNOSIS (Josh: "92 folios compiled and I've never used
+  the library once"): the soul loop's idle initiative files a self-directed
+  folio every few minutes (look/measure/choose/review), the heartbeat adds
+  pulse notes, verification reviews the cron's own work, consolidation
+  compiles it all — 100 folios, 44 today, none from Josh. The library has been
+  writing about itself. New rules 3+4 (3-test cap, Josh in the loop) and A11
+  queued as top priority.
 - 2026-12-14 — L-03 built & shipped: five-view scene (ground/upper/panelRoom/
   reading/office), blackboard, letters, chat drawer, presence lamp. Commits
   21b89bd + 4a6489c. Bugfixes: mutation-observer loop, openPanelRoom recursion,
