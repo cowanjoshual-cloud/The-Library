@@ -606,28 +606,29 @@ def morning_compose(lib) -> Dict[str, Any]:
 
 
 def morning_deliver(telegram=None, mesh=None) -> Dict[str, Any]:
-    """Send out morning letters whose dawn has arrived. Idempotent.
+    """Send out dawn letters (``morning`` and A6 ``daily``) whose dawn has
+    arrived. Idempotent.
 
-    One letter per dawn (operator patch 2026-12-14): if several morning
-    letters are due, only the NEWEST is delivered; older due duplicates
-    are marked dawn_delivered without sending so they never go out and
-    never re-fire tomorrow.
+    One letter per type per dawn (operator patch 2026-12-14, extended for
+    A6): if several letters of the same type are due, only the NEWEST is
+    delivered; older due duplicates are marked dawn_delivered without
+    sending so they never go out and never re-fire tomorrow.
     """
     now = _now()
-    due: List[Dict[str, Any]] = []
+    due: Dict[str, List[Dict[str, Any]]] = {}
     for letter in all_letters():  # newest first
-        if letter.get("letter_type") != "morning" or letter.get("dawn_delivered"):
+        if letter.get("letter_type") not in ("morning", "daily") or letter.get("dawn_delivered"):
             continue
         try:
             when = datetime.datetime.fromisoformat(str(letter.get("deliver_at")))
         except (ValueError, TypeError):
             continue
         if when <= now:
-            due.append(letter)
+            due.setdefault(str(letter.get("letter_type")), []).append(letter)
     sent: List[str] = []
     skipped: List[str] = []
-    if due:
-        newest, older = due[0], due[1:]
+    for letters_due in due.values():
+        newest, older = letters_due[0], letters_due[1:]
         deliver(newest, telegram=telegram, mesh=mesh)
         newest["dawn_delivered"] = True
         save(newest)

@@ -130,6 +130,21 @@ def create(lib):
         desk.heartbeat.continuity.note(text)
         return desk.heartbeat.continuity.summary()
 
+    # -------- A6: the daily letter — one day-book digest per dawn -----------
+
+    @app.get("/api/daily-letter")
+    def daily_letter_status():
+        from . import daily_letter
+        return daily_letter.status(desk)
+
+    @app.post("/api/daily-letter")
+    def daily_letter_compose(data: dict):
+        from . import daily_letter
+        result = daily_letter.compose(desk, force=bool(data.get("force")))
+        if "error" in result:
+            return JSONResponse(result, 502)
+        return result
+
     # -------- A4: the verification loop — submitted work awaits a verdict ----
 
     @app.get("/api/verification")

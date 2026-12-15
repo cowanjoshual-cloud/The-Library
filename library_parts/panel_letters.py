@@ -106,6 +106,19 @@ class LettersPanel(BasePanel):
             state = letters.summary()
             return self._ok("morning", {"mode": "status", **state})
 
+        if action == "daily":
+            from library_runtime import daily_letter
+            mode = str(input_data.get("mode") or "status").strip().lower()
+            if mode == "compose":
+                result = daily_letter.compose(None, lib=self.lib,
+                                              force=bool(input_data.get("force")))
+                if "error" in result:
+                    return self._err("daily", result["error"])
+                return self._ok("daily", result)
+            if mode == "deliver":
+                return self._ok("daily", daily_letter.deliver_due())
+            return self._ok("daily", {"mode": "status", **daily_letter.status(None)})
+
         return self._err(action, f"Unknown letters action '{action}'.")
 
     # -- helpers --------------------------------------------------------------

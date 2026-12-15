@@ -224,7 +224,18 @@ class Heartbeat:
         # A5: end-of-beat continuity update — the librarian writes down what
         # it was doing, which loops are open, and (sometimes) a note.
         self._tend_continuity(record, sig)
+        # A6: dawn delivery of due letters + the daily letter once the
+        # compose hour has passed. Never fatal — a letter must not kill
+        # the pulse.
+        self._tend_daily_letter()
         return record
+
+    def _tend_daily_letter(self) -> None:
+        from . import daily_letter
+        try:
+            daily_letter.tend(self.desk)
+        except Exception:
+            pass
 
     def _tend_continuity(self, record: Dict[str, Any], sig: Dict[str, Any]) -> None:
         """A5: update the continuity file at the end of a beat. Never fatal —
