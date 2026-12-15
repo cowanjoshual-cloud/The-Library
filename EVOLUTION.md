@@ -1,0 +1,103 @@
+# The Library — Evolution Log
+
+The standing brief: **constant evolution**. Every cron run of `library-evolution`
+picks the next item below (or something better it discovers), implements it,
+verifies it, ships it, and logs it. The goal is a library that feels magic and a
+librarian that feels alive: continuity, self-modulating heartbeats, memory
+writes, and upgrades that compound.
+
+## Operating rules (every run)
+
+1. Read this file first. Work the **top unchecked `[ ]` item** (or a better idea
+   you discover mid-run — add it and note why you jumped).
+2. **One focused improvement per run.** If it balloons, ship the shippable core
+   and re-queue the rest.
+3. Edit in `/home/josh/The-Library` (the repo). Deploy = copy changed files to
+   `~/library_project` (runtime copy the service runs), then
+   `systemctl --user restart the-library.service`, then verify:
+   - `curl -s http://127.0.0.1:8765/ | grep -c scene` ≥ 1
+   - `curl -s http://127.0.0.1:8765/api/health` (or /api/shelves) responds
+   - browser-walk the changed view if it's GUI (`browser_exec`, session `lib`).
+4. **Never leave the library down.** If a deploy breaks: `git checkout` the
+   touched files, recopy to `~/library_project`, restart, verify, and log the
+   failure. Runtime data under `~/.config/the-library/` is only ever written
+   through the app's own APIs — never by hand.
+5. Tests: `~/.local/share/the-library/voice-env/bin/pytest` (repo root) before
+   deploying backend changes; full suite green or the new tests explain the diff.
+6. Commit + push (`git push origin main`), message style: `L-xx: <what>`.
+7. Update this file: check the item, append a log line
+   (`YYYY-MM-DD HH:MM — <item> — <one-line result>`), add any new ideas.
+8. GUI/browser harness gotchas: the default harness window is ~500px wide —
+   `cdp('Emulation.setDeviceMetricsOverride', width=1600, height=900,
+   deviceScaleFactor=1, mobile=False)` before screenshots; stale sibling tabs
+   cause screenshot lag — `Target.getTargets` + `Target.closeTarget` to keep one.
+9. Aesthetic law: it's a **Harry Potter magic library** — warm candlelight,
+   brass and wood, parchment and chalk. New UI must stay in that world.
+10. Final response = short report for Josh: what changed, how it was verified,
+    next candidate. Two short paragraphs max.
+
+## Backlog
+
+### Librarian aliveness & continuity (the heart)
+- [ ] **A1 — Self-modulating heartbeat.** Librarian heartbeat loop whose interval
+  modulates with state: busy/deep work → longer pause, idle → quicker beat.
+  Log each beat (state, interval chosen, what it did) so the modulation is
+  inspectable. Expose current heartbeat state on the presence lamp API.
+- [ ] **A2 — Heartbeat memory writes.** Each beat (every Nth beat, or on state
+  change) the librarian writes a real record to `memory_records.jsonl`: an
+  observation, a consolidation, or a note about the library's own state.
+  These should show up on the LEDGER shelf and in day-books.
+- [ ] **A3 — Presence lamp truth.** Lamp state (idle / managing / deep work)
+  derived from real signals: panel `_state.json` activity, heartbeat phase,
+  open letters, running jobs — not a static value. Lamp + tooltip on the
+  second floor shows *why* (e.g. "tending: compaction ran 4m ago").
+- [ ] **A4 — Task verification loop (DESIGN §6.2–6.3).** Jarvis submits work →
+  it lands in a verification queue → librarian accepts/rejects with a
+  rationale letter to Josh. Rejection/acceptance visible in the office
+  (letters) and on the DOSSIERS shelf.
+- [ ] **A5 — Librarian continuity file.** A small session-memory file the
+  librarian reads at each heartbeat (what it was doing, open loops, promises
+  to Josh) and updates at the end — so "the librarian" persists across beats
+  and restarts. Seed from the latest day-book.
+- [ ] **A6 — Daily letter.** Librarian writes Josh one letter a day (day-book
+  digest: what happened, what's open, what it noticed) filed to the mailbox.
+- [ ] **A7 — Nightly consolidation.** Scheduled pass: shelves compiler refresh,
+  dossier stitching, stale-entry sweep, ledger rollup — logged as its own
+  dossier so Josh can read what the library did while he slept.
+
+### Functionality
+- [ ] **F1 — Panel rooms feel real.** Room shows panel state (running/idle/
+  last_error), last run duration, caller; blackboard TO row expands to full
+  output with a copy button; door plate shows live state dot.
+- [ ] **F2 — Reading area upgrades.** Date filter, jump-to-day navigation,
+  dossier cross-links inside entries, "open on blackboard" for panel entries.
+- [ ] **F3 — Office letters → folios.** Unread letters open as folio pages;
+  replying to a letter files the reply as a folio on main (two-way letters).
+- [ ] **F4 — Chat drawer persistence.** Conversation survives reload (stored
+  per target: jarvis/librarian), with a "filed as folio #L…" indicator.
+- [ ] **F5 — Global search.** One search box (press `/` in the scene) across
+  all nine shelves, results as book pages in the reading area.
+- [ ] **F6 — Workshop inside the library.** Add/edit panels from a panel room
+  (the room *is* the panel's control surface); remove panel = door closes.
+
+### Magic & feel
+- [ ] **M1 — Atmosphere pass.** Dust motes in lamplight, candle flicker on the
+  concierge desk, subtle fireplace glow, rain on the tall windows (CSS only,
+  cheap, toggleable).
+- [ ] **M2 — Door opening animation.** Panel door swings open (CSS 3D
+  transform) into the room; walking-through feel on view transitions.
+- [ ] **M3 — Chalk-writing blackboard.** Blackboard content writes itself in
+  when you enter a panel room (staggered reveal, chalk texture).
+- [ ] **M4 — Figures breathe.** Jarvis and the librarian idle-animate: slow
+  breathing scale, occasional blink; lamp glow intensifies with presence state.
+- [ ] **M5 — Page turns.** Reading-area book pages turn with a short animation;
+  expand/collapse feels like opening a heavy book.
+- [ ] **M6 — Scene sounds (toggle).** Optional: fire crackle, page turn, chalk
+  squeak, door creak — all behind one sound toggle on each desk.
+
+## Log
+
+- 2026-12-14 — L-03 built & shipped: five-view scene (ground/upper/panelRoom/
+  reading/office), blackboard, letters, chat drawer, presence lamp. Commits
+  21b89bd + 4a6489c. Bugfixes: mutation-observer loop, openPanelRoom recursion,
+  badge [hidden].
