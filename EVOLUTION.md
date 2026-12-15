@@ -57,10 +57,11 @@ writes, and upgrades that compound.
   it lands in a verification queue → librarian accepts/rejects with a
   rationale letter to Josh. Rejection/acceptance visible in the office
   (letters) and on the DOSSIERS shelf.
-- [ ] **A5 — Librarian continuity file.** A small session-memory file the
+- [x] **A5 — Librarian continuity file.** A small session-memory file the
   librarian reads at each heartbeat (what it was doing, open loops, promises
   to Josh) and updates at the end — so "the librarian" persists across beats
-  and restarts. Seed from the latest day-book.
+  and restarts. Seed from the latest day-book. (Shipped in L-08 as
+  `library_runtime/continuity.py` + `/api/continuity`.)
 - [ ] **A6 — Daily letter.** Librarian writes Josh one letter a day (day-book
   digest: what happened, what's open, what it noticed) filed to the mailbox.
 - [ ] **A7 — Nightly consolidation.** Scheduled pass: shelves compiler refresh,
@@ -195,3 +196,22 @@ writes, and upgrades that compound.
   (2) expose `concierge.submit()` as an HTTP endpoint so panels/Jarvis can file
   verifications without importing the runtime; (3) verification letters could
   sort/filter in the office mailbox by `letter_type` (they're already tagged).
+- 2026-12-15 04:30 — A5 librarian continuity file — shipped (5509bf7):
+  new `library_runtime/continuity.py` (`Continuity` on `library/continuity.json`)
+  — the Librarian's session memory across beats and restarts. The heartbeat
+  touches it at the end of every beat (never fatal): state + was_doing (desk
+  phase), open_loops derived from real signals (queued jobs, running job,
+  letters awaiting reply, verdicts awaiting judgment, paused), promises to
+  Josh (unanswered letters addressed to him), and a note on every state
+  transition + every `LIBRARY_CONTINUITY_EVERY` beats (default 10, capped 30).
+  First birth seeds from the latest day-book page. Atomic writes; corrupt or
+  missing file reseeds quietly. API: `GET /api/continuity`,
+  `POST /api/continuity/note`; summary folded into `/api/heartbeat` +
+  `/api/jarvis/status`. 12 new tests; suite 391 passed / 1 skipped.
+  Deployed; live: seeded from the 2026-12-15 day-book, beat 1 touched it,
+  manual note filed through the API.
+- Ideas found this run: (1) the continuity file could surface in the office
+  (a "librarian's journal" card next to the mailbox — feeds A9); (2)
+  `note()` has no desk-side caller yet — the Librarian brain (Unsloth job)
+  could file its own notes via the API; (3) open_loops could deep-link to the
+  queue/letters in the scene once F5 (global search) lands.
