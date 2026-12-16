@@ -120,6 +120,31 @@ def create(lib):
             })
         return out
 
+    # -------- First-run setup wizard (desk/setup.js) ------------------------
+    from . import setup as setup_mod
+
+    @app.get("/api/setup/status")
+    def setup_status():
+        return setup_mod.status_payload()
+
+    @app.post("/api/setup/discover")
+    def setup_discover(data: dict):
+        try:
+            return setup_mod.discover(data)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, 500)
+
+    @app.post("/api/setup/complete")
+    def setup_complete(data: dict):
+        try:
+            out = setup_mod.complete(data)
+            model = str(data.get("librarianModel") or "").strip()
+            if model:
+                lib.chat_model = model
+            return out
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, 500)
+
     @app.get("/api/jarvis/chat")
     def jarvis_chat_get():
         from . import concierge

@@ -52,3 +52,4 @@ loras/lora_config_*.json
 # Ad-hoc probes and scratch files
 dt_leak_probe.py
 *.tmp
+config/setup.json
