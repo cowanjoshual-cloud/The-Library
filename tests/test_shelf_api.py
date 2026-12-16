@@ -202,7 +202,7 @@ def test_conversations_entries(client):
     d = client.get("/api/shelves/conversations/entries").json()
     assert d["total"] == 2
     titles = [e["title"] for e in d["entries"]]
-    assert titles[0] == "For the Librarian from Josh"
+    assert titles[0] == "For the Librarian from Operator"
     e = d["entries"][1]
     assert e["citation"] == ("library/entries/"
                              "entry_20261213_100000_hey_there_im_researching.md")
