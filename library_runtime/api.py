@@ -79,7 +79,8 @@ def create(lib):
         # from an already-open tab must NOT unlock autonomous idle work.
         path = request.url.path
         if request.method == "POST" and (
-                path in ("/api/jarvis", "/api/chat")
+                path in ("/api/jarvis", "/api/chat",
+                         "/api/jarvis/chat", "/api/librarian/chat")
                 or path.endswith("/run")
                 or path.startswith("/api/letters")):
             note = getattr(getattr(request.app.state, "desk", None), "note_access", None)
@@ -106,6 +107,60 @@ def create(lib):
     @app.get("/api/jarvis/models")
     def catalog():
         return lib.catalog.snapshot()
+
+    def _chat_history(turns):
+        """Turn concierge HISTORY strings into {role, sender, text} bubbles."""
+        out = []
+        for line in list(turns):
+            is_user = line.startswith("User: ")
+            out.append({
+                "role": "user" if is_user else "assistant",
+                "sender": None if is_user else ("Jarvis" if line.startswith("Jarvis: ") else ""),
+                "text": line.partition(": ")[2] if ": " in line else line,
+            })
+        return out
+
+    @app.get("/api/jarvis/chat")
+    def jarvis_chat_get():
+        from . import concierge
+        return {
+            "history": _chat_history(concierge.HISTORY["jarvis"]),
+            "router": None,
+            "pendingVerifications": desk.verification.summary().get("items", []),
+        }
+
+    @app.post("/api/jarvis/chat")
+    def jarvis_chat_post(data: dict):
+        text = str(data.get("input") or "").strip()
+        if not text:
+            return JSONResponse({"error": "Empty request"}, 400)
+        try:
+            return respond(desk, text, force=data.get("work") is True)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, 503)
+
+    @app.get("/api/librarian/chat")
+    def librarian_chat_get():
+        from . import concierge
+        lib = getattr(desk, "lib", None)
+        model = (getattr(desk, "librarian_model", "")
+                 or getattr(lib, "chat_model", "") or "")
+        return {
+            "model": model,
+            "customModelUrl": "",
+            "history": _chat_history(concierge.HISTORY["librarian"]),
+            "verifications": desk.verification.summary().get("items", []),
+        }
+
+    @app.post("/api/librarian/chat")
+    def librarian_chat_post(data: dict):
+        text = str(data.get("input") or "").strip()
+        if not text:
+            return JSONResponse({"error": "Empty request"}, 400)
+        try:
+            return respond(desk, text, owner="librarian", direct=True)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, 503)
 
     @app.post("/api/jarvis/models")
     def refresh():
