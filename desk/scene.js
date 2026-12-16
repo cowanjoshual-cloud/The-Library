@@ -486,8 +486,9 @@ new MutationObserver(() => {
 }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-pressed", "class", "hidden"] });
 
 /* ------------------------------- stairs ------------------------------------ */
-$("#goUpper").onclick = () => go("upper");
-$("#goGround").onclick = () => go("ground");
+/* The room is one view now: no floor navigation. Guards kept for safety. */
+if ($("#goUpper")) $("#goUpper").onclick = () => go("upper");
+if ($("#goGround")) $("#goGround").onclick = () => go("ground");
 
 /* ------------------------------- health ------------------------------------ */
 async function loadHealth() {
@@ -499,5 +500,6 @@ async function loadHealth() {
 
 /* -------------------------------- boot -------------------------------------- */
 loadShelves();
+loadPanels(); /* every panel door stands in the one room — no second-floor trip */
 loadHealth();
 pollPresence();
