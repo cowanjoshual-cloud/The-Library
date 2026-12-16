@@ -56,7 +56,8 @@ async function toggleVoice(){
     await audioCtx.audioWorklet.addModule('/desk/pcm.js')
     const source=audioCtx.createMediaStreamSource(stream)
     const node=new AudioWorkletNode(audioCtx,'microphone')
-    socket=new WebSocket('ws://'+location.host+'/api/jarvis/listen')
+    const wsProto=location.protocol==='https:'?'wss://':'ws://'
+    socket=new WebSocket(wsProto+location.host+'/api/jarvis/listen')
     socket.onmessage=e=>{
       const data=JSON.parse(e.data)
       if(data.ready) {

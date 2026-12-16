@@ -10,7 +10,8 @@ function liveReply(input,work){
   const id=generation
   let spoken=false
   return new Promise((resolve,reject)=>{
-    const ws=new WebSocket('ws://'+location.host+'/api/jarvis/talk')
+    const wsProto=location.protocol==='https:'?'wss://':'ws://'
+    const ws=new WebSocket(wsProto+location.host+'/api/jarvis/talk')
     ws.onopen=()=>ws.send(JSON.stringify({input,work}))
     ws.onclose=()=>reject(Error('Voice disconnected'))
     ws.onmessage=e=>{

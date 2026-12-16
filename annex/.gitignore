@@ -1,8 +1,0 @@
-__pycache__/
-*.pyc
-.library-annex/
-quickload.json
-journal.jsonl
-dist/
-build/
-*.spec
