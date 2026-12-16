@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="color-scheme" content="dark"/>
+<title>The Library</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/desk/world.css"/>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="stage" aria-label="The Library, in three dimensions"></div>
+
+<header class="masthead">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 42 14v20L24 44 6 34V14Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 4v40M6 14l18 10 18-10" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".65"/></svg>
+    <div>
+      <h1>The Library</h1>
+      <p>a house of living memory</p>
+    </div>
+  </div>
+  <div class="masthead-right">
+    <span class="plaque dim" id="groundHealth">…</span>
+    <a class="plaque" href="/classic" title="The flat scene">Classic view</a>
+    <a class="plaque" href="/workshop" title="The workshop (admin)">Workshop</a>
+  </div>
+</header>
+
+<div id="hint" class="hint">Click anything that glows — books, doors, the blackboard, or the concierge desk.</div>
+<div id="tooltip" class="tooltip" hidden></div>
+<div id="fade" class="fade" aria-hidden="true"></div>
+
+<!-- ============================ READING ROOM ============================ -->
+<section id="reading" class="overlay" aria-label="The reading area by the fire">
+  <canvas id="fireCanvas" aria-hidden="true"></canvas>
+  <div class="armchair left" aria-hidden="true"></div>
+  <div class="armchair right" aria-hidden="true"></div>
+  <div class="reading-book">
+    <div class="rb-head">
+      <div>
+        <h2 id="readingTitle">The reading room</h2>
+        <p id="readingDesc"></p>
+      </div>
+      <div class="rb-tools">
+        <input id="shelfSearch" type="search" placeholder="Search this shelf…" aria-label="Search this shelf"/>
+        <button id="shelfSearchBtn" title="Search">Search</button>
+        <button id="readingBack" class="brass">Close the book</button>
+      </div>
+    </div>
+    <div class="rb-pager">
+      <button id="pagePrev" aria-label="Previous page">‹</button>
+      <span id="pageInfo"></span>
+      <button id="pageNext" aria-label="Next page">›</button>
+    </div>
+    <div id="readingList" class="rb-list"></div>
+  </div>
+</section>
+
+<!-- ============================ BLACKBOARD ROOM ============================ -->
+<section id="blackboard" class="overlay" aria-label="The magic blackboard room">
+  <div class="bb-room">
+    <div class="bb-board">
+      <h2 id="bbTitle" class="chalk">The House Blackboard</h2>
+      <div id="bbBody" class="chalk chalk-body"></div>
+    </div>
+    <div class="bb-side">
+      <h3 class="chalk chalk-dim">Shelves of history</h3>
+      <div id="bbHistory" class="bb-history"></div>
+    </div>
+    <button id="bbBack" class="brass bb-back">Step back into the hall</button>
+  </div>
+</section>
+
+<!-- ============================ CONCIERGE (JARVIS) ============================ -->
+<section id="chat" class="overlay" aria-label="The concierge desk">
+  <div class="concierge">
+    <div class="con-head">
+      <h2>The Concierge Desk</h2>
+      <p>Jarvis is at your service. Speak, and the Librarian will do the work.</p>
+      <button id="chatClose" class="brass">Leave the desk</button>
+    </div>
+    <div id="chatLog" class="con-log"></div>
+    <form id="chatForm" class="con-form">
+      <input id="chatInput" type="text" placeholder="Ask Jarvis…" autocomplete="off"/>
+      <button type="submit" class="brass">Send</button>
+    </form>
+  </div>
+</section>
+
+<script type="module" src="/desk/world.js"></script>
+</body>
+</html>
