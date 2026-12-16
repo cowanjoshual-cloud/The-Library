@@ -38,7 +38,7 @@ input,textarea{font-family:inherit;color:var(--cream)}
 
 /* ---------- backdrop ---------- */
 .backdrop{
-  position:fixed;inset:0;z-index:0;pointer-events:none;
+  position:fixed;inset:0;z-index:0;pointer-events:none;display:none; /* the room is built, not pictured */
   filter:brightness(1.9) saturate(1.15) contrast(1.02);
   background:
     linear-gradient(180deg,rgba(10,8,18,.30),rgba(10,8,18,.08) 34%,rgba(10,8,18,.30) 78%,rgba(10,8,18,.55)),
@@ -122,11 +122,54 @@ input,textarea{font-family:inherit;color:var(--cream)}
 /* ---------- the room: one view, everything visible ---------- */
 #ground{padding:0;overflow:hidden}
 #upper{display:none !important}
-.room{position:relative;height:100%;min-height:0}
+.room{
+  position:relative;height:100%;min-height:0;overflow:hidden;
+  perspective:1150px;perspective-origin:50% 40%;transform-style:preserve-3d;
+  background:radial-gradient(90% 70% at 50% 30%,#33213a 0%,#1d1426 55%,#120c18 100%);
+}
+/* back wall */
+.room-back{
+  position:absolute;inset:0;transform:translateZ(-230px);
+  background:
+    radial-gradient(45% 34% at 50% 12%,rgba(233,220,188,.10),transparent 70%),
+    repeating-linear-gradient(0deg,transparent 0 118px,rgba(0,0,0,.22) 118px 121px),
+    linear-gradient(180deg,#3d2c46 0%,#322238 58%,#4a3220 58.4%,#3a2814 74%,#241708 100%);
+  box-shadow:inset 0 0 120px rgba(0,0,0,.55);
+}
+/* left wall (the bookcase wall), angled toward the viewer */
+.room-left{
+  position:absolute;left:0;top:0;bottom:0;width:39%;z-index:2;
+  transform-origin:left center;transform:rotateY(63deg);
+  background:linear-gradient(90deg,#241708,#33200f 55%,#2a1a0c);
+  box-shadow:inset -30px 0 40px rgba(0,0,0,.5);
+}
+/* right wall: stairs and her door */
+.room-right{
+  position:absolute;right:0;top:0;bottom:0;width:35%;z-index:2;
+  transform-origin:right center;transform:rotateY(-63deg);
+  background:linear-gradient(-90deg,#241708,#33200f 55%,#2a1a0c);
+  box-shadow:inset 30px 0 40px rgba(0,0,0,.5);
+}
+/* plank floor */
+.room-floor{
+  position:absolute;left:-12%;right:-12%;bottom:-4%;height:56%;z-index:1;
+  transform-origin:bottom center;transform:rotateX(74deg);
+  background:
+    repeating-linear-gradient(90deg,rgba(0,0,0,.34) 0 3px,transparent 3px 92px),
+    repeating-linear-gradient(0deg,rgba(255,220,160,.05) 0 2px,transparent 2px 44px),
+    linear-gradient(180deg,#241708,#54371a 55%,#6b4a26);
+  box-shadow:inset 0 40px 60px rgba(0,0,0,.65);
+}
+.room-floor .rug{
+  position:absolute;left:50%;top:34%;transform:translateX(-50%);
+  width:460px;max-width:60%;height:130px;border-radius:50%;
+  background:radial-gradient(50% 50% at 50% 50%,rgba(122,44,52,.85),rgba(74,30,36,.55) 62%,transparent 74%);
+  border:2px solid rgba(201,162,77,.25);
+}
 
 /* bookcase wall (left): floor-to-ceiling carpentry, two bays */
 .bookcase{
-  position:absolute;left:22px;top:2%;width:302px;height:96%;
+  position:absolute;left:5%;right:5%;bottom:3.5%;height:41%;width:auto;
   padding:34px 12px 14px;
   background:
     repeating-linear-gradient(90deg,rgba(0,0,0,.16) 0 2px,transparent 2px 38px),
@@ -178,7 +221,7 @@ input,textarea{font-family:inherit;color:var(--cream)}
 
 /* Jarvis at his desk, centre of the floor */
 .concierge-spot{
-  position:absolute;left:50%;top:36%;transform:translateX(-50%);
+  position:absolute;left:50%;bottom:2%;top:auto;transform:translateX(-50%);
   display:flex;flex-direction:column;align-items:center;gap:10px;width:min(460px,44vw);
   text-align:center;z-index:3;pointer-events:none;
 }
@@ -188,7 +231,7 @@ input,textarea{font-family:inherit;color:var(--cream)}
   position:absolute;inset:0;pointer-events:none;
   background:radial-gradient(55% 45% at 50% 38%, rgba(217,123,63,.22), rgba(217,123,63,0) 70%);
 }
-.jarvis-figure{position:relative;width:min(210px,60%);cursor:pointer;flex:0 0 auto;filter:drop-shadow(0 14px 26px rgba(0,0,0,.65))}
+.jarvis-figure{position:relative;width:min(178px,55%);cursor:pointer;flex:0 0 auto;filter:drop-shadow(0 14px 26px rgba(0,0,0,.65))}
 .jarvis-figure svg{width:100%;height:auto;display:block;color:var(--brass)}
 .orb-ring{fill:none;stroke:rgba(201,162,77,.55);stroke-width:2}
 .orb-ring.thin{stroke-width:1;stroke-dasharray:3 5;opacity:.7}
@@ -225,16 +268,16 @@ input,textarea{font-family:inherit;color:var(--cream)}
 
 /* gallery wall: a panelled upper wall across the back, doors set INTO it */
 .gallery{
-  position:absolute;top:12px;left:352px;right:22px;height:256px;z-index:2;
+  position:absolute;top:5%;left:3%;right:3%;height:37%;z-index:2;
   display:flex;flex-wrap:nowrap;gap:8px;align-items:stretch;
-  padding:32px 16px 34px;
+  padding:12px 12px 26px;
   background:
     repeating-linear-gradient(90deg,rgba(0,0,0,.20) 0 2px,transparent 2px 52px),
     linear-gradient(180deg,#654627,#4d3620 68%,#3a2814);
   border:3px solid #553a1d;border-top:11px solid #63451f;
   box-shadow:0 22px 44px rgba(0,0,0,.6), inset 0 -18px 26px rgba(0,0,0,.45);
 }
-.gallery-sign{position:absolute;top:12px;left:16px;margin:0;z-index:3}
+.gallery-sign{display:none}
 .gallery-rail{display:none}
 .gallery-rail.floor{
   display:block;position:absolute;left:10px;right:10px;bottom:10px;height:20px;
@@ -247,13 +290,63 @@ input,textarea{font-family:inherit;color:var(--cream)}
 
 /* staircase up the right wall (scenery — the doors are already here) */
 .staircase{
-  position:absolute;right:200px;top:40%;width:min(250px,22vw);z-index:1;pointer-events:none;
+  position:absolute;left:3%;bottom:3%;top:auto;right:auto;width:82%;z-index:1;pointer-events:none;
   filter:drop-shadow(0 10px 18px rgba(0,0,0,.6));
 }
 
+/* fireplace + reading chairs (right wall, ground floor) */
+.fireplace{
+  position:absolute;left:9%;bottom:7%;width:70%;height:29%;z-index:2;
+  background:
+    repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 2px,transparent 2px 14px),
+    repeating-linear-gradient(90deg,rgba(0,0,0,.22) 0 2px,transparent 2px 34px),
+    linear-gradient(180deg,#5f4038,#3e2721);
+  border:3px solid #2c1a14;
+  box-shadow:inset 0 0 30px rgba(0,0,0,.6), 0 14px 26px rgba(0,0,0,.5);
+}
+.fireplace .mantel{height:12px;background:linear-gradient(180deg,#8a6535,#54381c);border-bottom:2px solid #2c1a0c;box-shadow:0 4px 6px rgba(0,0,0,.5)}
+.firebox{
+  position:absolute;left:50%;bottom:7%;transform:translateX(-50%);width:52%;height:64%;
+  border-radius:60px 60px 6px 6px;overflow:hidden;
+  background:radial-gradient(60% 80% at 50% 92%,#431806,#140702 78%);
+  box-shadow:inset 0 10px 24px #000, inset 0 0 0 3px #1c0f08;
+}
+.flame{
+  position:absolute;bottom:15%;left:50%;width:34%;height:58%;margin-left:-17%;
+  border-radius:50% 50% 50% 50%/62% 62% 38% 38%;
+  background:radial-gradient(50% 62% at 50% 80%,#ffd98c,#e07b2e 55%,rgba(160,50,10,0) 80%);
+  filter:blur(1px);transform-origin:50% 100%;animation:flick 1.5s ease-in-out infinite alternate;
+}
+.flame.f2{width:22%;height:42%;margin-left:-26%;opacity:.85;animation-delay:.35s}
+.flame.f3{width:15%;height:34%;margin-left:-2%;opacity:.7;animation-delay:.65s}
+@keyframes flick{from{transform:scaleY(.92) rotate(-1.6deg)}to{transform:scaleY(1.09) rotate(1.6deg)}}
+.firebox .logs{
+  position:absolute;bottom:7%;left:50%;transform:translateX(-50%);width:58%;height:11%;border-radius:6px;
+  background:repeating-linear-gradient(90deg,#2c1a0c 0 10px,#453014 10px 20px);box-shadow:0 3px 5px #000;
+}
+.armchair{
+  position:absolute;bottom:4%;width:19%;height:18%;z-index:2;
+  background:linear-gradient(180deg,#60262f,#3c1620);
+  border:2px solid #2a0f16;border-radius:14px 14px 6px 6px;
+  box-shadow:inset 0 0 18px rgba(0,0,0,.55), 0 10px 16px rgba(0,0,0,.5);
+}
+.armchair::before{content:"";position:absolute;inset:16% 16% 32%;border:2px solid rgba(233,220,188,.15);border-radius:8px}
+.armchair::after{content:"";position:absolute;left:8%;right:8%;bottom:9%;height:14%;border-top:2px solid rgba(0,0,0,.35);background:rgba(233,220,188,.06);border-radius:4px}
+.ac-l{left:1%}
+.ac-r{right:1%}
+/* tall arched windows */
+.arch-window{
+  position:absolute;width:118px;height:228px;border-radius:59px 59px 8px 8px;z-index:1;
+  background:radial-gradient(70% 60% at 50% 28%,rgba(233,220,188,.30),rgba(120,100,60,.12) 62%,rgba(20,14,8,.25));
+  border:3px solid #2c1a0c;box-shadow:inset 0 0 26px rgba(0,0,0,.5), inset 0 0 0 2px rgba(233,220,188,.08);
+}
+.arch-window.aw-l{left:5%;top:5%}
+.arch-window.aw-r{right:5%;top:5%}
+.arch-window.wall-win{left:9%;bottom:17%;top:auto;width:30%;height:26%}
+
 /* reading lectern, front right of the desk */
 .lectern{
-  position:absolute;right:23%;bottom:3%;z-index:3;width:210px;
+  position:absolute;left:33%;bottom:2%;right:auto;z-index:3;width:176px;
   display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 12px 16px;
   background:linear-gradient(180deg,rgba(52,34,20,.92),rgba(34,21,12,.95));
   border:2px solid #4a3319;border-radius:6px;box-shadow:0 18px 34px rgba(0,0,0,.65);
@@ -264,13 +357,7 @@ input,textarea{font-family:inherit;color:var(--cream)}
 .lectern-plaque{font-family:var(--plate);font-size:13px;font-weight:700;letter-spacing:.22em;color:var(--parchment)}
 .lectern small{font-size:15px;line-height:1.4;color:var(--parchment-dim);text-align:center}
 
-/* rug under the desk */
-.rug{
-  position:absolute;left:50%;bottom:1.5%;transform:translateX(-50%);z-index:0;
-  width:min(640px,52vw);height:64px;border-radius:50%;
-  background:radial-gradient(50% 50% at 50% 50%,rgba(94,36,44,.75),rgba(62,22,30,.45) 62%,transparent 72%);
-  border:2px solid rgba(201,162,77,.22);pointer-events:none;
-}
+/* rug lives on the floor plane (.room-floor .rug) */
 .desk-toggles{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center}
 .toggle{
   display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:8px 18px;
@@ -315,7 +402,7 @@ input,textarea{font-family:inherit;color:var(--cream)}
 
 /* the Librarian's office door, right wall below the gallery */
 .office-nook{
-  position:absolute;right:22px;top:42%;z-index:3;
+  position:absolute;left:50%;top:3%;bottom:auto;right:auto;transform:translateX(-50%);z-index:3;
   display:flex;align-items:flex-end;gap:12px;
 }
 .office-nook-label{text-align:left}
@@ -556,9 +643,9 @@ input,textarea{font-family:inherit;color:var(--cream)}
 @media (max-width:1180px){
   .panel-layout{grid-template-columns:1fr}
   .panel-shelf-zone{max-height:420px}
-  .bookcase{width:262px}
-  .gallery{left:300px;height:232px}
-  .lectern{right:26%}
+  .bookcase{height:41%}
+  .gallery{top:5%;height:37%}
+  .lectern{left:33%}
 }
 @media (max-width:900px){
   /* narrow screens: the room stacks and scrolls instead of overlapping */
@@ -570,7 +657,15 @@ input,textarea{font-family:inherit;color:var(--cream)}
   }
   .concierge-spot{order:-1}
   .staircase,.rug{display:none}
-  .office-nook{justify-content:center}
+  .office-nook{justify-content:center;left:auto;bottom:auto}
+  /* flatten the 3D room into a scrollable stack */
+  .room{perspective:none}
+  .room-back,.room-left,.room-right{position:relative;transform:none;width:auto;height:auto}
+  .room-floor{display:none}
+  .fireplace{position:relative;left:auto;bottom:auto;width:auto;height:210px;margin:10px}
+  .armchair,.arch-window{display:none}
+  .bookcase{position:relative;inset:auto;height:440px;margin:10px}
+  .gallery{position:relative;top:auto;left:auto;right:auto;height:240px;margin:10px}
   .gallery{height:auto;flex-wrap:wrap;padding:32px 12px 12px}
   .gallery .panel-door{flex:0 0 17%}
   .gallery-rail.floor{display:none}
