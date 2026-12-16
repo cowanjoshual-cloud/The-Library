@@ -1,6 +1,6 @@
 [Unit]
 Description=The Library and Jarvis
-After=network-online.target hermes-mesh-room.service
+After=network-online.target
 
 [Service]
 Type=simple

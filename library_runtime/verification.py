@@ -11,8 +11,7 @@ records. A record moves ``pending → accepted|rejected`` exactly once; the
 decision writes two things:
 
 * a **rationale letter** — Librarian → Josh, ``letter_type="verification"``
-  — delivered through the letterbox (telegram/mesh side channels included,
-  best-effort);
+  — delivered through the letterbox (mesh side channel included, best-effort);
 * a **decision record** on the typed memory ledger (claim key
   ``verification.<id>``), evidence-linked to the queue file — so the verdict
   survives on the LEDGER shelf and in day books.

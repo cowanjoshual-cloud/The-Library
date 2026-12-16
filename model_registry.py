@@ -9,11 +9,11 @@ log = logging.getLogger(__name__)
 
 
 def default_model_dir() -> Path:
-    """Local GGUF store: LIBRARY_LOCAL_MODEL_DIR wins, else ~/.hermes/models."""
+    """Local GGUF store: LIBRARY_LOCAL_MODEL_DIR wins, else ~/.local/share/the-library/models."""
     override = os.environ.get("LIBRARY_LOCAL_MODEL_DIR", "").strip()
     if override:
         return Path(override).expanduser()
-    return Path.home() / ".hermes" / "models"
+    return Path.home() / ".local" / "share" / "the-library" / "models"
 
 
 class ModelRegistry:

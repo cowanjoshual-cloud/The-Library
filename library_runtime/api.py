@@ -26,9 +26,8 @@ def create(lib):
         _, desk.provider = await asyncio.to_thread(ready)
         desk.start()
         task = None
-        if os.getenv("LIBRARY_MESH_URL"):
-            from .mesh import bridge
-            task = asyncio.create_task(bridge(desk))
+        from .mesh import bridge
+        task = asyncio.create_task(bridge(desk))
         try:
             yield
         finally:
@@ -48,6 +47,8 @@ def create(lib):
     app.state.desk = desk
     app.mount("/desk", StaticFiles(directory=ROOT / "desk"), name="desk")
     voice.mount(app, desk)
+    from .mesh import mount as _mesh_mount
+    _mesh_mount(app, desk)
     mount_shelves(app, str(ROOT))
 
     @app.middleware("http")
@@ -95,6 +96,9 @@ def create(lib):
         if not text:
             return JSONResponse({"error": "Empty request"}, 400)
         try:
+            if str(data.get("who") or "").lower() == "librarian":
+                # Her own chat thread: she answers directly, synchronously.
+                return respond(desk, text, owner="librarian", direct=True)
             return respond(desk, text, force=data.get("work") is True)
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 503)
@@ -289,7 +293,7 @@ def create(lib):
             deliver_at=data.get("deliver_at"),
         )
         channels = data.get("channels")
-        deliver(letter, channels=channels if isinstance(channels, list) else ["telegram", "mesh"])
+        deliver(letter, channels=channels if isinstance(channels, list) else ["mesh"])
         return letter
 
     @app.post("/api/letters/reply")

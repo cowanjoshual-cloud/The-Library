@@ -25,7 +25,6 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import subprocess
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -104,7 +103,7 @@ def create(
         "replied_by": None,                   # id of the grouped reply
         "deliver_at": deliver_at,             # morning letters: dawn arrival
         "dawn_delivered": False,
-        "delivered": {"desktop": None, "telegram": None, "mesh": None},
+        "delivered": {"desktop": None, "mesh": None},
     }
     save(letter)
     if reply_to:
@@ -303,57 +302,31 @@ def summary() -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Delivery — desktop is the store itself; Telegram + mesh are side channels.
+# Delivery — the mailbox is the store; the Library's own mesh is the only
+# side channel. Nothing leaves the Library for any external service.
 # ---------------------------------------------------------------------------
-
-def telegram_enabled() -> bool:
-    return os.environ.get("LIBRARY_LETTERS_TELEGRAM", "1") != "0"
-
 
 def mesh_targets() -> List[str]:
     raw = os.environ.get("LIBRARY_LETTERS_MESH_TARGETS", "")
     return [name.strip() for name in raw.split(",") if name.strip()]
 
 
-def _telegram_ping(subject: str, body: str) -> Dict[str, Any]:
-    """Best-effort Telegram ping through the Hermes gateway CLI."""
-    text = body if len(body) <= 3500 else body[:3500] + "\n…(truncated — the full letter is in the Library mailbox)"
-    header = subject.strip() or "A letter from The Library"
-    try:
-        proc = subprocess.run(
-            ["hermes", "send", "--to", "telegram", "-s", "📬 " + header, text],
-            capture_output=True, text=True, timeout=90)
-    except Exception as exc:
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
-    if proc.returncode != 0:
-        return {"ok": False, "error": (proc.stderr or proc.stdout or "hermes send failed")[:200]}
-    return {"ok": True}
-
-
 def _mesh_post(text: str, target: str) -> Dict[str, Any]:
-    """Post one letter to the mesh room through the agent plane.
-
-    The room saves + publishes the message before dispatching, so the letter
-    lands in the shared transcript regardless of whether the target bridge
-    answers. We read the single agent_result and do not wait for a reply.
-    """
+    """Post one letter to a peer on the Library's own mesh hub."""
     from websockets.sync.client import connect
-    credential = os.environ.get("LIBRARY_MESH_CREDENTIAL")
-    if not credential:
-        return {"ok": False, "error": "LIBRARY_MESH_CREDENTIAL not set"}
+    from .mesh import hub_url
     try:
-        conf = json.loads(Path(credential).expanduser().read_text())
-        payload = {"type": "send", "id": uuid.uuid4().hex, "agent": conf["agent"],
-                   "token": conf["token"], "target": target,
-                   "body": text if len(text) <= 7900 else text[:7900] + "\n…(truncated)"}
-        with connect(conf["url"], open_timeout=8, close_timeout=2, proxy=None) as ws:
-            ws.send(json.dumps(payload))
-            result = json.loads(ws.recv(timeout=12))
+        with connect(hub_url(), open_timeout=8, close_timeout=2, proxy=None) as ws:
+            ws.send(json.dumps({"type": "presence", "name": "__letters__"}))
+            ws.recv(timeout=12)
+            ws.send(json.dumps({"type": "post", "target": target,
+                                "body": text if len(text) <= 7900 else text[:7900] + "\n…(truncated)"}))
+            ack = json.loads(ws.recv(timeout=12))
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
-    status = result.get("status") or result.get("type") or "sent"
-    return {"ok": status not in ("error",), "target": target, "room_status": status,
-            "error": (result.get("body") if status == "error" else None)}
+    ok = bool(ack.get("ok"))
+    return {"ok": ok, "target": target,
+            "error": None if ok else f"{target} is not on the Library mesh right now"}
 
 
 def room_text(letter: Dict[str, Any]) -> str:
@@ -365,22 +338,18 @@ def room_text(letter: Dict[str, Any]) -> str:
 def deliver(
     letter: Dict[str, Any],
     channels: Optional[List[str]] = None,
-    telegram=None,
     mesh=None,
 ) -> Dict[str, Any]:
-    """Run the side channels for one letter; stamp every attempt on it.
+    """Run delivery for one letter; stamp every attempt on it.
 
-    A channel failure is recorded on the letter, never raised — the letter
-    folio itself is the durable delivery (the desktop reads the store).
+    The mailbox folio is the durable delivery. The only side channel is
+    the Library's own mesh hub. A failure is recorded, never raised.
     """
-    telegram = telegram or _telegram_ping
     mesh = mesh or _mesh_post
-    channels = channels or ["telegram", "mesh"]
-    delivered = letter.setdefault("delivered", {"desktop": None, "telegram": None, "mesh": None})
+    channels = [c for c in (channels or ["mesh"])]  # unknown channels ignored
+    delivered = letter.setdefault("delivered", {"desktop": None, "mesh": None})
+    delivered.pop("telegram", None)
     delivered["desktop"] = delivered.get("desktop") or _stamp()
-    if "telegram" in channels and telegram_enabled():
-        result = telegram(letter.get("subject", ""), letter.get("body", ""))
-        delivered["telegram"] = _stamp() if result.get("ok") else {"error": result.get("error")}
     if "mesh" in channels:
         targets = mesh_targets()
         if targets:
@@ -605,7 +574,7 @@ def morning_compose(lib) -> Dict[str, Any]:
     return {"letter": letter, "deliver_at": letter["deliver_at"]}
 
 
-def morning_deliver(telegram=None, mesh=None) -> Dict[str, Any]:
+def morning_deliver(mesh=None) -> Dict[str, Any]:
     """Send out dawn letters (``morning`` and A6 ``daily``) whose dawn has
     arrived. Idempotent.
 
@@ -629,7 +598,7 @@ def morning_deliver(telegram=None, mesh=None) -> Dict[str, Any]:
     skipped: List[str] = []
     for letters_due in due.values():
         newest, older = letters_due[0], letters_due[1:]
-        deliver(newest, telegram=telegram, mesh=mesh)
+        deliver(newest, mesh=mesh)
         newest["dawn_delivered"] = True
         save(newest)
         sent.append(newest["id"])

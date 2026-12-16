@@ -388,21 +388,22 @@ setInterval(pollPresence, 10000);
 function openChat(target) {
   state.chatTarget = target;
   const drawer = $("#chatDrawer");
+  // Two separate threads: each character keeps their own conversation.
+  $("#threadJarvis").hidden = target === "librarian";
+  $("#threadLibrarian").hidden = target !== "librarian";
   if (target === "librarian") {
     $("#chatWho").textContent = "The Librarian";
     $("#chatSub").textContent = "in the office";
-    $("#chatGreetingText").textContent = "“Sit down. What have you brought me?”";
-    $("#chatGreetingBy").textContent = "The Librarian";
     $("#chatWork").hidden = true;
   } else {
     $("#chatWho").textContent = "Jarvis";
     $("#chatSub").textContent = "concierge";
-    $("#chatGreetingText").textContent = "“Welcome in. How can I help?”";
-    $("#chatGreetingBy").textContent = "Jarvis, your concierge";
     $("#chatWork").hidden = false;
   }
   pollPresence();
   drawer.classList.add("on");
+  const box = $("#chatMessages");
+  box.scrollTop = box.scrollHeight;
   setTimeout(() => $("#chatInput").focus(), 350);
 }
 function closeChat() { $("#chatDrawer").classList.remove("on"); }
@@ -412,13 +413,14 @@ $("#jarvisDesk").onclick = () => openChat("jarvis");
 $("#librarianFig").onclick = () => openChat("librarian");
 $("#libLamp").onclick = () => openChat("librarian");
 
-function addMsg(text, who) {
+function addMsg(text, who, thread) {
   const el = document.createElement("div");
   el.className = "msg " + who;
   el.textContent = text;
-  const box = $("#chatMessages");
+  const box = $(thread === "librarian" ? "#threadLibrarian" : "#threadJarvis");
   box.appendChild(el);
-  box.scrollTop = box.scrollHeight;
+  const scroller = $("#chatMessages");
+  scroller.scrollTop = scroller.scrollHeight;
   return el;
 }
 
@@ -426,25 +428,29 @@ function addMsg(text, who) {
 async function sendJarvis(text, work = false) {
   text = String(text || "").trim();
   if (!text) return;
-  addMsg(text, "user");
-  const pending = addMsg("…", "assist");
+  const target = state.chatTarget;
+  addMsg(text, "user", target);
+  const pending = addMsg("…", "assist", target);
   try {
     let r;
-    if (state.mic && !state.muted) {
+    if (target === "librarian") {
+      // Her own thread: she answers directly, synchronously, in character.
+      r = await postJSON("/api/jarvis", { input: text, who: "librarian" });
+    } else if (state.mic && !state.muted) {
       r = await liveReply(text, work);
     } else {
-      r = await postJSON("/api/jarvis", { input: text, work: state.chatTarget === "librarian" ? true : work });
+      r = await postJSON("/api/jarvis", { input: text, work: work });
     }
     const answer = r.final_answer ?? r.answer ?? r.text ?? r.reply ?? JSON.stringify(r);
     const spoken = r.spoken ?? answer;
     pending.textContent = answer;
-    if (!state.muted) say(spoken);
+    if (!state.muted && target === "jarvis") say(spoken);
   } catch (e) {
     pending.textContent = "⚠ " + e.message;
   }
 }
 function libraryVoiceWork() {
-  return state.chatTarget === "librarian" ? true : $("#chatWork").classList.contains("armed");
+  return state.chatTarget === "librarian" ? false : $("#chatWork").classList.contains("armed");
 }
 $("#chatSend").onclick = () => {
   const v = $("#chatInput").value;
@@ -474,7 +480,8 @@ new MutationObserver(() => {
   const m = $("#quiet").hasAttribute("hidden") || $("#quiet").classList.contains("muted");
   if (state.muted !== !m) {
     state.muted = !m;
-    $("#chatMute").textContent = state.muted ? "🔇" : "🔊";
+    const label = $("#chatMuteLabel");
+    if (label) label.textContent = state.muted ? "Muted" : "Sound on";
   }
 }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-pressed", "class", "hidden"] });
 

@@ -208,9 +208,9 @@ The library provides the mechanism; the Librarian makes the rules. N letters
 can draw one reply linked to any or all of them (`letter_ids`, `thread_id`, or
 everything unread), and whether and how letters group is the Librarian's
 judgment each time, not a library rule. The desk reads the store directly and
-answers inside the thread; delivery side channels are a best-effort Telegram
-ping (`hermes send --to telegram`) and a mesh room post through the agent
-plane (`LIBRARY_LETTERS_MESH_TARGETS`, comma-separated). Each attempt is
+answers inside the thread; the only delivery side channel is a post to a peer
+on the Library's own built-in mesh hub (`LIBRARY_LETTERS_MESH_TARGETS`,
+comma-separated). Each attempt is
 stamped on the letter under `delivered`; a failed channel is recorded, never
 fatal — the folio itself is the durable delivery.
 

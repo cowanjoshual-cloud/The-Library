@@ -328,12 +328,12 @@ def compose(desk, lib=None, force: bool = False) -> Dict[str, Any]:
 
 # ------------------------------------------------------------------- tend/deliver
 
-def deliver_due(telegram=None, mesh=None) -> Dict[str, Any]:
+def deliver_due(mesh=None) -> Dict[str, Any]:
     """Dawn delivery for daily AND morning letters (idempotent, one per dawn)."""
-    return letters.morning_deliver(telegram=telegram, mesh=mesh)
+    return letters.morning_deliver(mesh=mesh)
 
 
-def tend(desk, telegram=None, mesh=None) -> Dict[str, Any]:
+def tend(desk, mesh=None) -> Dict[str, Any]:
     """End-of-beat tend pass: deliver what is due, compose what is missing.
 
     Never fatal — the pulse must not die over a letter.
@@ -342,7 +342,7 @@ def tend(desk, telegram=None, mesh=None) -> Dict[str, Any]:
         return {"skipped": "disabled"}
     out: Dict[str, Any] = {}
     try:
-        out["delivered"] = deliver_due(telegram=telegram, mesh=mesh)
+        out["delivered"] = deliver_due(mesh=mesh)
     except Exception as exc:
         out["delivered"] = {"error": str(exc)[:200]}
     try:

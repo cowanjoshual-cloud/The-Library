@@ -46,12 +46,17 @@ def test_google_stream():
     assert events == [{"pcm":"AA=="}]
 
 
-def test_google_failure_does_not_use_primary(monkeypatch):
+def test_google_failure_falls_back_to_local(monkeypatch):
     def unavailable(*_):
         raise RuntimeError("quota")
     monkeypatch.setattr(concierge,"chat",unavailable)
-    with pytest.raises(RuntimeError,match="quota"):
-        concierge.respond(object(),"hello")
+    monkeypatch.setattr(concierge,"local_reply",lambda *a: "local answer")
+    result = concierge.respond(object(),"hello")
+    assert result["final_answer"] == "local answer"
+    # With the local model also unreachable Jarvis says so instead of raising.
+    monkeypatch.setattr(concierge,"local_reply",lambda *a: "")
+    result = concierge.respond(object(),"hello")
+    assert "couldn't reach" in result["final_answer"]
 
 
 @pytest.mark.parametrize("name,prices,ok", [("model:free",[0,0,0],True), ("m", [0,0,0],False),

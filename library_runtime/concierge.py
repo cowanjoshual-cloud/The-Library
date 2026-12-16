@@ -42,6 +42,52 @@ def direct_reply(prompt, emit):
     return "I couldn't generate a direct reply. I haven't sent anything to the Librarian."
 
 
+def local_reply(desk, system, prompt, num_predict=500):
+    """Answer from the Library's own local model (Unsloth Studio lane).
+
+    This is the never-dead fallback: Jarvis and the Librarian must answer
+    even when the Google Live lane is unreachable. Returns '' on any
+    failure so callers can surface an honest error instead of silence.
+    """
+    lib = getattr(desk, "lib", None)
+    if lib is None:
+        return ""
+    try:
+        gateway = getattr(lib, "gateway", None)
+        execute = getattr(gateway, "execute", None) if gateway is not None else None
+        if execute is not None:
+            result = execute("library_core", "ai_completion",
+                             {"prompt": system + "\n\n" + prompt,
+                              "num_predict": num_predict, "temperature": 0.4})
+        else:
+            fn = getattr(lib, "_do_ai_completion", None) or getattr(gateway, "_do_ai_completion", None)
+            if not fn:
+                return ""
+            result = fn({"prompt": system + "\n\n" + prompt,
+                         "num_predict": num_predict, "temperature": 0.4})
+    except Exception:
+        return ""
+    if isinstance(result, dict) and result.get("response"):
+        return str(result["response"]).strip()
+    return ""
+
+
+def _librarian_system():
+    from pathlib import Path
+    from .clock import now_line
+    base = ("You are the Librarian of The Library — keeper of memory, director "
+            "of the panels, verifier of work. You are speaking directly with "
+            "Josh in your office. Answer him yourself, plainly and shortly. "
+            "Never claim you sent the question elsewhere; you are the one "
+            "being asked. If he assigns work, say what you will do with it.")
+    try:
+        soul = (Path(__file__).resolve().parents[1] / "LIBRARIAN_SOUL.md").read_text(
+            encoding="utf-8").strip()
+    except OSError:
+        soul = ""
+    return base + "\n\n## Clock\n" + now_line() + ("\n\n## Your identity\n" + soul if soul else "")
+
+
 HISTORY = defaultdict(lambda: deque(maxlen=4))
 LOCK = threading.RLock()
 
@@ -59,9 +105,28 @@ def _trace(panel, action, explanation, output, inputs=None):
             "input_data": inputs or {}, "output_data": output}
 
 
-def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
+def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct=False):
     if text and text.strip() and hasattr(desk, "note_access"):
         desk.note_access()
+    if direct:
+        # The Librarian answering in her own office chat: synchronous, local
+        # model, her own history thread. Never an enqueue-and-echo.
+        text = text.strip()
+        if not text:
+            return {"final_answer": "What have you brought me?"}
+        with LOCK:
+            prior = "\n".join(HISTORY["librarian"])
+            answer = local_reply(desk, _librarian_system(),
+                                 (prior + "\n" if prior else "") + "User: " + text)
+            if not answer:
+                answer = ("I couldn't reach my model just now, so I can't "
+                          "answer this moment — try me again shortly.")
+            HISTORY["librarian"].extend(("User: " + text[:400],
+                                         "Librarian: " + answer[:400]))
+        return {"final_answer": answer,
+                "panel_trace": [_trace("librarian", "chat",
+                                       "The Librarian answered directly in her office chat (local model).",
+                                       {"answer": answer[:400]}, {"input": text})]}
     work, text, chat_only = request_mode(text.strip(), force)
     if not text:
         return {"final_answer": "What should the Librarian work on?" if work
@@ -103,7 +168,21 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
     # cannot snapshot the same history and append out of order.
     with LOCK:
         prior = "\n".join(HISTORY[owner])
-        answer = direct_reply(prior + "\nUser: " + text, emit)
+        try:
+            answer = direct_reply(prior + "\nUser: " + text, emit)
+        except Exception:
+            answer = ""
+        if not answer or answer.startswith("I couldn't generate"):
+            # Google Live unreachable (dead key/quota/connection): Jarvis
+            # still answers, from the Library's own local model.
+            from .google_live import system_instruction
+            local = local_reply(desk, system_instruction(),
+                                (prior + "\n" if prior else "") + "User: " + text)
+            if local:
+                answer = local
+            elif not answer:
+                answer = ("I couldn't reach my voice lane or my local model "
+                          "just now — try me again shortly.")
         HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + answer[:400]))
     return {"final_answer": answer,
             "panel_trace": [_trace("jarvis", "chat",

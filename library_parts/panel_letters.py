@@ -60,7 +60,7 @@ class LettersPanel(BasePanel):
             )
             channels = input_data.get("channels")
             if channels is None:
-                channels = ["telegram", "mesh"]
+                channels = ["mesh"]
             letters.deliver(letter, channels=channels)
             return self._ok("send", {"letter": letter, "delivered": letter["delivered"]})
 

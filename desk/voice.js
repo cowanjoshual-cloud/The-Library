@@ -1,4 +1,5 @@
 // User-initiated streaming microphone, local playback, independent mute and stop.
+const byId = (id) => document.getElementById(id);
 let mic, stream, audioCtx, socket, playback, generation = 0
 let speaking = false, muted = false, chain = Promise.resolve()
 function silence(){
@@ -26,7 +27,7 @@ function say(text) {
         playback=new Audio(url)
         await new Promise((ok,fail)=>{playback.onended=ok; playback.onerror=fail; playback.play().catch(fail)})
       } finally { speaking=false; URL.revokeObjectURL(url); playback=null }
-    }).catch(()=>{$('heard').textContent='Speech playback failed. Check browser audio permissions.'})
+    }).catch(()=>{byId('heard').textContent='Speech playback failed. Check browser audio permissions.'})
   }
 }
 function stopVoice() {
@@ -35,19 +36,19 @@ function stopVoice() {
   stream?.getTracks().forEach(t=>t.stop())
   if(audioCtx && audioCtx.state!=='closed')audioCtx.close()
   if(socket && socket.readyState<2)socket.close()
-  $('listen').textContent='Voice'
-  $('listen').setAttribute('aria-pressed','false')
-  $('heard').textContent=''
-  $('quiet').hidden=true
+  byId('listen').textContent='Voice'
+  byId('listen').setAttribute('aria-pressed','false')
+  byId('heard').textContent=''
+  byId('quiet').hidden=true
 }
 async function toggleVoice(){
   if(mic){stopVoice();return}
   try {
     mic=true
-    $('listen').textContent='Stop voice'
-    $('listen').setAttribute('aria-pressed','true')
-    $('heard').textContent='Starting local speech…'
-    $('quiet').hidden=false
+    byId('listen').textContent='Stop voice'
+    byId('listen').setAttribute('aria-pressed','true')
+    byId('heard').textContent='Starting local speech…'
+    byId('quiet').hidden=false
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
     if(!mic){stopVoice();return}
     audioCtx=new AudioContext({sampleRate:16000})
@@ -59,19 +60,19 @@ async function toggleVoice(){
     socket.onmessage=e=>{
       const data=JSON.parse(e.data)
       if(data.ready) {
-        $('heard').textContent='Listening'
+        byId('heard').textContent='Listening'
         source.connect(node);node.connect(audioCtx.destination)
         node.port.onmessage=event=>{
           if(socket.readyState===1)socket.send((speaking||liveAudio.size)?new Int16Array(1600):event.data)
         }
       } else if(data.text?.trim()){
-        $('heard').textContent='Listening'
+        byId('heard').textContent='Listening'
         sendJarvis(data.text.trim(), typeof libraryVoiceWork==='function' && libraryVoiceWork())
-      } else $('heard').textContent=data.partial||'Listening'
+      } else byId('heard').textContent=data.partial||'Listening'
     }
-    socket.onclose=()=>{if(mic){stopVoice();$('heard').textContent='Speech disconnected.'}}
-  } catch(e) { stopVoice(); $('heard').textContent=e.message }
+    socket.onclose=()=>{if(mic){stopVoice();byId('heard').textContent='Speech disconnected.'}}
+  } catch(e) { stopVoice(); byId('heard').textContent=e.message }
 }
-$('listen').onclick=toggleVoice
-$('quiet').onclick=()=>{silence();muted=!muted;$('quiet').textContent=muted?'Unmute':'Mute'}
+byId('listen').onclick=toggleVoice
+byId('quiet').onclick=()=>{silence();muted=!muted;byId('quiet').textContent=muted?'Unmute':'Mute'}
 window.addEventListener('pagehide',stopVoice)

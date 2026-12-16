@@ -12,13 +12,12 @@ from library_runtime.heartbeat import Heartbeat
 @pytest.fixture(autouse=True)
 def box(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
-    monkeypatch.setenv("LIBRARY_LETTERS_TELEGRAM", "1")
-    monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "")
-    pings = []
-    monkeypatch.setattr(letters, "_telegram_ping",
-                        lambda subject, body: pings.append((subject, body)) or {"ok": True})
+    monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "P920")
+    posts = []
+    monkeypatch.setattr(letters, "_mesh_post",
+                        lambda text, target: posts.append((text, target)) or {"ok": True, "target": target})
     (tmp_path / "library").mkdir(parents=True, exist_ok=True)
-    return {"pings": pings, "home": tmp_path}
+    return {"posts": posts, "home": tmp_path}
 
 
 class FakeMemory:
@@ -164,7 +163,7 @@ def test_tend_delivers_a_due_daily_letter(box, tmp_path, monkeypatch):
     out = daily_letter.tend(hb.desk)
     assert letter["id"] in out["delivered"]["delivered"]
     assert letters.load(letter["id"])["dawn_delivered"] is True
-    assert box["pings"]  # telegram side channel fired
+    assert box["posts"]  # mesh side channel fired
 
 
 def test_tend_composes_only_after_the_compose_hour(box, tmp_path, monkeypatch):

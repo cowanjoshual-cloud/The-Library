@@ -42,9 +42,9 @@ class FakeDesk:
 
 @pytest.fixture
 def desk_env(tmp_path, monkeypatch):
-    """Isolated LIBRARY_HOME so letters land in tmp, telegram stays quiet."""
+    """Isolated LIBRARY_HOME so letters land in tmp, mesh stays quiet."""
     monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
-    monkeypatch.setenv("LIBRARY_LETTERS_TELEGRAM", "0")
+    monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "")
     (tmp_path / "library" / "letters").mkdir(parents=True, exist_ok=True)
     return tmp_path
 

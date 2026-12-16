@@ -174,7 +174,7 @@ class HostTools:
     # Services the Library itself depends on: a model-chosen kill of these
     # (e.g. Unsloth's llama-server) would take the Librarian down with it.
     _PROTECTED_CMDLINE = ("llama-server", "unsloth", "ollama serve",
-                         "uvicorn gui:app", "the-library", "hermes-mesh")
+                         "uvicorn gui:app", "the-library")
 
     def _pid_protected(self, pid_int: int) -> bool:
         if pid_int <= 1 or pid_int == os.getpid():

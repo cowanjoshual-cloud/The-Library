@@ -17,13 +17,10 @@ from library_parts.panel_letters import LettersPanel
 def box(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
     monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "P920")
-    monkeypatch.setenv("LIBRARY_LETTERS_TELEGRAM", "1")
-    pings, posts = [], []
-    monkeypatch.setattr(letters, "_telegram_ping",
-                        lambda subject, body: pings.append((subject, body)) or {"ok": True})
+    posts = []
     monkeypatch.setattr(letters, "_mesh_post",
                         lambda text, target: posts.append((text, target)) or {"ok": True, "target": target})
-    return {"pings": pings, "posts": posts}
+    return {"posts": posts}
 
 
 def fake_brain(monkeypatch, answer):
@@ -98,7 +95,7 @@ def test_group_option_answers_every_unread_letter(box, monkeypatch):
         assert answered["status"] == "replied"
         assert answered["replied_by"] == reply["id"]
     # One brain call for the whole group, one delivery pass.
-    assert len(box["pings"]) == 1
+    assert len(box["posts"]) == 1
     assert len(box["posts"]) == 1
 
 
@@ -154,7 +151,7 @@ def test_morning_letter_waits_for_dawn(box, monkeypatch):
     assert letter["deliver_at"]
     assert letter["body"] == "The lamps are lit again, Josh."
     # Composition alone delivers nothing.
-    assert not letter["delivered"]["telegram"]
+    assert not letter["delivered"]["mesh"]
     # Dawn hasn't arrived: delivery is a no-op.
     assert letters.morning_deliver()["count"] == 0
     # Push dawn past the letter and it goes out — once.
@@ -163,7 +160,7 @@ def test_morning_letter_waits_for_dawn(box, monkeypatch):
     first = letters.morning_deliver()
     assert first["delivered"] == [letter["id"]]
     assert letters.load(letter["id"])["dawn_delivered"] is True
-    assert letters.load(letter["id"])["delivered"]["telegram"]
+    assert letters.load(letter["id"])["delivered"]["mesh"]
     assert letters.morning_deliver()["count"] == 0
 
 
@@ -188,9 +185,8 @@ def test_panel_send_delivers_through_channels(box):
     panel = LettersPanel()
     sent = panel.execute({"action": "send", "subject": "Pinged", "body": "Ring ring."})
     letter = letters.load(sent["data"]["letter"]["id"])
-    assert letter["delivered"]["telegram"]
     assert letter["delivered"]["mesh"]
-    assert box["pings"][0][0] == "Pinged"
+    assert "Pinged" in box["posts"][0][0]
     assert box["posts"][0][1] == "P920"
 
 
@@ -229,8 +225,8 @@ def test_morning_deliver_sends_only_newest_due(box):
     result = letters.morning_deliver()
     assert result["delivered"] == [newer["id"]]
     assert letters.load(older["id"])["dawn_delivered"] is True
-    assert not letters.load(older["id"])["delivered"]["telegram"]
-    assert len(box["pings"]) == 1
+    assert not letters.load(older["id"])["delivered"]["mesh"]
+    assert len(box["posts"]) == 1
 
 
 def test_morning_compose_grounded_and_subject_dated_by_dawn(box, monkeypatch):

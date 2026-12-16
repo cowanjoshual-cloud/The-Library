@@ -8,12 +8,11 @@ from .google_live import MODEL
 
 def peers():
     from websockets.sync.client import connect
-    url = os.getenv("LIBRARY_MESH_URL")
-    if not url:
-        return []
-    with connect(url.rstrip("/") + "/android", max_size=8000000, open_timeout=5,
+    from .mesh import hub_url
+    with connect(hub_url(), max_size=8000000, open_timeout=5,
                  close_timeout=1, proxy=None) as ws:
-        members = json.loads(ws.recv(timeout=6))["participants"]
+        ws.send(json.dumps({"type": "presence", "name": "__discovery__"}))
+        members = json.loads(ws.recv(timeout=6)).get("participants", [])
     rows = []
     for member in members:
         name = member["name"]
@@ -25,7 +24,7 @@ def peers():
             note = "Inbox only, requires an active Work session"
         if name.lower().startswith("copilot"):
             note = "Copilot CLI agent, account allowance unverified"
-        rows.append(row("mesh", name, mode, note, "Private room"))
+        rows.append(row("mesh", name, mode, note, "Library mesh hub"))
     return rows
 
 

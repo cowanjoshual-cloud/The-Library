@@ -19,7 +19,9 @@ def desk(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL", "lead")
     monkeypatch.setenv("LIBRARY_CODING_MODEL", "worker")
     monkeypatch.setenv("LIBRARY_REVIEWER_MODEL", "check")
-    return Desk(TheLibrary(str(tmp_path)))
+    desk = Desk(TheLibrary(str(tmp_path)))
+    desk.note_access()  # test-world: the user has already accessed the Library
+    return desk
 
 
 def run(desk, text):
@@ -386,7 +388,6 @@ def test_mailbox_uses_reply_action_not_generic_review(desk, monkeypatch):
     monkeypatch.setattr(unsloth, "ready", lambda: (True, "test local model"))
     monkeypatch.setattr(models, "ask_brain", lambda *a, **k: pytest.fail("no cloud failover"))
     monkeypatch.setattr(desk.lib, "process_input", lambda *a, **k: pytest.fail("no generic review"))
-    monkeypatch.setattr(letters, "_telegram_ping", lambda *a: pytest.fail("no Telegram"))
     monkeypatch.setattr(letters, "_mesh_post", lambda *a: pytest.fail("no room post"))
     calls = []
 
