@@ -1,6 +1,6 @@
 # Managing model assignments
 
-The Librarian owns the inventory and chooses among real test results. The service uses one worker for Unsloth. Keep the main model and quantization in the host service environment. Leave production memory under LIBRARY_HOME. Provider credentials never belong in a folio or a source file.
+The Librarian owns the inventory and chooses among real test results. Keep the main model and quantization in the host service environment. Leave production memory under LIBRARY_HOME. Provider credentials never belong in a folio or a source file.
 
 ## Follow one assignment
 
@@ -17,10 +17,10 @@ Use a protected provider file named by LIBRARY_PROVIDER_ENV or individual enviro
 
 | Route | Requirements |
 |---|---|
-| Google | Check [pricing](https://aistudio.google.com/docs/pricing) and [limits](https://aistudio.google.com/docs/rate-limits). Gemma is screened using the documented no-charge tier. Set LIBRARY_GOOGLE_FREE_PROJECT=1 only for a confirmed free project to admit additional listed text models. |
+| Google | Check [pricing](https://aistudio.google.com/docs/pricing) and [limits](https://aistudio.google.com/docs/rate-limits). Gemma is documented on the no-charge tier. Set LIBRARY_GOOGLE_FREE_PROJECT=1 only for a confirmed free project to admit additional listed text models. |
 | OpenRouter | OPENROUTER_API_KEY. Require explicit :free identifiers and zero input, output and request prices. Submit a zero price ceiling. See [account limits](https://openrouter.ai/docs/api/reference/limits). |
 | Nous | NOUS_API_KEY for the direct [Portal](https://portal.nousresearch.com/docs) endpoint. Only zero-price :free models qualify. Hermes login tokens are never copied. |
-| Ollama | The local service lists installed models. Benchmark resident local models to avoid displacing Unsloth during a load. Cloud is separate. |
+| Ollama | The local service lists installed models. Benchmark resident local models to avoid resource contention during a load. Cloud is separate. |
 | Groq, Cerebras, Mistral, Ollama Cloud | Use GROQ_API_KEY, CEREBRAS_API_KEY, MISTRAL_API_KEY or OLLAMA_API_KEY. Confirm free-only accounts before declaring their comma-separated provider IDs in LIBRARY_FREE_ACCOUNTS. IDs are groq, cerebras, mistral and ollama-cloud. The operator must keep paid billing disabled on these accounts. |
 | ChatGPT Work and GitHub Copilot | Direct mesh tool with the exact online peer name. Work needs an active turn. Copilot uses the CLI agent on its machine. Neither connection establishes free API entitlement. Keep these available for explicitly requested peer tasks. |
 

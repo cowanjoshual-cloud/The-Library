@@ -584,11 +584,9 @@ class TailscaleMonitor(private val context: Context) {
         val hardwareAliases = buildList {
             addAll(
                 listOf(
-                    "thinkstation", "p920", "lenovo-p920", "thinkstation-p920", "lenovo-thinkstation",
-                    "lenovo-thinkstation-p920", "lenovo", "lenovop920",
                     "laptop", "laptop-1", "laptop-2", "laptop-3", "laptop1", "laptop2", "laptop3",
                     "hermes", "hermes-1", "hermes-2", "hermes-3", "hermes1", "hermes2", "hermes3",
-                    "hermes-a", "hermes-b", "hermes-c", "hermes-hub", "hermes-server", "hermes-p920",
+                    "hermes-a", "hermes-b", "hermes-c", "hermes-hub", "hermes-server",
                     "workstation", "desktop", "server", "homelab", "main", "pc", "pc1", "pc2", "pc3",
                     "linux", "ubuntu", "debian", "arch", "fedora", "pop-os",
                     "windows", "win11", "win10", "wsl", "mac", "macbook", "thinkpad", "ideapad",
@@ -597,17 +595,15 @@ class TailscaleMonitor(private val context: Context) {
             )
             opTokens.forEach { op ->
                 add(op)
-                add("$op-p920")
-                add("$op-thinkstation")
                 add("$op-pc")
                 add("$op-desktop")
+                add("$op-workstation")
                 add("$op-laptop")
                 add("$op-laptop-1")
                 add("$op-laptop-2")
                 add("$op-laptop1")
                 add("$op-laptop2")
                 add("$op-hermes")
-                add("p920-$op")
                 add("laptop-$op")
             }
         }
@@ -1357,7 +1353,6 @@ class TailscaleMonitor(private val context: Context) {
     fun inferHardwareLabel(hostOrName: String): String {
         val lower = hostOrName.lowercase()
         return when {
-            "p920" in lower || "thinkstation" in lower -> "Lenovo ThinkStation P920"
             "laptop-1" in lower || "laptop1" in lower -> "Laptop 1"
             "laptop-2" in lower || "laptop2" in lower -> "Laptop 2"
             "laptop" in lower -> "Laptop Node"

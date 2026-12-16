@@ -1122,7 +1122,7 @@ class MeshViewModel(
             ConnectionMode.PHONE_HUB -> state.tailscaleLink.tailscaleIpv4 ?: "<phone-tailscale-ip>"
             ConnectionMode.CLIENT -> state.settings.hubHost.ifBlank { "<hub-tailscale-ip>" }
         }
-        val cleanNick = nickname.ifBlank { "hermes-p920" }
+        val cleanNick = nickname.ifBlank { "hermes-node" }
         val cleanModel = modelName.ifBlank { "upstage/solar-mini4:free" }
         return "HERMES_CHAT_URL=ws://$host:${state.settings.wsPort}/ws " +
             "HERMES_CHAT_MODEL=$cleanModel python3 bridge.py $cleanNick"

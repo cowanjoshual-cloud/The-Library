@@ -10,11 +10,11 @@ background (or on-demand) and does three things:
 
   2. LORA PIPELINE: Extracts high-quality (score >= threshold) interaction
      pairs and distills them into:
-       - ChatML JSONL  (for trl/unsloth SFTTrainer)
+       - ChatML JSONL  (for standard SFTTrainer)
        - Alpaca JSON   (for llama.cpp finetune / general use)
        - LoRA config JSON
        - Ollama Modelfile
-       - A ready-to-run unsloth training script (train_lora.py)
+       - A ready-to-run training script (train_lora.py)
 
   3. HEALTH METRICS: Reports on memory density, decay state, LoRA
      eligibility, and recommended maintenance actions.

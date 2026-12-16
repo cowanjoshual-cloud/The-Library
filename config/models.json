@@ -1,5 +1,5 @@
 {
-  "$comment": "Single source of truth for model selection. A null means: resolve from the configured provider (LIBRARY_OPENAI_COMPATIBLE_BASE_URL / LIBRARY_LIBRARIAN_MODEL, served locally by Unsloth Studio) or fall back to Ollama. The GUI panel editor writes per-panel overrides into \"panels\" (panel_id -> model string). Never put credentials in this file; they live in ~/.config/the-library/ env files on the host.",
+  "$comment": "Single source of truth for model selection. A null means: resolve from the configured provider (LIBRARY_OPENAI_COMPATIBLE_BASE_URL / LIBRARY_LIBRARIAN_MODEL, served locally or remotely by compatible inference endpoint) or fall back to Ollama. The GUI panel editor writes per-panel overrides into \"panels\" (panel_id -> model string). Never put credentials in this file; they live in ~/.config/the-library/ env files on the host.",
   "roles": {
     "universal": null,
     "router": null,

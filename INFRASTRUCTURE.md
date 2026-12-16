@@ -18,7 +18,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 | Voice and quick replies | desk/voice.js, desk/pcm.js, library_runtime/voice.py, library_runtime/concierge.py |
 | Desktop, styling and updates | desk/index.html, desk/jarvis.css, desk/jarvis.js, library_runtime/theme.py |
 | Private room, peer work | library_runtime/mesh.py, mesh/public/assets/aistudio/library_appearance.py |
-| Model selection | library_runtime/models.py, library_runtime/unsloth.py, model_defaults.py, library_parts/completion.py |
+| Model selection | library_runtime/models.py, model_defaults.py, library_parts/completion.py |
 | Host and web tools | gateway.py, library_parts/host_tools.py, file_tools.py, web_tools.py |
 | Optional isolated calculation | library_runtime/trial_child.py and isolation.py |
 | New runtime panel | library_runtime/plugins.py, live_panels/<id>.py, panels.py |
@@ -57,7 +57,7 @@ The arbiter in front of Unsloth Studio (`library_runtime/gpu_broker.py`, panel `
 
 ## Voice — the made voice
 
-The Librarian's own voice (`library_runtime/voice.py`, panel `voice`, route `POST /api/jarvis/speech`): Kokoro-82M `af_heart`+`am_adam` 50/50 blend at speed 0.9 (voice-lab/VOICE.md), served by Unsloth's audio.cpp `kokoro_tts` on CPU at 127.0.0.1:8199 — the 3090 stays free for the brain, so no GPU lease is taken. The library spawns/reuses that server (`~/.unsloth/audio.cpp/audiocpp_server`, GGUF in `~/.local/share/the-library/kokoro/`, CUDA13 libs via `LD_LIBRARY_PATH`); enumerated lists are stretched with commas before synthesis. Piper Ryan is the never-fail fallback (recorded in the voice brief on `/api/jarvis/status`). Knobs: `LIBRARY_VOICE_BACKEND=piper|kokoro` · `LIBRARY_KOKORO_SPEED` · `LIBRARY_KOKORO_PORT` · `LIBRARY_KOKORO_THREADS`.
+The Librarian's own voice (`library_runtime/voice.py`, panel `voice`, route `POST /api/jarvis/speech`): Kokoro-82M `af_heart`+`am_adam` 50/50 blend at speed 0.9 (voice-lab/VOICE.md), served by audio.cpp `kokoro_tts` on CPU at 127.0.0.1:8199 — GPU memory stays free for inference, so no GPU lease is taken. The library spawns/reuses that server (`~/.local/share/audio.cpp/audiocpp_server`, GGUF in `~/.local/share/the-library/kokoro/`, CUDA13 libs via `LD_LIBRARY_PATH`); enumerated lists are stretched with commas before synthesis. Piper Ryan is the never-fail fallback (recorded in the voice brief on `/api/jarvis/status`). Knobs: `LIBRARY_VOICE_BACKEND=piper|kokoro` · `LIBRARY_KOKORO_SPEED` · `LIBRARY_KOKORO_PORT` · `LIBRARY_KOKORO_THREADS`.
 
 ## One source tree
 

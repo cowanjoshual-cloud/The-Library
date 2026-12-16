@@ -60,88 +60,36 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     models.push(item);
   };
 
-  // 1. Probe P920 Unsloth Studio & OpenAI-compatible local ports
-  const openAiTargets: Array<{ name: string; rawUrl: string; provider: string }> = [
-    { name: "P920 Unsloth Studio", rawUrl: store.p920UnslothUrl, provider: "unsloth-p920" },
-  ];
-  for (const extra of ["http://127.0.0.1:8888/v1", "http://127.0.0.1:8000/v1", "http://127.0.0.1:1234/v1"]) {
-    if (!openAiTargets.some((t) => t.rawUrl.replace(/\/+$/, "") === extra)) {
-      openAiTargets.push({ name: `Local OpenAI (${extra})`, rawUrl: extra, provider: "local-openai" });
-    }
-  }
-
-  let p920FoundUdQ4 = false;
-  await Promise.all(
-    openAiTargets.map(async (target) => {
-      const parsed = validateEndpointUrl(target.rawUrl);
-      if (!parsed) {
-        endpoints.push({ name: target.name, url: target.rawUrl, reachable: false, count: 0 });
-        return;
-      }
-      const base = parsed.toString().replace(/\/+$/, "");
-      const headers: Record<string, string> = {};
-      if (store.providerKeys.unsloth_token) {
-        headers.Authorization = `Bearer ${store.providerKeys.unsloth_token}`;
-      }
-      const data = (await fetchJsonTimeout(`${base}/models`, headers, 1400)) as { data?: Array<{ id?: string }> } | null;
-      const list = Array.isArray(data?.data) ? data.data : [];
-      endpoints.push({ name: target.name, url: base, reachable: Boolean(data), count: list.length });
-      for (const m of list) {
-        const id = String(m?.id || "").trim();
-        if (!id) continue;
-        if (/UD-Q4_K_XL/i.test(id)) p920FoundUdQ4 = true;
-        pushModel({
-          id,
-          label: `${id} (${target.name})`,
-          provider: target.provider,
-          endpoint: base,
-          status: "reachable",
-          tier: "Local GPU · Served",
-          recommendedFor: "librarian",
-          details: `Live on ${target.name}`,
-        });
-      }
-    })
-  );
-
-  // 2. Always include the canonical P920 Unsloth UD-Q4_K_XL Librarian profile
-  if (!p920FoundUdQ4) {
-    const p920Reachable = endpoints.find((e) => e.name === "P920 Unsloth Studio")?.reachable ?? false;
+  // 1. Register custom OpenAI-compatible endpoint profile if configured
+  if (store.customModelUrl) {
     pushModel({
-      id: "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL",
-      label: "Unsloth Qwen 35B UD-Q4_K_XL (P920 Default)",
-      provider: "unsloth-p920",
-      endpoint: store.p920UnslothUrl,
-      status: p920Reachable ? "reachable" : "offline",
-      tier: "P920 Unsloth · UD-Q4_K_XL",
+      id: store.librarianModel || "custom-model",
+      label: `Custom Endpoint (${store.librarianModel || "custom-model"})`,
+      provider: "custom",
+      endpoint: store.customModelUrl,
+      status: "configured",
+      tier: "Custom Endpoint",
       recommendedFor: "librarian",
-      details: p920Reachable
-        ? `Connected at ${store.p920UnslothUrl}`
-        : `Configured for P920 (${store.p920UnslothUrl}) — currently unreachable from this runtime`,
+      details: `Configured custom API endpoint at ${store.customModelUrl}`,
     });
+    endpoints.push({ name: "Custom API Endpoint", url: store.customModelUrl, reachable: false, count: 0 });
   }
 
-  // 3. Probe Ollama
+  // 2. Register Ollama Local profile if configured
   const ollamaParsed = validateEndpointUrl(store.ollamaUrl);
   if (ollamaParsed) {
     const obase = ollamaParsed.toString().replace(/\/+$/, "");
-    const odata = (await fetchJsonTimeout(`${obase}/api/tags`, {}, 1200)) as { models?: Array<{ name?: string }> } | null;
-    const olist = Array.isArray(odata?.models) ? odata.models : [];
-    endpoints.push({ name: "Ollama Local", url: obase, reachable: Boolean(odata), count: olist.length });
-    for (const m of olist) {
-      const id = String(m?.name || "").trim();
-      if (!id) continue;
-      pushModel({
-        id: `ollama:${id}`,
-        label: `${id} (Ollama)`,
-        provider: "ollama",
-        endpoint: `${obase}/v1`,
-        status: "reachable",
-        tier: "Local Ollama · Served",
-        recommendedFor: "librarian",
-        details: `Served by Ollama at ${obase}`,
-      });
-    }
+    endpoints.push({ name: "Ollama Local", url: obase, reachable: false, count: 0 });
+    pushModel({
+      id: "ollama:llama3",
+      label: "Llama 3 (Ollama Local)",
+      provider: "ollama",
+      endpoint: `${obase}/v1`,
+      status: "configured",
+      tier: "Local Ollama · Profile",
+      recommendedFor: "librarian",
+      details: `Configured Ollama at ${obase}`,
+    });
   }
 
   // 4. Google Gemini Free-Tier Smart Router Pool (Jarvis + optional Librarian fallback)
@@ -309,7 +257,7 @@ export async function callLibrarianModel(
   usedFallback: boolean;
   fallbackReason?: string;
 }> {
-  const selected = (store.librarianModel || "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL").trim();
+  const selected = (store.librarianModel || "gemini-4-hydrogen").trim();
 
   // Direct Google Gemini choice
   if (selected.startsWith("gemini-")) {
@@ -358,25 +306,31 @@ export async function callLibrarianModel(
     }
   }
 
-  // Default: P920 Unsloth Studio / OpenAI-compatible (e.g. unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL)
-  if (selected !== "local-librarian") {
+  // Custom OpenAI-compatible endpoint route if configured
+  if (store.customModelUrl && selected !== "local-librarian") {
     try {
       const text = await callOpenAiCompatible(
-        store.p920UnslothUrl,
-        store.providerKeys.unsloth_token || "",
+        store.customModelUrl,
+        store.providerKeys.custom_token || "",
         selected,
         systemInstruction,
         prompt,
         3500
       );
-      return { text, model: selected, provider: "unsloth-p920", usedFallback: false };
+      return { text, model: selected, provider: "custom-endpoint", usedFallback: false };
     } catch (err) {
-      const reason = `P920 Unsloth (${store.p920UnslothUrl}) unreachable: ${(err as Error).message}`;
+      const reason = `Custom endpoint (${store.customModelUrl}) unreachable: ${(err as Error).message}`;
       return await fallbackLibrarianIfAllowed(store, selected, reason, systemInstruction, prompt);
     }
   }
 
-  return { text: "", model: "local-librarian", provider: "local", usedFallback: false };
+  return await fallbackLibrarianIfAllowed(
+    store,
+    selected,
+    `No custom endpoint configured for model "${selected}"`,
+    systemInstruction,
+    prompt
+  );
 }
 
 async function fallbackLibrarianIfAllowed(
@@ -407,7 +361,7 @@ async function fallbackLibrarianIfAllowed(
           return {
             text: out,
             model: `${selected} (fallback: gemini-4-hydrogen)`,
-            provider: "unsloth-p920->google",
+            provider: "fallback->google",
             usedFallback: true,
             fallbackReason: reason,
           };

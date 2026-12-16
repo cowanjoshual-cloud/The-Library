@@ -120,12 +120,12 @@ def test_touch_never_raises_on_broken_path(tmp_path):
 
 # ------------------------------------------------------------------ promises
 
-def test_promises_from_letters_to_josh(tmp_path, monkeypatch):
+def test_promises_from_letters_to_operator(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
     monkeypatch.setenv("LIBRARY_LETTERS_TELEGRAM", "0")
     (tmp_path / "library" / "letters").mkdir(parents=True)
-    make_letter(tmp_path, to="Josh", subject="The reading chair")
-    make_letter(tmp_path, to="Jarvis", subject="Not for Josh")
+    make_letter(tmp_path, to="Operator", subject="The reading chair")
+    make_letter(tmp_path, to="Jarvis", subject="Not for Operator")
     cont = make_cont(tmp_path)
     cont.touch({"beat": 1, "state": "idle", "reason": "quiet"}, sig={})
     promises = cont.read()["promises"]

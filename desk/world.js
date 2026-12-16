@@ -2608,7 +2608,7 @@ async function refreshLibrarianWorkspace() {
   const d = await getJSON("/api/librarian/chat");
   const meta = $("#librarianModelMeta");
   if (meta) {
-    meta.textContent = `Model: ${d.model} · P920 Endpoint: ${d.p920UnslothUrl || "local"}`;
+    meta.textContent = `Model: ${d.model}`;
   }
   await populateLibrarianModelSelect(d.model);
   const log = $("#librarianLog");

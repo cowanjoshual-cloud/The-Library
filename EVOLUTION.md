@@ -16,10 +16,10 @@ writes, and upgrades that compound.
    shipped — they are not the development. Three tests written and no new
    capability = you're polishing, stop and move on. A bookkeeping-only run
    (log lines, backlog edits, no shipped capability) does not count as a run.
-4. **Josh in the loop.** Every run must ship something Josh can see, use, or
-   read — a room, a shelf, a letter, a behavior he'd notice. Self-referential
+4. **Operator in the loop.** Every run must ship something the operator can see, use, or
+   read — a room, a shelf, a letter, a behavior noticed. Self-referential
    housekeeping about the library's own housekeeping is noise, not progress.
-5. Edit in `/home/josh/The-Library` (the repo). Deploy = copy changed files to
+5. Edit in repository. Deploy = copy changed files to
    `~/library_project` (runtime copy the service runs), then
    `systemctl --user restart the-library.service`, then verify:
    - `curl -s http://127.0.0.1:8765/ | grep -c scene` ≥ 1

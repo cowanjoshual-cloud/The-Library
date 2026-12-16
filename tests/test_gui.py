@@ -82,7 +82,7 @@ def test_allowed_hosts_extend_local_boundary(monkeypatch):
     """LIBRARY_ALLOWED_HOSTS (e.g. the host's Tailscale IP/name) lets the
     operator open the GUI from another of their own machines; anything
     not listed — and loopback-only default — still gets the 403."""
-    monkeypatch.setenv("LIBRARY_ALLOWED_HOSTS", "100.126.80.45, josh-thinkstation-p920.tail595215.ts.net")
-    assert client.get("/", headers={"Host": "100.126.80.45:8765"}).status_code == 200
-    assert client.get("/", headers={"Host": "josh-thinkstation-p920.tail595215.ts.net:8765"}).status_code == 200
+    monkeypatch.setenv("LIBRARY_ALLOWED_HOSTS", "100.64.0.1, workstation.my-tailnet.ts.net")
+    assert client.get("/", headers={"Host": "100.64.0.1:8765"}).status_code == 200
+    assert client.get("/", headers={"Host": "workstation.my-tailnet.ts.net:8765"}).status_code == 200
     assert client.get("/", headers={"Host": "external.example"}).status_code == 403

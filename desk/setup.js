@@ -1,6 +1,6 @@
 /* Shared First-Run Welcome & Served-LLM Setup Wizard */
 (function () {
-  const DEFAULT_LIBRARIAN_MODEL = "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL";
+  const DEFAULT_LIBRARIAN_MODEL = "gemini-4-hydrogen";
   const STATE = {
     step: 1,
     status: null,
@@ -51,35 +51,23 @@
           <!-- Step 1: Operator Name -->
           <div id="libSetupStep1">
             <p class="lib-setup-lead">
-              Before opening the stacks, tell Jarvis and The Librarian what to call you. Next, we will scan for served LLMs (such as Unsloth UD-Q4_K_XL on P920, Ollama, and Google Gemini free-tier models) so you can configure your assistants.
+              Before opening the stacks, tell Jarvis and The Librarian what to call you. Then select your Librarian model and configure your assistant preferences.
             </p>
             <div class="lib-setup-card" style="margin-top:14px;">
               <label class="lib-setup-label">
                 <span>YOUR NAME</span>
-                <input id="setupUserName" class="lib-setup-input" type="text" placeholder="Your name (e.g. Josh)" autocomplete="name"/>
+                <input id="setupUserName" class="lib-setup-input" type="text" placeholder="Your name (e.g. Operator)" autocomplete="name"/>
               </label>
             </div>
           </div>
 
-          <!-- Step 2: Served LLM Scan, Model Selection, Router & Provider Keys -->
+          <!-- Step 2: Librarian Model & Jarvis Router Selection -->
           <div id="libSetupStep2" hidden>
             <div class="lib-setup-card">
               <div class="lib-setup-card-head">
                 <div>
-                  <div class="lib-setup-card-title">DISCOVERED SERVED LLMs</div>
-                  <div class="lib-setup-card-sub" id="setupScanSummary">Scanning P920 Unsloth, Ollama, and free-tier pools…</div>
-                </div>
-                <button id="setupScanBtn" type="button" class="lib-setup-btn secondary compact">Scan Served LLMs</button>
-              </div>
-              <div id="setupEndpointsBar" class="lib-setup-endpoints"></div>
-              <div id="setupDiscoveredList" class="lib-setup-list"></div>
-            </div>
-
-            <div class="lib-setup-card">
-              <div class="lib-setup-card-head">
-                <div>
                   <div class="lib-setup-card-title">THE LIBRARIAN · WORKROOM & CODE VERIFIER</div>
-                  <div class="lib-setup-card-sub">Separate model from Jarvis; verifies all Jarvis code proposals before they go live.</div>
+                  <div class="lib-setup-card-sub">Choose your dedicated Librarian model for deep synthesis and code verification.</div>
                 </div>
               </div>
               <div class="lib-setup-grid2">
@@ -89,23 +77,7 @@
                 </label>
                 <label class="lib-setup-label">
                   <span>CUSTOM / OVERRIDE MODEL ID</span>
-                  <input id="setupLibrarianModel" class="lib-setup-input" type="text" placeholder="${DEFAULT_LIBRARIAN_MODEL}"/>
-                </label>
-              </div>
-              <div class="lib-setup-grid2">
-                <label class="lib-setup-label">
-                  <span>P920 UNSLOTH ENDPOINT URL</span>
-                  <input id="setupP920Url" class="lib-setup-input" type="url" placeholder="http://127.0.0.1:8888/v1"/>
-                </label>
-                <label class="lib-setup-label">
-                  <span>OLLAMA ENDPOINT URL</span>
-                  <input id="setupOllamaUrl" class="lib-setup-input" type="url" placeholder="http://127.0.0.1:11434"/>
-                </label>
-              </div>
-              <div class="lib-setup-check-row">
-                <label>
-                  <input id="setupLibFallback" type="checkbox" checked/>
-                  <span>Fall back to Gemini if P920 local endpoint is unreachable</span>
+                  <input id="setupLibrarianModel" class="lib-setup-input" type="text" placeholder="e.g. gemini-4-hydrogen or custom-model"/>
                 </label>
               </div>
             </div>
@@ -122,11 +94,15 @@
             </div>
 
             <details class="lib-setup-card lib-setup-details">
-              <summary>Optional Local & Third-Party Provider Keys (stored server-side only)</summary>
+              <summary>Optional Custom Endpoint &amp; Provider Keys (stored server-side only)</summary>
               <div class="lib-setup-grid2" style="margin-top:10px;">
                 <label class="lib-setup-label">
-                  <span>P920 UNSLOTH BEARER TOKEN</span>
-                  <input id="key_unsloth_token" class="lib-setup-input" type="password" autocomplete="off" placeholder="Optional token"/>
+                  <span>CUSTOM OPENAI-COMPATIBLE URL</span>
+                  <input id="setupCustomUrl" class="lib-setup-input" type="text" placeholder="http://127.0.0.1:8000/v1"/>
+                </label>
+                <label class="lib-setup-label">
+                  <span>CUSTOM API BEARER TOKEN</span>
+                  <input id="key_custom_token" class="lib-setup-input" type="password" autocomplete="off" placeholder="Optional token"/>
                 </label>
                 <label class="lib-setup-label">
                   <span>OPENROUTER API KEY</span>
@@ -173,7 +149,8 @@
       showStep(2);
       runDiscovery();
     };
-    wrap.querySelector("#setupScanBtn").onclick = () => runDiscovery();
+    const scanBtn = wrap.querySelector("#setupScanBtn");
+    if (scanBtn) scanBtn.onclick = () => runDiscovery();
     wrap.querySelector("#setupFinishBtn").onclick = () => submitSetup();
     wrap.querySelector("#setupLibrarianSelect").onchange = (e) => {
       if (e.target.value) wrap.querySelector("#setupLibrarianModel").value = e.target.value;
@@ -209,7 +186,7 @@
 
   function collectKeys() {
     const keys = {};
-    for (const k of ["unsloth_token", "openrouter", "groq", "cerebras", "mistral", "nous"]) {
+    for (const k of ["custom_token", "openrouter", "groq", "cerebras", "mistral", "nous"]) {
       const el = document.getElementById("key_" + k);
       if (el && el.value.trim()) keys[k] = el.value.trim();
     }
@@ -250,7 +227,9 @@
       seen.add(id);
       opts.push({ id, label });
     };
-    addOpt(DEFAULT_LIBRARIAN_MODEL, `P920 Unsloth UD-Q4_K_XL (${DEFAULT_LIBRARIAN_MODEL})`);
+    addOpt(DEFAULT_LIBRARIAN_MODEL, `Gemini 4 Hydrogen (Default)`);
+    addOpt("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite");
+    addOpt("gemini-4-live", "Gemini 4 Live");
     for (const m of STATE.discoveredModels) {
       addOpt(m.id, `${m.label || m.id} · ${m.provider}`);
     }
@@ -324,15 +303,15 @@
       scanBtn.disabled = true;
       scanBtn.textContent = "Scanning…";
     }
-    if (sum) sum.textContent = "Scanning P920 Unsloth, local OpenAI servers, Ollama, and Google Gemini free router…";
+    if (sum) sum.textContent = "Scanning local and cloud endpoints, Ollama, and Google Gemini free router…";
     try {
-      const p920Url = document.getElementById("setupP920Url")?.value.trim();
+      const customUrl = document.getElementById("setupCustomUrl")?.value.trim();
       const ollamaUrl = document.getElementById("setupOllamaUrl")?.value.trim();
       const r = await fetch("/api/setup/discover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          p920UnslothUrl: p920Url || undefined,
+          customModelUrl: customUrl || undefined,
           ollamaUrl: ollamaUrl || undefined,
           keys: collectKeys(),
         }),
@@ -367,12 +346,12 @@
     if (overwriteInputs) {
       const u = document.getElementById("setupUserName");
       const lm = document.getElementById("setupLibrarianModel");
-      const p9 = document.getElementById("setupP920Url");
+      const cu = document.getElementById("setupCustomUrl");
       const ol = document.getElementById("setupOllamaUrl");
       const fb = document.getElementById("setupLibFallback");
       if (u && st.userName) u.value = st.userName;
       if (lm) lm.value = st.librarianModel || DEFAULT_LIBRARIAN_MODEL;
-      if (p9) p9.value = st.p920UnslothUrl || "http://127.0.0.1:8888/v1";
+      if (cu) cu.value = st.customModelUrl || "";
       if (ol) ol.value = st.ollamaUrl || "http://127.0.0.1:11434";
       if (fb) fb.checked = st.librarianFallbackGemini !== false;
     }
@@ -409,9 +388,9 @@
       fin.textContent = "Saving…";
     }
     try {
-      const userName = document.getElementById("setupUserName")?.value.trim() || "Josh";
+      const userName = document.getElementById("setupUserName")?.value.trim() || "Operator";
       const librarianModel = document.getElementById("setupLibrarianModel")?.value.trim() || DEFAULT_LIBRARIAN_MODEL;
-      const p920UnslothUrl = document.getElementById("setupP920Url")?.value.trim() || "http://127.0.0.1:8888/v1";
+      const customModelUrl = document.getElementById("setupCustomUrl")?.value.trim() || "";
       const ollamaUrl = document.getElementById("setupOllamaUrl")?.value.trim() || "http://127.0.0.1:11434";
       const librarianFallbackGemini = Boolean(document.getElementById("setupLibFallback")?.checked);
       const enabledRouterModels = Array.from(document.querySelectorAll(".setup-router-chk"))
@@ -424,7 +403,7 @@
         body: JSON.stringify({
           userName,
           librarianModel,
-          p920UnslothUrl,
+          customModelUrl,
           ollamaUrl,
           librarianFallbackGemini,
           enabledRouterModels,

@@ -59,7 +59,7 @@ These are recent arXiv preprints and their reported results are authors' evaluat
 
 ## Current code audit and task-level diagnostic
 
-Audited checkout: P920 `/home/josh/library_project`, branch `main`, remote `cowanjoshual-cloud/the-library`. The remote exposes only `main`. A historical local `master` ref remains in the checkout and is not an upstream branch. No Library application process was running during inspection, so behavior claims below are code-path findings plus isolated temporary-store diagnostics, not a live application smoke test. The host has Qwen4 served by a separate llama.cpp process; no inference request was sent during this audit.
+Audited checkout: Workstation checkout, branch `main`, repository `The-Library`. No Library application process was running during inspection, so behavior claims below are code-path findings plus isolated temporary-store diagnostics, not a live application smoke test. The host has model inference served separately; no inference request was sent during this audit.
 
 The actual memory path has four channels: (1) raw episode folios in Markdown plus JSON, (2) a CPU TF-IDF index over folio text, (3) an append-only typed-claim ledger, and (4) SQLite/FTS document retrieval. Normal episode recall does not traverse the legacy associative graph. Explicit memory commands create candidate claims; confirmation is manual. The Memory panel currently combines five episode results, five claim results, and five document results as separate lists. There is no shared cross-channel reranker, query intent parser, learned embedding retriever, model-based memory writer, persistent intention lifecycle, or dependency graph for procedures and derived claims.
 

@@ -282,7 +282,7 @@ using what when where which how why who whom does do did not no nor
 
 _PREFIX_RES = (
     re.compile(r"^idle initiative \d{4}-\d{2}-\d{2}\.?\s*", re.I),
-    re.compile(r"^for the librarian from josh\s*(?:\(via [^)]*\))?\s*[-–—:]?\s*", re.I),
+    re.compile(r"^for the librarian from [^\s\-–—:]+\s*(?:\(via [^)]*\))?\s*[-–—:]?\s*", re.I),
     re.compile(r"^[-–—:]?\s*(?:re-?filed|re-?try(?:\s+of\s+job\s+[0-9a-f]+)?"
                r"|a3\s+retry|b3\s+retry|d2\s+retry|priority\s+fix)\b[\s,:–—-]*", re.I),
 )

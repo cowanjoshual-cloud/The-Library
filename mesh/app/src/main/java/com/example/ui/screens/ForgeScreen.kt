@@ -657,7 +657,7 @@ private fun AddRuleDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var keyword by remember { mutableStateOf("") }
-    var target by remember { mutableStateOf("hermes-p920") }
+    var target by remember { mutableStateOf("hermes-node") }
     var payload by remember { mutableStateOf("Analyze this and reply concisely") }
     var actionType by remember { mutableStateOf("FORWARD_TO_AGENT") }
 

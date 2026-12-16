@@ -82,15 +82,15 @@ def _fixture(root):
         "body": "Ground the letters in real facts. The zeppelin anecdote "
                 "must cite a record."}))
     _write(os.path.join(lib, "letters", "letter_l2.json"), json.dumps({
-        "id": "L2", "letter_type": "reply", "from": "Librarian", "to": "Josh",
+        "id": "L2", "letter_type": "reply", "from": "Librarian", "to": "Operator",
         "subject": "Re: Morning letter grounding", "status": "delivered",
         "created_at": "2026-12-14T07:30:00", "thread_id": "L1",
         "body": "Grounded. Every claim now cites."}))
 
     mem = [
         {"at": "2026-12-13T12:00:00", "op": "add", "memory_id": "m1",
-         "record": {"claim_key": "josh-main-machine",
-                    "content": "Josh's main machine is the P920."}},
+         "record": {"claim_key": "operator-main-machine",
+                    "content": "The operator machine is workstation-1."}},
         {"at": "2026-12-14T06:00:00", "op": "change", "memory_id": "m2",
          "record": {"claim_key": "library-brain",
                     "content": "The library brain is local Q8."}},
@@ -103,8 +103,8 @@ def _fixture(root):
            "# Hey there, I'm researching\n\nA folio about magnetic tape "
            "archives and slow memory.\n")
     _write(os.path.join(lib, "entries",
-                         "entry_20261214_090000_for_the_librarian_from_josh.md"),
-           "# For the Librarian from Josh\n\nFiled work for the Librarian.\n")
+                         "entry_20261214_090000_for_the_librarian_from_operator.md"),
+           "# For the Librarian from Operator\n\nFiled work for the Librarian.\n")
 
     _write(os.path.join(lib, "knowledge", "conversation.md"),
            "# Conversation\n\nFolios compiled by domain. Magnetic tape "
@@ -238,7 +238,7 @@ def test_ledger_entries(client):
     d = client.get("/api/shelves/ledger/entries").json()
     assert d["total"] == 2
     assert d["entries"][0]["fields"]["op"] == "change"
-    assert d["entries"][1]["fields"]["claim_key"] == "josh-main-machine"
+    assert d["entries"][1]["fields"]["claim_key"] == "operator-main-machine"
     assert d["entries"][1]["source"]["line"] is not None
 
 

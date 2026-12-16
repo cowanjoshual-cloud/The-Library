@@ -54,7 +54,7 @@ function getSetupStatusPayload() {
   return {
     setupCompleted: store.setupCompleted,
     userName: store.userName,
-    p920UnslothUrl: store.p920UnslothUrl,
+    customModelUrl: store.customModelUrl,
     ollamaUrl: store.ollamaUrl,
     librarianModel: store.librarianModel,
     librarianFallbackGemini: store.librarianFallbackGemini,
@@ -459,8 +459,8 @@ async function executePanelById(
       }
 
       case "gpu": {
-        resultData = { lease: store.gpuLease, p920_unsloth_url: store.p920UnslothUrl, librarian_model: store.librarianModel };
-        functioning = "Checked GPU broker and P920 model lease status.";
+        resultData = { lease: store.gpuLease, custom_model_url: store.customModelUrl, librarian_model: store.librarianModel };
+        functioning = "Checked GPU broker and model lease status.";
         break;
       }
 
@@ -1142,13 +1142,13 @@ app.get("/api/setup/status", (_req, res) => {
 
 app.post("/api/setup/discover", async (req, res) => {
   const data = req.body || {};
-  if (typeof data.p920UnslothUrl === "string" && data.p920UnslothUrl.trim()) {
-    const parsed = validateEndpointUrl(data.p920UnslothUrl);
+  if (typeof data.customModelUrl === "string" && data.customModelUrl.trim()) {
+    const parsed = validateEndpointUrl(data.customModelUrl);
     if (!parsed) {
-      res.status(400).json({ error: "Invalid P920 Unsloth URL (must be public/LAN http or https)" });
+      res.status(400).json({ error: "Invalid custom endpoint URL (must be public/LAN http or https)" });
       return;
     }
-    store.p920UnslothUrl = parsed.toString().replace(/\/+$/, "");
+    store.customModelUrl = parsed.toString().replace(/\/+$/, "");
   }
   if (typeof data.ollamaUrl === "string" && data.ollamaUrl.trim()) {
     const parsed = validateEndpointUrl(data.ollamaUrl);
@@ -1159,7 +1159,7 @@ app.post("/api/setup/discover", async (req, res) => {
     store.ollamaUrl = parsed.toString().replace(/\/+$/, "");
   }
   if (data.keys && typeof data.keys === "object") {
-    for (const k of ["unsloth_token", "openrouter", "groq", "cerebras", "mistral", "nous"]) {
+    for (const k of ["custom_token", "openrouter", "groq", "cerebras", "mistral", "nous"]) {
       const val = (data.keys as Record<string, unknown>)[k];
       if (typeof val === "string" && val.trim()) {
         store.providerKeys[k] = val.trim();
@@ -1180,14 +1180,14 @@ app.post("/api/setup/complete", async (req, res) => {
     store.userName = userName;
     // Personalize unread welcome morning letter recipient
     for (const l of store.letters.values()) {
-      if (l.from === "Librarian" && (l.to === "Josh" || !l.to)) {
+      if (l.from === "Librarian" && (l.to === "Operator" || !l.to)) {
         l.to = userName;
       }
     }
   }
-  if (typeof data.p920UnslothUrl === "string" && data.p920UnslothUrl.trim()) {
-    const parsed = validateEndpointUrl(data.p920UnslothUrl);
-    if (parsed) store.p920UnslothUrl = parsed.toString().replace(/\/+$/, "");
+  if (typeof data.customModelUrl === "string" && data.customModelUrl.trim()) {
+    const parsed = validateEndpointUrl(data.customModelUrl);
+    if (parsed) store.customModelUrl = parsed.toString().replace(/\/+$/, "");
   }
   if (typeof data.ollamaUrl === "string" && data.ollamaUrl.trim()) {
     const parsed = validateEndpointUrl(data.ollamaUrl);
@@ -1201,7 +1201,7 @@ app.post("/api/setup/complete", async (req, res) => {
     store.librarianFallbackGemini = data.librarianFallbackGemini;
   }
   if (data.keys && typeof data.keys === "object") {
-    for (const k of ["unsloth_token", "openrouter", "groq", "cerebras", "mistral", "nous"]) {
+    for (const k of ["custom_token", "openrouter", "groq", "cerebras", "mistral", "nous"]) {
       const val = (data.keys as Record<string, unknown>)[k];
       if (typeof val === "string" && val.trim()) {
         store.providerKeys[k] = val.trim();
@@ -1427,7 +1427,7 @@ app.post("/api/jarvis/router", (req, res) => {
 app.get("/api/librarian/chat", (_req, res) => {
   res.json({
     model: store.librarianModel,
-    p920UnslothUrl: store.p920UnslothUrl,
+    customModelUrl: store.customModelUrl,
     history: store.librarianConversation.slice(-30),
     verifications: store.verifications,
   });
@@ -1514,7 +1514,7 @@ app.get("/api/jarvis/status", (_req, res) => {
     },
     gpu: {
       enabled: false,
-      profile: "p920-unsloth",
+      profile: "custom-endpoint",
       lease: store.gpuLease,
       resident_since: null,
       loaded_now: [store.librarianModel],
@@ -1762,7 +1762,7 @@ app.post("/api/letters/send", async (req, res) => {
     res.status(400).json({ error: "A letter needs a body." });
     return;
   }
-  const sender = String(req.body?.sender || req.body?.from || "Josh");
+  const sender = String(req.body?.sender || req.body?.from || "Operator");
   const to = String(req.body?.to || "Librarian");
   const subject = String(req.body?.subject || "Note to the Librarian").trim();
   const threadId = req.body?.thread_id ? String(req.body.thread_id) : store.newId("thread");
@@ -1839,7 +1839,7 @@ app.post("/api/letters/reply", async (req, res) => {
     thread_id: String(req.body?.thread_id || store.newId("thread")),
     reply_to: Array.isArray(req.body?.letter_ids) ? req.body.letter_ids.map(String) : [],
     from: "Librarian",
-    to: "Josh",
+    to: store.userName || "Operator",
     subject: "Re: your letters",
     body,
     status: "unread",

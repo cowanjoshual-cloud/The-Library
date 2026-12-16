@@ -26,7 +26,7 @@ let chosenLetter = null;
 let renderedMailbox = '';
 let jarvisHistory = [];
 let librarianHistory = [];
-let currentLibrarianModel = 'unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL';
+let currentLibrarianModel = 'gemini-4-hydrogen';
 let currentRouterSnap = null;
 const requested = new Set();
 const announced = new Set();
@@ -349,7 +349,7 @@ async function sendLetterReply(event) {
     const response = await fetch('/api/letters/send', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
-        from: 'Josh', to: form.dataset.to || 'Librarian',
+        from: 'Operator', to: form.dataset.to || 'Librarian',
         subject: 'Re: ' + (form.dataset.subject || 'your letters'),
         body, thread_id: form.dataset.thread || undefined,
         reply_to: form.dataset.reply ? [form.dataset.reply] : undefined

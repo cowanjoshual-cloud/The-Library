@@ -133,13 +133,13 @@ def test_unrelated_folio_and_rerun_dedup(tmp_path):
 def test_new_path_against_stale_slot(tmp_path):
     ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
     claim = ledger.propose(
-        "The Library service unit lives at /home/josh/.config/systemd/user/old-library.service.",
+        "The Library service unit lives at /home/user/.config/systemd/user/old-library.service.",
         source_refs=["folio:old-unit"], claim_key="library.service.path", tags=["library"],
     )
     ledger.confirm(claim["id"])
     folios = [_folio(
         "The Library service unit now lives at "
-        "/home/josh/.config/systemd/user/the-library.service on this host."
+        "/home/user/.config/systemd/user/the-library.service on this host."
     )]
     report = run_sleep_consolidation(ledger, folios)
     assert report["proposed"] == 1

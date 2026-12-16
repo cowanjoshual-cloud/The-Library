@@ -26,12 +26,12 @@ New devices default to Observe. Model output and remote messages are proposals, 
 
 ## Device identity and enrollment protocol
 
-The accepted protocol direction is recorded in [ADR-005](DECISIONS.md#adr-005-p920-owned-device-enrollment-and-cryptographic-identity).
+The accepted protocol direction is recorded in [ADR-005](DECISIONS.md#adr-005-host-owned-device-enrollment-and-cryptographic-identity).
 
 1. A node generates a stable random device ID and a P-256 signing key locally. Its private key remains non-exportable in Android Keystore or an equivalent OS-protected store.
-2. The operator starts pairing from the P920. The P920 issues a high-entropy, short-lived, single-use pairing secret and displays it for out-of-band transfer.
-3. The new node submits its device ID and public key over authenticated TLS, proving possession of the private key. Pairing is rate-limited and expires. The P920 operator confirms the device and assigns scopes.
-4. The P920 stores the public key, device ID, certificate/fingerprint, scopes, enrollment timestamp, protocol version and revocation state in a durable registry.
+2. The operator starts pairing from the host coordinator. The host issues a high-entropy, short-lived, single-use pairing secret and displays it for out-of-band transfer.
+3. The new node submits its device ID and public key over authenticated TLS, proving possession of the private key. Pairing is rate-limited and expires. The operator confirms the device and assigns scopes.
+4. The host coordinator stores the public key, device ID, certificate/fingerprint, scopes, enrollment timestamp, protocol version and revocation state in a durable registry.
 5. Each later connection validates the server identity and performs a fresh challenge-response. The server supplies a cryptographically random nonce; the client signs a domain-separated transcript binding protocol version, server ID, device ID, nonce, connection purpose and expiry. The nonce is single-use.
 6. The authenticated connection identity, not packet-supplied sender/name fields, becomes the sender identity for authorization and audit.
 

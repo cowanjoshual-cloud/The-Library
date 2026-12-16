@@ -174,10 +174,10 @@ The mobile UI should be a control surface for the coordinator, not the only plac
 
 ## Decisions already settled before implementing Phase 1
 
-- P920 is the sole primary coordinator and enrollment authority. There is no automatic coordinator election or multi-master enrollment.
-- Firebase is synchronization infrastructure, not mesh authority; local P920 operation must continue when cloud services are unavailable.
-- Device enrollment is operator-approved and P920-owned. Device identity is a stable cryptographic key, not a nickname, hostname or IP address.
+- The host coordinator workstation is the primary coordinator and enrollment authority. There is no automatic coordinator election or multi-master enrollment.
+- Firebase is synchronization infrastructure, not mesh authority; local host operation must continue when cloud services are unavailable.
+- Device enrollment is operator-approved and coordinator-owned. Device identity is a stable cryptographic key, not a nickname, hostname or IP address.
 - New nodes default to Observe. Execute and Admin scopes are explicit grants; high-impact actions require operator approval.
 - Private agent memory and local files are not shared by default. Project data leaves a device only under an explicit sharing scope.
 
-See [ADR-005](DECISIONS.md#adr-005-p920-owned-device-enrollment-and-cryptographic-identity) and [SECURITY.md](SECURITY.md) for the protocol and threat model.
+See [ADR-005](DECISIONS.md#adr-005-host-owned-device-enrollment-and-cryptographic-identity) and [SECURITY.md](SECURITY.md) for the protocol and threat model.

@@ -11,9 +11,9 @@ def test_tilde_expands_with_host_access(tmp_path, monkeypatch):
 
 
 def test_unsloth_ready_regardless_of_loaded_model(monkeypatch):
-    # Follow-loaded (Josh, 2026-12-15): the Librarian points at Unsloth
+    # Follow-loaded: the Librarian points at inference server
     # regardless of which model is loaded — a pinned env model/quant that
-    # differs from Studio's loaded model must NOT block readiness; only
+    # differs from server's loaded model must NOT block readiness; only
     # "nothing loaded" (or no base URL) waits.
     from io import BytesIO
     from library_runtime import unsloth
@@ -21,10 +21,10 @@ def test_unsloth_ready_regardless_of_loaded_model(monkeypatch):
     monkeypatch.setenv("LIBRARY_UNSLOTH", "1")
     monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL","some-pinned-model")
     monkeypatch.setenv("LIBRARY_QUANT","Q8_0")
-    monkeypatch.setattr(unsloth,"urlopen",lambda *a,**k:BytesIO(b'{"loaded":["other"],"gguf_variant":"UD-Q4_K_XL"}'))
+    monkeypatch.setattr(unsloth,"urlopen",lambda *a,**k:BytesIO(b'{"loaded":["other"],"gguf_variant":"Q4_K_M"}'))
     ready, why = unsloth.ready()
     assert ready and "other" in why
-    monkeypatch.setattr(unsloth,"urlopen",lambda *a,**k:BytesIO(b'{"loaded":[],"gguf_variant":"UD-Q4_K_XL"}'))
+    monkeypatch.setattr(unsloth,"urlopen",lambda *a,**k:BytesIO(b'{"loaded":[],"gguf_variant":"Q4_K_M"}'))
     assert not unsloth.ready()[0]
     # A generation (diffusion) model loaded in Studio must NOT be served
     # to the Librarian: readiness waits (paused, not failed) because

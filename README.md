@@ -40,7 +40,7 @@ The CLI and underlying compatibility router remain available for existing integr
 Use Python 3.12 on the host. Configure [model providers](MODEL_GUIDE.md) before using Jarvis. Keep settings and credentials off GitHub.
 
 ```bash
-git clone https://github.com/cowanjoshual-cloud/The-Library.git
+git clone https://github.com/example/The-Library.git
 cd The-Library
 python3 -m venv .venv
 source .venv/bin/activate

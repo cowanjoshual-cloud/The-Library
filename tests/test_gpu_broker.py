@@ -17,7 +17,7 @@ def test_acquire_release_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL", "")
     broker = GpuBroker(str(tmp_path / "gpu.json"))
     assert broker.active_lease() is None
-    result = broker.acquire("flux-panel", model="unsloth/flux-3-image-klein-FP8")
+    result = broker.acquire("flux-panel", model="flux-image-model-fp8")
     assert result["granted"]
     lease = broker.active_lease()
     assert lease["holder"] == "flux-panel"
@@ -157,7 +157,7 @@ def test_desk_pauses_on_lease_and_resumes_after_release(tmp_path, monkeypatch):
                             deadline_s=100)
     deadline_before = desk.store.get(job["id"])["deadline"]
 
-    desk.broker.acquire("flux-panel", model="unsloth/flux-3-image-klein-FP8")
+    desk.broker.acquire("flux-panel", model="flux-image-model-fp8")
     # Simulate 60 seconds of generation pause since the lease began.
     desk.broker._state["grant"] = time.time() - 60
     assert desk._loop_once() is True

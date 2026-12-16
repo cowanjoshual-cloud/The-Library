@@ -34,7 +34,7 @@ def scan():
     for name in ("groq", "cerebras", "mistral", "ollama-cloud"):
         loaders[name] = lambda name=name: additional(name)
     rows = [row("google", MODEL, "Jarvis", "65k tokens/min on Free, RPM and RPD not set", RATE),
-            row("unsloth", os.getenv("LIBRARY_LIBRARIAN_MODEL", "local"), "Librarian", "Host", "Local")]
+            row("local", os.getenv("LIBRARY_LIBRARIAN_MODEL", "gemini-4-hydrogen"), "Librarian", "Host", "Configured")]
     errors = {}
     with ThreadPoolExecutor(max_workers=7) as pool:
         pending = {k: pool.submit(fn) for k, fn in loaders.items()}

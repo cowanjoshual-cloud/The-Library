@@ -49,7 +49,7 @@ class MeshIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(files.cleanup)
         directory = Path(files.name)
         loop = asyncio.get_running_loop()
-        names = ("p920", "home", "greenhouse", "fourth")
+        names = ("primary", "home", "greenhouse", "fourth")
         self.operator_token = "o" * 48
         self.agent_token = "g" * 48
         identities = {"operator": sha256(self.operator_token.encode()).hexdigest(),
@@ -136,36 +136,36 @@ class MeshIntegrationTests(unittest.IsolatedAsyncioTestCase):
         return socket
 
     async def test_four_hosts_failover_catchup_and_direct_isolation(self):
-        operator = await self.join_bridge("p920", "operator", self.operator_token)
+        operator = await self.join_bridge("primary", "operator", self.operator_token)
         greenhouse = await self.join_bridge("greenhouse", "hermes-greenhouse", self.agent_token)
         fourth = await self.join_bridge("fourth", "observer")
-        p920_browser = await self.open_browser("p920")
-        await p920_browser.send(json.dumps({"sender": "operator", "target": "@all", "body": "before outage"}))
-        public = await receive(p920_browser, lambda m: m.get("body") == "before outage")
+        primary_browser = await self.open_browser("primary")
+        await primary_browser.send(json.dumps({"sender": "operator", "target": "@all", "body": "before outage"}))
+        public = await receive(primary_browser, lambda m: m.get("body") == "before outage")
 
-        # Catch-up: every peer replicates the public transcript off p920, and
+        # Catch-up: every peer replicates the public transcript off primary, and
         # a second sync round is a no-op (idempotent by message id, cursor stable).
         for node in ("home", "greenhouse", "fourth"):
             room = self.rooms[node]
-            await room.sync_peer("p920", room.peers["p920"])
-            cursor = room.history.get_peer_cursor("p920")
-            await room.sync_peer("p920", room.peers["p920"])
+            await room.sync_peer("primary", room.peers["primary"])
+            cursor = room.history.get_peer_cursor("primary")
+            await room.sync_peer("primary", room.peers["primary"])
             self.assertEqual(1, self.stored_count(node, public["id"]))
-            self.assertEqual(cursor, room.history.get_peer_cursor("p920"))
+            self.assertEqual(cursor, room.history.get_peer_cursor("primary"))
             self.assertIn("before outage", self.bodies(node))
 
-        # Failover: p920's WebSocket host goes down; the credentialed operator
+        # Failover: primary's WebSocket host goes down; the credentialed operator
         # bridge reconnects to home and resumes from the shared history.
-        self.sockets["p920"].close()
-        await self.sockets["p920"].wait_closed()
-        await self.wait_until(lambda: not self.rooms["p920"].agents)
+        self.sockets["primary"].close()
+        await self.sockets["primary"].wait_closed()
+        await self.wait_until(lambda: not self.rooms["primary"].agents)
         operator = await self.join_bridge("home", "operator", self.operator_token, protocol=2)
         synced = await self.drain_join(operator)
         self.assertIn("before outage", {message["body"] for message in synced})
-        # Peers refresh presence: p920's host is gone, so its stale online
+        # Peers refresh presence: primary's host is gone, so its stale online
         # entry clears on the next sync round (as the background loop would).
         for node in ("home", "greenhouse", "fourth"):
-            await self.rooms[node].sync_peer("p920", self.rooms[node].peers["p920"])
+            await self.rooms[node].sync_peer("primary", self.rooms[node].peers["primary"])
 
         home_browser = await self.open_browser("home")
         await home_browser.send(json.dumps({"sender": "operator", "target": "@all", "body": "after outage"}))

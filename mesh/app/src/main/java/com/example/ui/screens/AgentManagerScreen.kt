@@ -438,7 +438,7 @@ private fun AgentRowCard(
     val hwHint = remember(slot.nickname, slot.tailscaleIp) {
         val text = "${slot.nickname} ${slot.tailscaleIp}".lowercase()
         when {
-            "p920" in text || "thinkstation" in text -> "ThinkStation P920"
+            "desktop" in text || "workstation" in text -> "Workstation"
             "laptop-1" in text || "laptop1" in text -> "Laptop 1"
             "laptop-2" in text || "laptop2" in text -> "Laptop 2"
             "laptop" in text -> "Laptop"
@@ -615,7 +615,7 @@ private fun AgentEditDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Node Nickname") },
-                    placeholder = { Text("e.g. hermes-p920") },
+                    placeholder = { Text("e.g. hermes-workstation") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -625,7 +625,7 @@ private fun AgentEditDialog(
                     value = computer,
                     onValueChange = { computer = it },
                     label = { Text("Tailscale IP or MagicDNS Host") },
-                    placeholder = { Text("e.g. p920 or 100.x.y.z") },
+                    placeholder = { Text("e.g. workstation or 100.x.y.z") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()

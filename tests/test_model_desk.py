@@ -119,7 +119,7 @@ def test_failed_or_stale_ineligible(row):
 def test_private_data_and_evaluation_stay_local(tmp_path):
     lib=fake(tmp_path)
     assert external(lib,"coding",{"public_task":"Use blue for the button"})=="a"
-    assert not external(lib,"coding",{"public_task":"read /home/josh/secret"})
+    assert not external(lib,"coding",{"public_task":"read /home/user/secret"})
     assert not external(lib,"coding",{"task":"read local"})
     assert not external(lib,"archivist",{"task":"Run evaluate action","public_task":"public"})
     assert style_brief("Read /home/user then chat font 18px #abcd00")=="chat font 18px #abcd00"

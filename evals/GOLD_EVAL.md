@@ -20,7 +20,7 @@ Mode: `paired — OpenRouter meta/muse-ember-1.1:free as answering + judge model
 | gold-home-studio-tunnel | config_debug | 0.00 → 0.00 | 5 sources |
 | gold-401-flap | config_debug | 0.00 → 0.00 | 5 sources |
 | gold-thinking-suppressor | config_debug | 0.00 → 0.00 | 5 sources |
-| gold-p920-model-switch | change_of_mind | 0.00 → 0.00 | 5 sources |
+| gold-workstation-model-switch | change_of_mind | 0.00 → 0.00 | 5 sources |
 | gold-kindi-failure | temporal_state | 0.00 → 0.00 | 5 sources |
 | gold-memory-cycle-probe | superseded_claim | 0.00 → 0.00 | 5 sources |
 | gold-general-bucket-split | temporal_state | 0.00 → 0.00 | 5 sources |

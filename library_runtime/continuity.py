@@ -252,21 +252,23 @@ class Continuity:
             return self.read()
 
     def _promises(self, desk) -> List[Dict[str, Any]]:
-        """Letters addressed to Josh that await a reply — the Librarian's
+        """Letters addressed to the operator that await a reply — the Librarian's
         standing debts. Best-effort: no desk or no letters is simply none."""
         try:
+            import os
             from . import letters as _letters
             out = []
+            target = os.getenv("LIBRARY_USER_NAME", "operator").lower()
             for letter in _letters.all_letters():
-                to = str(letter.get("to") or "")
-                if "josh" not in to.lower():
+                to = str(letter.get("to") or "").lower()
+                if to and target not in to and "operator" not in to:
                     continue
                 if letter.get("status") in ("replied", "archived"):
                     continue
                 if letter.get("replied_by"):
                     continue
                 out.append({"kind": "letter", "id": letter.get("id"),
-                            "text": _excerpt(letter.get("subject") or "a letter to Josh")})
+                            "text": _excerpt(letter.get("subject") or "a letter to the operator")})
             return out[:8]
         except Exception:
             return []

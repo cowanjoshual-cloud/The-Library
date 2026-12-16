@@ -54,7 +54,7 @@ def kokoro_port():
 
 def kokoro_binary():
     return Path(os.getenv("LIBRARY_AUDIOCPP_BIN",
-                          "~/.unsloth/audio.cpp/audiocpp_server")).expanduser()
+                          "~/.local/share/audio.cpp/audiocpp_server")).expanduser()
 
 
 def kokoro_model():
@@ -87,8 +87,7 @@ def _cuda13_libdir():
     loader path even when running the CPU backend."""
     override = os.getenv("LIBRARY_AUDIOCPP_LIBDIR", "").strip()
     candidates = [override,
-                  str(Path.home() / ".unsloth/studio/unsloth_studio/lib/python3.13/"
-                                    "site-packages/nvidia/cu13/lib"),
+                  str(Path.home() / ".local/share/audio.cpp/lib"),
                   str(Path.home() / ".local/lib/ollama/cuda_v13")]
     for cand in candidates:
         if cand and (Path(cand) / "libcublas.so.13").exists():

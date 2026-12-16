@@ -283,13 +283,13 @@ export class LibraryStore {
 
   setupCompleted: boolean = false;
   userName: string = "";
-  p920UnslothUrl: string = process.env.LIBRARY_OPENAI_COMPATIBLE_BASE_URL || "http://127.0.0.1:8888/v1";
+  customModelUrl: string = process.env.LIBRARY_CUSTOM_MODEL_URL || process.env.LIBRARY_OPENAI_COMPATIBLE_BASE_URL || "";
   ollamaUrl: string = process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
-  librarianModel: string = process.env.LIBRARY_LIBRARIAN_MODEL || "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL";
+  librarianModel: string = process.env.LIBRARY_LIBRARIAN_MODEL || "gemini-4-hydrogen";
   librarianFallbackGemini: boolean = true;
   discoveredModels: DiscoveredLlm[] = [];
   readonly providerKeys: Record<string, string> = {
-    unsloth_token: process.env.LIBRARY_UNSLOTH_API_KEY || "",
+    custom_token: process.env.LIBRARY_CUSTOM_API_KEY || "",
     openrouter: process.env.OPENROUTER_API_KEY || "",
     groq: process.env.GROQ_API_KEY || "",
     cerebras: process.env.CEREBRAS_API_KEY || "",
@@ -297,7 +297,7 @@ export class LibraryStore {
     nous: process.env.NOUS_API_KEY || "",
   };
 
-  chatModel: string = "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL";
+  chatModel: string = "gemini-4-hydrogen";
   routingRules: Record<string, string[]> = {};
   idlePaused: boolean = false;
   appearance = {
@@ -535,7 +535,7 @@ export class LibraryStore {
       thread_id: `thread_${day.replace(/-/g, "")}_welcome`,
       reply_to: [],
       from: "Librarian",
-      to: "Josh",
+      to: "Operator",
       subject: `Morning letter — ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}`,
       body: [
         "Good day,",
@@ -1175,19 +1175,21 @@ export class LibraryStore {
 
   getCatalogSnapshot() {
     const models: Record<string, Record<string, unknown>> = {
-      "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL": {
-        provider: "unsloth-p920",
-        model: "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL",
-        state:
-          this.discoveredModels.find((m) => m.id === "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL")?.status ||
-          "p920-configured",
-        tested: this.lastChecked,
-        passes: ["reasoning", "code-verify", "synthesis", "folios", "consolidation"],
-        ms: 64,
-        uses: this.librarianConversation.length,
-        limits: `P920 Unsloth (${this.p920UnslothUrl})`,
-        source: this.p920UnslothUrl,
-      },
+      ...(this.customModelUrl
+        ? {
+            "custom-endpoint": {
+              provider: "custom-endpoint",
+              model: this.librarianModel,
+              state: "configured",
+              tested: this.lastChecked,
+              passes: ["reasoning", "code-verify", "synthesis", "folios", "consolidation"],
+              ms: 64,
+              uses: this.librarianConversation.length,
+              limits: `Custom Endpoint (${this.customModelUrl})`,
+              source: this.customModelUrl,
+            },
+          }
+        : {}),
       "gemini-3.5-flash-lite": {
         provider: "google",
         model: "gemini-3.5-flash-lite",
