@@ -149,7 +149,10 @@ class FakeDesk:
         return list(self._jobs)
 
 
-def test_heartbeat_writes_continuity(tmp_path):
+def test_heartbeat_writes_continuity(tmp_path, monkeypatch):
+    # heartbeat reads letters through the global LIBRARY_HOME; point it at the
+    # fixture so the host's real pending letters can't leak into the assertion.
+    monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
     hb = Heartbeat(FakeDesk(tmp_path), beat_path=tmp_path / "heartbeat.jsonl")
     hb.desk._jobs = [{"status": "queued"}]
     hb.beat()
@@ -163,7 +166,8 @@ def test_heartbeat_writes_continuity(tmp_path):
     assert st["continuity"]["state"] == "tending"
 
 
-def test_heartbeat_continuity_failure_not_fatal(tmp_path):
+def test_heartbeat_continuity_failure_not_fatal(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
     hb = Heartbeat(FakeDesk(tmp_path), beat_path=tmp_path / "heartbeat.jsonl")
     (tmp_path / "continuity.json").mkdir()  # broken save target
     rec = hb.beat()  # must not raise

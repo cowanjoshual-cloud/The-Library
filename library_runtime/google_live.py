@@ -1,5 +1,7 @@
 """Only Jarvis conversations use this Live session. Credentials stay on the host."""
+import contextlib
 import json
+import socket
 import time
 from pathlib import Path
 from .credentials import secret
@@ -43,6 +45,29 @@ def system_instruction():
 LAST = {"state": "Ready to connect"}
 
 
+@contextlib.contextmanager
+def _ipv4_only():
+    """Resolve to IPv4 while connecting.
+
+    On the 2026-12-16 deployment box the IPv6 route to Google stalls: the TLS
+    handshake hangs until timeout (30s+) while IPv4 answers instantly, which
+    made every chat pay the stall before falling back to the local model.
+    Pinning to IPv4 during the handshake keeps the Live lane fast.
+    """
+    orig = socket.getaddrinfo
+
+    def _v4(host, port, family=0, *args, **kwargs):
+        if family in (0, socket.AF_UNSPEC):
+            family = socket.AF_INET
+        return orig(host, port, family, *args, **kwargs)
+
+    socket.getaddrinfo = _v4
+    try:
+        yield
+    finally:
+        socket.getaddrinfo = orig
+
+
 def exchange(ws, text, emit=None):
     setup = {"model": "models/" + MODEL, "generationConfig": {"responseModalities": ["AUDIO"]},
              "outputAudioTranscription": {},
@@ -83,9 +108,10 @@ def chat(text, emit=None):
     if not key:
         raise RuntimeError("Jarvis chat needs its Google project key.")
     try:
-        with connect(URL, additional_headers={"x-goog-api-key": key}, proxy=None,
-                     max_size=8388608, open_timeout=10, close_timeout=1) as ws:
-            answer = exchange(ws, text, emit)
+        with _ipv4_only():
+            with connect(URL, additional_headers={"x-goog-api-key": key}, proxy=None,
+                         max_size=8388608, open_timeout=10, close_timeout=1) as ws:
+                answer = exchange(ws, text, emit)
         LAST.update(state="Connected", last_ok=time.time())
         return answer
     except Exception as err:

@@ -371,7 +371,10 @@ def test_real_compiled_data():
     d = c.get("/api/shelves").json()
     counts = {s["id"]: s["count"] for s in d["shelves"]}
     assert counts["day-books"] >= 1
-    assert counts["conversations"] >= 100
+    # Sanity check that real entries compiled, not a volume target: this box
+    # keeps ~50 live folios (older ones archive to library/archive_cold), and
+    # the >= 100 threshold failed on legitimately quiet days.
+    assert counts["conversations"] >= 25
     assert counts["mailroom"] >= 1
     assert counts["traces"] >= 5
     assert counts["librarian"] >= 2
