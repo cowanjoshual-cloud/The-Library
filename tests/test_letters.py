@@ -96,7 +96,6 @@ def test_group_option_answers_every_unread_letter(box, monkeypatch):
         assert answered["replied_by"] == reply["id"]
     # One brain call for the whole group, one delivery pass.
     assert len(box["posts"]) == 1
-    assert len(box["posts"]) == 1
 
 
 def test_reply_threads_with_the_letters(box, monkeypatch):
