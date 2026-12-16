@@ -29,6 +29,7 @@
         <span>The Library<small>The Reading Room</small></span>
       </a>
       <nav class="room-nav" aria-label="Library navigation">
+        <button class="nav-link" id="openSetup" type="button"><span>Setup</span></button>
         <button class="nav-link" id="openMailbox" type="button"><svg class="icon" aria-hidden="true"><use href="#envelope"/></svg><span>Mailbox</span><span class="mail-badge" id="mailBadge" hidden>0</span></button>
         <button class="nav-link" id="openJournal" type="button"><svg class="icon" aria-hidden="true"><use href="#book"/></svg><span>Journal</span></button>
         <a class="nav-link workshop" href="/workshop">Workshop <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
@@ -57,7 +58,12 @@
       <section class="conversation" aria-labelledby="deskTitle">
         <header class="desk-heading">
           <span class="desk-symbol"><svg class="icon" aria-hidden="true"><use id="deskIcon" href="#bell"/></svg></span>
-          <div><div class="eyebrow" id="deskPlace">THE FRONT DESK</div><h2 id="deskTitle">Jarvis</h2></div>
+          <div>
+            <div class="eyebrow" id="deskPlace">THE FRONT DESK</div>
+            <h2 id="deskTitle">Jarvis</h2>
+            <div class="desk-model-meta" id="deskModelMeta">Google Free Smart Router</div>
+          </div>
+          <select id="rrLibrarianModel" class="rr-model-select" aria-label="Librarian model" hidden></select>
           <span class="room-status" id="roomStatus" role="status" data-state="connecting">Connecting</span>
         </header>
         <div class="messages" id="messages" role="log" aria-label="Conversation" aria-live="polite" tabindex="0">
@@ -124,6 +130,7 @@
     </div>
   </dialog>
 
+  <script src="/desk/setup.js"></script>
   <script defer src="/desk/reading-room.js"></script>
   <script defer src="/desk/live.js"></script>
   <script defer src="/desk/voice.js"></script>

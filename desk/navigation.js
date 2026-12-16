@@ -79,12 +79,19 @@ async function selectPanel(id){
     $('panelView').style.display='none';
     $('chatView').style.display='flex';
     $('panelView').innerHTML='';
-    $('folio').innerHTML='<div style="display:flex;flex-direction:column;gap:10px">'
+    $('folio').innerHTML='<div style="display:flex;flex-direction:column;gap:12px">'
       +'<div id="deskInfo"></div>'
-      +'<b>Librarian model</b><span id="curChatModel">'+esc(curModel||'none loaded')+'</span>'
+      +'<div><b>Librarian model</b><br><span id="curChatModel">'+esc(curModel||'none loaded')+'</span></div>'
       +(!cur.pinned && selectable.length?'<select id="chatModel" onchange="changeChatModel()" style="padding:8px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border);width:100%">'+opts+'</select>':'')
-      +'<h2>Work and reports</h2><div id="workList"></div></div>';
-    if(lastState) renderJobs(lastState.jobs);
+      +'<div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">'
+      +'<h2 style="margin:0">The Librarian Chat (Separate)</h2>'
+      +'<div id="libWorkshopLog" style="max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:8px;background:var(--bg);border:1px solid var(--border);border-radius:8px"></div>'
+      +'<div style="display:flex;gap:6px"><input id="libWorkshopInput" placeholder="Message The Librarian directly…" style="flex:1;min-width:0;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)" onkeydown="if(event.key===\'Enter\')sendLibrarianWorkshop()"/><button class="btn" type="button" onclick="sendLibrarianWorkshop()">Send</button></div>'
+      +'</div>'
+      +'<div style="border-top:1px solid var(--border);padding-top:10px"><h2 style="margin:0 0 8px">Code &amp; Task Verification</h2><div id="libWorkshopVerif" style="display:flex;flex-direction:column;gap:8px"></div></div>'
+      +'<h2 style="margin:4px 0 0">Work and reports</h2><div id="workList"></div></div>';
+    if(window.loadLibrarianWorkshop) window.loadLibrarianWorkshop();
+    if(window.lastState) renderJobs(window.lastState.jobs);
     return;
   }
   const d=await j('/api/panels');

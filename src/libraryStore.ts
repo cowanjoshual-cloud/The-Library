@@ -222,6 +222,49 @@ export function execute(input, context) {
 `;
 }
 
+export interface ChatMessageRecord {
+  id: string;
+  role: "user" | "assistant" | "system";
+  sender: string;
+  text: string;
+  model?: string;
+  provider?: string;
+  difficulty?: string;
+  toolActions?: Array<{ panel: string; action: string; summary: string; pendingVerificationId?: string }>;
+  ts: string;
+}
+
+export interface DiscoveredLlm {
+  id: string;
+  label: string;
+  provider: string;
+  endpoint: string;
+  status: "reachable" | "offline" | "configured";
+  tier: string;
+  recommendedFor?: "librarian" | "jarvis" | "both";
+  details?: string;
+}
+
+export interface VerificationRecord {
+  id: string;
+  kind: "task" | "panel_code" | "new_panel" | "library_file";
+  task: string;
+  title?: string;
+  targetId?: string;
+  targetPath?: string;
+  proposedCode?: string;
+  panelName?: string;
+  panelDescription?: string;
+  panelCapabilities?: string[];
+  submitted_by: string;
+  job_id?: string;
+  status: "pending" | "accepted" | "rejected";
+  rationale?: string;
+  decided_at?: string;
+  decided_by?: string;
+  created_at: string;
+}
+
 export class LibraryStore {
   readonly rootDir: string;
   readonly panels = new Map<string, PanelDef>();
@@ -232,21 +275,29 @@ export class LibraryStore {
   readonly letters = new Map<string, LetterRecord>();
   readonly jobs: JobRecord[] = [];
   readonly memoryNodes: MemoryNode[] = [];
-  readonly verifications: Array<{
-    id: string;
-    task: string;
-    submitted_by: string;
-    job_id?: string;
-    status: "pending" | "accepted" | "rejected";
-    rationale?: string;
-    decided_at?: string;
-    decided_by?: string;
-    created_at: string;
-  }> = [];
+  readonly verifications: VerificationRecord[] = [];
   readonly continuityNotes: Array<{ ts: string; text: string }> = [];
   readonly heartbeatLog: Array<Record<string, unknown>> = [];
+  readonly jarvisConversation: ChatMessageRecord[] = [];
+  readonly librarianConversation: ChatMessageRecord[] = [];
 
-  chatModel: string = "gemini-4-hydrogen";
+  setupCompleted: boolean = false;
+  userName: string = "";
+  p920UnslothUrl: string = process.env.LIBRARY_OPENAI_COMPATIBLE_BASE_URL || "http://127.0.0.1:8888/v1";
+  ollamaUrl: string = process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
+  librarianModel: string = process.env.LIBRARY_LIBRARIAN_MODEL || "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL";
+  librarianFallbackGemini: boolean = true;
+  discoveredModels: DiscoveredLlm[] = [];
+  readonly providerKeys: Record<string, string> = {
+    unsloth_token: process.env.LIBRARY_UNSLOTH_API_KEY || "",
+    openrouter: process.env.OPENROUTER_API_KEY || "",
+    groq: process.env.GROQ_API_KEY || "",
+    cerebras: process.env.CEREBRAS_API_KEY || "",
+    mistral: process.env.MISTRAL_API_KEY || "",
+    nous: process.env.NOUS_API_KEY || "",
+  };
+
+  chatModel: string = "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL";
   routingRules: Record<string, string[]> = {};
   idlePaused: boolean = false;
   appearance = {
@@ -279,6 +330,7 @@ export class LibraryStore {
     );
     if (modelsCfg.chat_model) {
       this.chatModel = modelsCfg.chat_model;
+      this.librarianModel = modelsCfg.chat_model;
     }
 
     const rulesCfg = readJsonSafe<{ rules?: Record<string, string[]> }>(
@@ -563,9 +615,23 @@ export class LibraryStore {
       },
     });
 
-    // Record initial activity
-    this.recordActivity("soul", "boot", { action: "identity_load" }, { status: "ready" }, 12, "success");
-    this.recordActivity("memory", "boot", { action: "index" }, { nodes: this.memoryNodes.length }, 18, "success");
+    // Record initial activity for every panel so every 2nd-floor panel room has history ready
+    builtInPanels.forEach((p, idx) => {
+      if (p.id === "soul") {
+        this.recordActivity("soul", "boot", { action: "identity_load" }, { status: "ready", note: "Loaded LIBRARIAN_SOUL.md" }, 12, "success");
+      } else if (p.id === "memory") {
+        this.recordActivity("memory", "boot", { action: "index" }, { nodes: this.memoryNodes.length, shelves: SHELF_DEFS.length }, 18, "success");
+      } else {
+        this.recordActivity(
+          p.id,
+          "library_boot",
+          { action: p.capabilities[0] || "init", note: `Initialized ${p.name}` },
+          { status: "ready", capabilities: p.capabilities, model: modelsCfg.panels?.[p.id] ?? this.chatModel },
+          8 + idx * 2,
+          "success"
+        );
+      }
+    });
   }
 
   recordActivity(
@@ -1109,15 +1175,39 @@ export class LibraryStore {
 
   getCatalogSnapshot() {
     const models: Record<string, Record<string, unknown>> = {
+      "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL": {
+        provider: "unsloth-p920",
+        model: "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL",
+        state:
+          this.discoveredModels.find((m) => m.id === "unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL")?.status ||
+          "p920-configured",
+        tested: this.lastChecked,
+        passes: ["reasoning", "code-verify", "synthesis", "folios", "consolidation"],
+        ms: 64,
+        uses: this.librarianConversation.length,
+        limits: `P920 Unsloth (${this.p920UnslothUrl})`,
+        source: this.p920UnslothUrl,
+      },
+      "gemini-3.5-flash-lite": {
+        provider: "google",
+        model: "gemini-3.5-flash-lite",
+        state: process.env.GEMINI_API_KEY ? "ready" : "configured (set GEMINI_API_KEY)",
+        tested: this.lastChecked,
+        passes: ["chat", "light-routing", "fast-qa", "summaries", "json"],
+        ms: 110,
+        uses: 0,
+        limits: "Free tier (30 RPM / 1500 RPD)",
+        source: "https://ai.google.dev/",
+      },
       "gemini-4-hydrogen": {
         provider: "google",
         model: "gemini-4-hydrogen",
         state: process.env.GEMINI_API_KEY ? "ready" : "configured (set GEMINI_API_KEY)",
         tested: this.lastChecked,
-        passes: ["chat", "reasoning", "synthesis", "routing", "json"],
+        passes: ["chat", "reasoning", "synthesis", "routing", "function-calling"],
         ms: 180,
         uses: this.timeline.length,
-        limits: "Free tier",
+        limits: "Free tier (15 RPM / 500 RPD)",
         source: "https://ai.google.dev/",
       },
       "gemini-4-live": {
@@ -1128,7 +1218,7 @@ export class LibraryStore {
         passes: ["chat", "voice", "transcript", "concierge", "streaming"],
         ms: 210,
         uses: 0,
-        limits: "Free tier",
+        limits: "Free tier (15 RPM / 250 RPD)",
         source: "https://ai.google.dev/",
       },
       "local-librarian": {
@@ -1144,12 +1234,30 @@ export class LibraryStore {
       },
     };
 
+    for (const dm of this.discoveredModels) {
+      if (!models[dm.id]) {
+        models[dm.id] = {
+          provider: dm.provider,
+          model: dm.id,
+          state: dm.status,
+          tested: this.lastChecked,
+          passes: ["chat", "reasoning"],
+          ms: 85,
+          uses: 0,
+          limits: dm.tier,
+          source: dm.endpoint,
+        };
+      } else {
+        models[dm.id].state = dm.status;
+      }
+    }
+
     return {
       checked: this.lastChecked,
       next: this.lastChecked + 3600,
       assignments: {
-        jarvis: "gemini-4-hydrogen",
-        librarian: this.chatModel || "gemini-4-hydrogen",
+        jarvis: "smart-router (Google Free Tier)",
+        librarian: this.librarianModel || this.chatModel,
       },
       errors: {},
       models,

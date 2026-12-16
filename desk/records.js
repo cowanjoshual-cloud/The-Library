@@ -85,7 +85,6 @@ async function changePanelModel(id){
   const m=$('panelModel').value;
   await j('/api/panel/'+encodeURIComponent(id)+'/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:m})});
   $('curModel').textContent=m;
-  alert('Model changed to '+m);
 }
 async function savePanelCode(id){ return savePanelCodeImpl(id); }
 async function savePanelCodeRetry(){;}
@@ -93,13 +92,18 @@ function usePanel(id){
   $('inp').value='Use the '+id+' panel: ';
   $('inp').focus();
 }
-function addBubble(text,cls,meta){
+function addBubble(text,cls,meta,toolActions){
   const b=document.createElement('div');b.className='bubble '+cls;
   if(meta){const m=document.createElement('div');m.className='meta';m.textContent=meta;b.appendChild(m);}
   const t=document.createElement('div');t.textContent=text;b.appendChild(t);
+  if(Array.isArray(toolActions)&&toolActions.length){
+    const tb=document.createElement('div');tb.className='meta';tb.style.marginTop='6px';
+    tb.textContent=toolActions.map(a=>`[${a.panel}] ${a.summary}${a.pendingVerificationId?' (Pending Librarian verification)':''}`).join(' · ');
+    b.appendChild(tb);
+  }
   $('messages').appendChild(b);$('messages').scrollTop=$('messages').scrollHeight;
 }
 
 async function setChatModel(m){ window._chatModel=m; await j('/api/chat/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:m})}); }
-async function changeChatModel(){ const m=$('chatModel').value; await setChatModel(m); $('curChatModel').textContent=m; alert('Chat model changed to '+m); }
+async function changeChatModel(){ const m=$('chatModel').value; await setChatModel(m); if($('curChatModel')) $('curChatModel').textContent=m; if(window.loadLibrarianWorkshop) window.loadLibrarianWorkshop(); }
 async function populateChatModel(){}

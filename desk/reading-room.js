@@ -4,13 +4,13 @@ const $ = id => document.getElementById(id);
 const choices = {
   chat: {
     place: 'THE FRONT DESK', title: 'Jarvis', icon: '#bell',
-    greeting: '“Welcome in. How can I help?”', byline: 'Jarvis, your concierge',
-    label: 'Message for Jarvis', placeholder: 'Ask Jarvis anything…', send: 'Send'
+    greeting: '“Welcome in. How can I help?”', byline: 'Jarvis · Google Free Smart Router',
+    label: 'Message for Jarvis', placeholder: 'Ask Jarvis to run panels, inspect shelves, or propose code…', send: 'Send'
   },
   work: {
     place: 'THE WORKROOM', title: 'The Librarian', icon: '#quill',
-    greeting: 'Leave a task at the worktable.', byline: 'Find progress and reports in the Journal',
-    label: 'Task for the Librarian', placeholder: 'What should the Librarian work on?', send: 'Assign task'
+    greeting: 'Confer directly with The Librarian.', byline: 'Dedicated model · Code & folio verification',
+    label: 'Message for The Librarian', placeholder: 'Ask The Librarian or review pending Jarvis proposals…', send: 'Send to Librarian'
   }
 };
 let mode = 'chat';
@@ -24,10 +24,39 @@ let renderedJournal = '';
 let letters = [];
 let chosenLetter = null;
 let renderedMailbox = '';
+let jarvisHistory = [];
+let librarianHistory = [];
+let currentLibrarianModel = 'unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL';
+let currentRouterSnap = null;
 const requested = new Set();
 const announced = new Set();
 
 function libraryVoiceWork() { return mode === 'work'; }
+
+function renderActiveTranscript() {
+  const list = $('messages');
+  const note = $('welcomeNote');
+  list.querySelectorAll('.bubble').forEach(el => el.remove());
+  const hist = mode === 'work' ? librarianHistory : jarvisHistory;
+  note.hidden = hist.length > 0;
+  for (const m of hist) {
+    appendMessage(m.text, m.role === 'user' ? 'You' : (m.sender || (mode === 'work' ? 'The Librarian' : 'Jarvis')), m.role === 'user' ? 'user' : 'assist', m.toolActions, m.model);
+  }
+}
+
+function updateModeMeta() {
+  const meta = $('deskModelMeta');
+  const sel = $('rrLibrarianModel');
+  if (mode === 'work') {
+    if (meta) meta.textContent = `Model: ${currentLibrarianModel}`;
+    if (sel) sel.hidden = false;
+  } else {
+    const active = currentRouterSnap?.recentDecisions?.[0]?.model || 'gemini-4-hydrogen';
+    const slot = currentRouterSnap?.models?.find(m => m.id === active);
+    if (meta) meta.textContent = `Smart Router · ${active}${slot ? ` · ${slot.remainingDaily}/${slot.rpdLimit} left` : ''}`;
+    if (sel) sel.hidden = true;
+  }
+}
 
 function setMode(next, focus = false) {
   if (!(next in choices)) return;
@@ -44,10 +73,12 @@ function setMode(next, focus = false) {
   $('inputLabel').textContent = copy.label;
   $('inp').placeholder = copy.placeholder;
   if (!sending) $('sendLabel').textContent = copy.send;
+  updateModeMeta();
+  renderActiveTranscript();
   if (focus) $('inp').focus();
 }
 
-function appendMessage(text, who, role) {
+function appendMessage(text, who, role, toolActions = null, model = null) {
   if (typeof text !== 'string' || !text.trim()) return;
   const list = $('messages');
   const follow = role === 'user' || list.scrollHeight - list.scrollTop - list.clientHeight < 72;
@@ -57,10 +88,20 @@ function appendMessage(text, who, role) {
   message.dataset.role = role;
   const label = document.createElement('span');
   label.className = 'byline';
-  label.textContent = who;
+  label.textContent = model ? `${who} · ${model}` : who;
   const content = document.createElement('p');
   content.textContent = text;
   message.append(label, content);
+  if (Array.isArray(toolActions) && toolActions.length) {
+    const tBox = document.createElement('div');
+    tBox.className = 'bubble-tools';
+    toolActions.forEach(a => {
+      const row = document.createElement('div');
+      row.textContent = `[${a.panel}] ${a.summary}${a.pendingVerificationId ? ' · Pending Librarian verification' : ''}`;
+      tBox.appendChild(row);
+    });
+    message.appendChild(tBox);
+  }
   list.appendChild(message);
   if (follow) list.scrollTop = list.scrollHeight;
 }
@@ -75,26 +116,82 @@ async function request(path, input) {
   return response.json();
 }
 
+async function loadSeparatedHistories() {
+  try {
+    const [jRes, lRes, mRes] = await Promise.all([
+      fetch('/api/jarvis/chat').then(r => r.ok ? r.json() : null),
+      fetch('/api/librarian/chat').then(r => r.ok ? r.json() : null),
+      fetch('/api/models').then(r => r.ok ? r.json() : [])
+    ]);
+    if (jRes) {
+      jarvisHistory = jRes.history || [];
+      currentRouterSnap = jRes.router || null;
+    }
+    if (lRes) {
+      librarianHistory = lRes.history || [];
+      if (lRes.model) currentLibrarianModel = lRes.model;
+    }
+    const sel = $('rrLibrarianModel');
+    if (sel && Array.isArray(mRes)) {
+      const list = mRes.filter(m => !/embed|bge/i.test(m));
+      if (!list.includes(currentLibrarianModel)) list.unshift(currentLibrarianModel);
+      sel.replaceChildren();
+      list.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        if (m === currentLibrarianModel) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+    updateModeMeta();
+    renderActiveTranscript();
+  } catch {}
+}
+
 // Also called by the existing voice client for a final microphone transcript.
 async function sendJarvis(text, work = false) {
   if (sending || !text.trim()) return;
+  const targetMode = work ? 'work' : mode;
   sending = true;
   $('sendbtn').disabled = true;
   $('composer').setAttribute('aria-busy', 'true');
-  $('sendLabel').textContent = work ? 'Sending task…' : 'Sending…';
+  $('sendLabel').textContent = targetMode === 'work' ? 'Consulting Librarian…' : 'Routing…';
   appendMessage(text, 'You', 'user');
   try {
     const voiceOn = typeof mic !== 'undefined' && mic && !muted;
-    const response = await (voiceOn ? liveReply(text, work) : request('', {input: text, work}));
-    if (!response || response.error || typeof response.final_answer !== 'string') {
-      throw new Error('Jarvis reply missing');
+    if (targetMode === 'work') {
+      const resp = await fetch('/api/librarian/chat', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ input: text })
+      });
+      const response = await resp.json();
+      if (!resp.ok || !response.final_answer) throw new Error('Librarian reply missing');
+      if (Array.isArray(response.history)) librarianHistory = response.history;
+      if (response.model) currentLibrarianModel = response.model;
+      updateModeMeta();
+      appendMessage(response.final_answer, 'The Librarian', 'assist', null, response.model);
+      if (typeof say === 'function') say(response.final_answer);
+    } else {
+      const response = await (voiceOn ? liveReply(text, false) : fetch('/api/jarvis/chat', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ input: text, voice: voiceOn })
+      }).then(r => r.json()));
+      if (!response || response.error || typeof response.final_answer !== 'string') {
+        throw new Error('Jarvis reply missing');
+      }
+      if (Array.isArray(response.history)) jarvisHistory = response.history;
+      if (response.router) currentRouterSnap = response.router;
+      updateModeMeta();
+      if (response.job) requested.add(response.job);
+      appendMessage(response.final_answer, 'Jarvis', 'assist', response.toolActions, response.model);
+      if (!response.spoken && typeof say === 'function') say(response.final_answer);
     }
-    if (response.job) requested.add(response.job);
-    appendMessage(response.final_answer, 'Jarvis', 'assist');
-    if (!response.spoken && typeof say === 'function') say(response.final_answer);
     refreshRoom();
   } catch {
-    appendMessage('I couldn’t confirm that reached the desk. Check the Journal before sending it again.', 'Library', 'notice');
+    appendMessage('I couldn’t confirm that reached the desk. Check Setup or try again.', 'Library', 'notice');
   } finally {
     sending = false;
     $('sendbtn').disabled = false;
@@ -346,6 +443,23 @@ $('openMailbox').onclick = async () => {
 };
 $('closeMailbox').onclick = () => $('mailbox').close();
 $('letterReplyForm').onsubmit = sendLetterReply;
+if ($('openSetup')) $('openSetup').onclick = () => window.LibrarySetup?.open(1);
+if ($('rrLibrarianModel')) {
+  $('rrLibrarianModel').onchange = async (e) => {
+    const model = e.target.value;
+    if (!model) return;
+    await fetch('/api/chat/model', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ model })
+    }).catch(() => {});
+    currentLibrarianModel = model;
+    updateModeMeta();
+  };
+}
 setMode('chat');
+loadSeparatedHistories();
+if (window.LibrarySetup) {
+  window.LibrarySetup.init({ onComplete: () => loadSeparatedHistories() });
+}
 refreshRoom();
 setInterval(refreshRoom, 1600);

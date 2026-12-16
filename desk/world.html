@@ -13,88 +13,226 @@
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/desk/world.css"/>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
 </script>
 </head>
 <body>
-<div id="stage" aria-label="The Library, in three dimensions"></div>
+<div id="stage" aria-label="The Library, in three dimensions">
+  <div id="stageFallback" class="stage-fallback" hidden>
+    <img src="/src/assets/images/library_mural_alcove_1797455931615.jpg" alt="The Library enchanted gallery" referrerpolicy="no-referrer"/>
+    <div class="stage-fallback-scrim"></div>
+  </div>
+</div>
 
 <header class="masthead">
   <div class="brand">
     <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 42 14v20L24 44 6 34V14Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 4v40M6 14l18 10 18-10" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".65"/></svg>
-    <div>
+    <div class="brand-text">
       <h1>The Library</h1>
-      <p>a house of living memory</p>
     </div>
   </div>
+  <nav class="masthead-nav" aria-label="Primary views">
+    <a class="nav-link" href="/classic" title="Illustrated hall view">Classic view</a>
+    <a class="nav-link" href="/reading-room" title="Fireside reading room">Reading room</a>
+    <a class="nav-link" href="/workshop" title="The workshop console">Workshop</a>
+  </nav>
   <div class="masthead-right">
-    <span class="plaque dim" id="groundHealth">…</span>
-    <a class="plaque" href="/classic" title="The flat scene">Classic view</a>
-    <a class="plaque" href="/workshop" title="The workshop (admin)">Workshop</a>
+    <span class="house-status" id="groundHealth">The house is waking</span>
+    <button id="openSetupBtn" class="brass" type="button">Setup</button>
+    <button id="openLibrarianBtn" class="brass" type="button">The Librarian</button>
+    <button id="openDeskBtn" class="brass" type="button">Jarvis Desk</button>
   </div>
 </header>
 
-<div id="hint" class="hint">Click anything that glows — books, doors, the blackboard, or the concierge desk.</div>
 <div id="tooltip" class="tooltip" hidden></div>
 <div id="fade" class="fade" aria-hidden="true"></div>
 
-<!-- ============================ READING ROOM ============================ -->
-<section id="reading" class="overlay" aria-label="The reading area by the fire">
-  <canvas id="fireCanvas" aria-hidden="true"></canvas>
-  <div class="armchair left" aria-hidden="true"></div>
-  <div class="armchair right" aria-hidden="true"></div>
-  <div class="reading-book">
-    <div class="rb-head">
+<!-- ============================ COLLAPSIBLE CAMERA & VIEW DOCK ============================ -->
+<div id="dockWrap" class="dock-wrap">
+  <button id="dockToggle" class="dock-toggle" type="button" aria-expanded="true" aria-controls="controlsDock">
+    ▾ Hide Controls
+  </button>
+  <div id="controlsDock" class="dock" role="toolbar" aria-label="Library camera and quick actions">
+    <div class="dock-group" role="group" aria-label="Camera vistas">
+      <button class="dock-btn active" data-cam="hall" type="button">Grand Hall</button>
+      <button class="dock-btn" data-cam="desk" type="button">Jarvis Desk</button>
+      <button class="dock-btn" data-cam="hearth" type="button">Fireside Chairs</button>
+      <button class="dock-btn" data-cam="balconyL" type="button">2F West Wing</button>
+      <button class="dock-btn" data-cam="balconyR" type="button">2F East Wing</button>
+    </div>
+    <span class="dock-sep" aria-hidden="true"></span>
+    <div class="dock-group" role="group" aria-label="Voice & quick rooms">
+      <button class="dock-btn" id="dockSttBtn" type="button" aria-pressed="false" title="Toggle Speech-to-Text on Jarvis Desk">STT Off</button>
+      <button class="dock-btn" id="dockTtsBtn" type="button" aria-pressed="false" title="Toggle Text-to-Speech on Jarvis Desk">TTS Off</button>
+      <button class="dock-btn" id="dockMemories" type="button">Memories</button>
+    </div>
+    <span class="dock-hint">Drag to look · Click books, switches or 2F rooms</span>
+  </div>
+</div>
+
+<!-- ============================ SEATED FIRESIDE OPEN BOOK ============================ -->
+<!-- Positioned so the real 3D library & crackling fireplace beside the armchair remain clearly visible -->
+<section id="reading" class="overlay reading-seated" aria-label="Reading in the armchair by the fire">
+  <div class="armchair-vignette" aria-hidden="true"></div>
+  <div class="open-book-shell">
+    <div class="open-book-topbar">
+      <div class="ob-shelf-meta">
+        <span class="ob-eyebrow" id="readingShelfLabel">THE STACKS</span>
+        <h2 id="readingTitle">The reading chair</h2>
+      </div>
+      <div class="ob-actions">
+        <input id="shelfSearch" type="search" placeholder="Search shelf…" aria-label="Search this shelf"/>
+        <button id="shelfSearchBtn" class="brass" type="button">Find</button>
+        <button id="readingBack" class="brass" type="button">Stand Up</button>
+      </div>
+    </div>
+
+    <div class="open-book-spread" role="region" aria-label="Open book pages">
+      <div class="ob-cover-frame">
+        <!-- Left page: chapter index / entries in this shelf -->
+        <div class="ob-page ob-page-left">
+          <div class="ob-page-head">
+            <span id="obBookHeading">Table of Contents</span>
+            <span id="pageInfo" class="ob-page-num"></span>
+          </div>
+          <p id="readingDesc" class="ob-shelf-desc"></p>
+          <div id="readingList" class="ob-toc-list"></div>
+          <div class="ob-pager">
+            <button id="pagePrev" aria-label="Previous shelf page" type="button">‹ Prev</button>
+            <button id="pageNext" aria-label="Next shelf page" type="button">Next ›</button>
+          </div>
+        </div>
+
+        <div class="ob-gutter" aria-hidden="true"></div>
+
+        <!-- Right page: the opened book's actual folio pages -->
+        <div class="ob-page ob-page-right">
+          <div class="ob-page-head">
+            <span id="obActiveTitle">Select a volume</span>
+            <span id="obActiveDate" class="ob-page-num"></span>
+          </div>
+          <div id="obActiveMeta" class="ob-active-meta"></div>
+          <div id="obActiveSummary" class="ob-active-summary"></div>
+          <pre id="obActiveBody" class="ob-active-body">Opening manuscript…</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ PANEL ROOM (ALL 2F ROOMS SHARE THIS BLACKBOARD STUDY) ============================ -->
+<section id="panelRoom" class="overlay" aria-label="Panel room with magic blackboard">
+  <div class="pr-study">
+    <header class="pr-head">
       <div>
-        <h2 id="readingTitle">The reading room</h2>
-        <p id="readingDesc"></p>
+        <span class="pr-eyebrow">SECOND-FLOOR PANEL ROOM</span>
+        <h2 id="prTitle">Panel Room</h2>
+        <p id="prDesc"></p>
       </div>
-      <div class="rb-tools">
-        <input id="shelfSearch" type="search" placeholder="Search this shelf…" aria-label="Search this shelf"/>
-        <button id="shelfSearchBtn" title="Search">Search</button>
-        <button id="readingBack" class="brass">Close the book</button>
+      <div class="pr-head-actions">
+        <span id="prModelTag" class="pr-model-tag"></span>
+        <button id="prBack" class="brass" type="button">Return to Balcony</button>
       </div>
+    </header>
+
+    <div class="pr-grid">
+      <div class="bb-board">
+        <div class="bb-frame-top">THE MAGIC BLACKBOARD</div>
+        <div class="bb-rows">
+          <div class="bb-row"><span class="bb-key">FROM</span><span class="bb-val" id="bbFrom">—</span></div>
+          <div class="bb-row"><span class="bb-key">PROMPT</span><pre class="bb-val chalk-pre" id="bbPrompt">—</pre></div>
+          <div class="bb-row"><span class="bb-key">TO</span><pre class="bb-val chalk-pre" id="bbTo">—</pre></div>
+          <div class="bb-row"><span class="bb-key">AT</span><span class="bb-val" id="bbTime">—</span></div>
+          <div class="bb-row"><span class="bb-key">MEMORIES</span><div class="bb-val bb-memories" id="bbMemories">—</div></div>
+        </div>
+        <div class="bb-nav">
+          <button id="bbPrev" class="brass" type="button" title="Older history">‹ Older</button>
+          <span id="bbCount" class="chalk">0 / 0</span>
+          <button id="bbNext" class="brass" type="button" title="Newer history">Newer ›</button>
+        </div>
+      </div>
+
+      <aside class="pr-shelf-panel">
+        <div class="pr-shelf-header">
+          <h3>This Room’s History Shelf</h3>
+          <span id="prShelfCount">0 volumes</span>
+        </div>
+        <div id="prHistory" class="pr-history-shelf"></div>
+      </aside>
     </div>
-    <div class="rb-pager">
-      <button id="pagePrev" aria-label="Previous page">‹</button>
-      <span id="pageInfo"></span>
-      <button id="pageNext" aria-label="Next page">›</button>
-    </div>
-    <div id="readingList" class="rb-list"></div>
   </div>
 </section>
 
-<!-- ============================ BLACKBOARD ROOM ============================ -->
-<section id="blackboard" class="overlay" aria-label="The magic blackboard room">
-  <div class="bb-room">
-    <div class="bb-board">
-      <h2 id="bbTitle" class="chalk">The House Blackboard</h2>
-      <div id="bbBody" class="chalk chalk-body"></div>
-    </div>
-    <div class="bb-side">
-      <h3 class="chalk chalk-dim">Shelves of history</h3>
-      <div id="bbHistory" class="bb-history"></div>
-    </div>
-    <button id="bbBack" class="brass bb-back">Step back into the hall</button>
-  </div>
-</section>
-
-<!-- ============================ CONCIERGE (JARVIS) ============================ -->
-<section id="chat" class="overlay" aria-label="The concierge desk">
+<!-- ============================ CONCIERGE (JARVIS DESK · SMART ROUTER) ============================ -->
+<section id="chat" class="overlay" aria-label="Jarvis at the center desk">
   <div class="concierge">
     <div class="con-head">
-      <h2>The Concierge Desk</h2>
-      <p>Jarvis is at your service. Speak, and the Librarian will do the work.</p>
-      <button id="chatClose" class="brass">Leave the desk</button>
+      <div>
+        <h2>Jarvis · Center Concierge Desk</h2>
+        <p id="jarvisRouterBar">Google Free Smart Router · Checking allowance…</p>
+      </div>
+      <div class="con-toggles">
+        <button id="deskSttToggle" class="voice-pill" type="button" aria-pressed="false" title="Toggle Speech-to-Text microphone">
+          <span class="v-dot"></span><span>STT · Voice In: OFF</span>
+        </button>
+        <button id="deskTtsToggle" class="voice-pill" type="button" aria-pressed="false" title="Toggle Text-to-Speech voice replies">
+          <span class="v-dot"></span><span>TTS · Voice Out: OFF</span>
+        </button>
+        <button id="jumpToLibrarianBtn" class="brass" type="button">Librarian Desk</button>
+        <button id="chatClose" class="brass" type="button">Close</button>
+      </div>
     </div>
+    <div id="voiceBanner" class="voice-banner" hidden></div>
     <div id="chatLog" class="con-log"></div>
     <form id="chatForm" class="con-form">
-      <input id="chatInput" type="text" placeholder="Ask Jarvis…" autocomplete="off"/>
+      <input id="chatInput" type="text" placeholder="Ask Jarvis to inspect, run panels, or propose Library code…" autocomplete="off"/>
+      <button id="chatMicBtn" type="button" class="brass" title="Speak now (STT)">Mic</button>
       <button type="submit" class="brass">Send</button>
     </form>
   </div>
 </section>
 
+<!-- ============================ THE LIBRARIAN (SEPARATE CHAT & CODE VERIFICATION) ============================ -->
+<section id="librarianChat" class="overlay" aria-label="The Librarian workroom and code verification">
+  <div class="librarian-shell">
+    <div class="con-head">
+      <div>
+        <h2>The Librarian · Workroom &amp; Verification</h2>
+        <p id="librarianModelMeta">Model: unsloth/Qwen3.5-35B-A3B-UD-Q4_K_XL (P920 Unsloth)</p>
+      </div>
+      <div class="con-toggles">
+        <select id="libModelSelect" class="lib-model-select" aria-label="Select Librarian model"></select>
+        <button id="jumpToJarvisBtn" class="brass" type="button">Jarvis Desk</button>
+        <button id="librarianClose" class="brass" type="button">Close</button>
+      </div>
+    </div>
+
+    <div class="lib-split">
+      <div class="lib-chat-pane">
+        <div id="librarianLog" class="con-log"></div>
+        <form id="librarianForm" class="con-form">
+          <input id="librarianInput" type="text" placeholder="Confer directly with The Librarian…" autocomplete="off"/>
+          <button type="submit" class="brass">Send</button>
+        </form>
+      </div>
+
+      <aside class="lib-verify-pane" aria-label="Pending code verifications">
+        <div class="lib-verify-head">
+          <h3>Code &amp; Task Verification</h3>
+          <span id="libVerifyCount">0 pending</span>
+        </div>
+        <div id="libVerifyList" class="lib-verify-list"></div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<script src="/desk/setup.js"></script>
 <script type="module" src="/desk/world.js"></script>
 </body>
 </html>

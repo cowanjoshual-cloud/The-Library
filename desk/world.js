@@ -1,17 +1,19 @@
 /* ======================= THE LIBRARY · THE LIVING HALL =======================
-   A click-only 3D library world. You look down from the second-floor level
-   onto the hall: Jarvis and the concierge desk at the far end, freestanding
-   shelves in the aisles, a gallery of doors and built-in shelves above.
-   Click a book and it flies out, opens in your hands, and whisks you to the
-   reading area by the fire. Click a gallery door and its room's history
-   opens beside the fire. The blackboard door leads to the blackboard room.
-   No walking. Only clicking.
-   ======================================================================== */
+   Two-story wraparound balcony library:
+   - Center 1F: Jarvis's Concierge Desk, Jarvis figure & 3D STT/TTS toggles
+   - Back-Middle 1F: Monumental fireplace with chairs & seated reading view
+   - Freestanding 1F bookshelves with sculpted clickable books
+   - Alternating 2F Panel Room doors & built-in room-history bookshelves
+   - Unified Magic Blackboard Panel Room view for every panel
+   ============================================================================ */
 import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 /* ------------------------------- helpers ---------------------------------- */
 const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 async function getJSON(url) {
   const r = await fetch(url);
@@ -19,17 +21,38 @@ async function getJSON(url) {
   return r.json();
 }
 async function postJSON(url, body) {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `${url} → ${r.status}`);
   return d;
 }
 function seeded(str) {
   let h = 2166136261;
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967295; };
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967295;
+  };
 }
-const BOOK_COLORS = [0x7a2e2e, 0x2e4a3a, 0x2e3a5a, 0x8a6a2e, 0x5a3a5a, 0x3a5a5a, 0x6b4a2e, 0x4a3a2a, 0x7a5a2e, 0x3a2e4a, 0x8c3b1e, 0x35563b];
+
+const BOOK_PALETTES = [
+  { leather: "#6e2326", dark: "#3a1012", foil: "#dfc074" },
+  { leather: "#1e4234", dark: "#0f241c", foil: "#e2c478" },
+  { leather: "#223452", dark: "#111b2d", foil: "#d9b96a" },
+  { leather: "#6a4320", dark: "#38210d", foil: "#e5c87d" },
+  { leather: "#4a2846", dark: "#271426", foil: "#dcc078" },
+  { leather: "#2a4747", dark: "#152626", foil: "#d8b86a" },
+  { leather: "#78491f", dark: "#40240b", foil: "#f0d38a" },
+  { leather: "#562f26", dark: "#2b1611", foil: "#d6b25e" },
+];
 
 /* ------------------------------ tiny tween engine ------------------------- */
 const tweens = [];
@@ -43,13 +66,18 @@ function runTweens(now) {
     const tw = tweens[i];
     const t = Math.min(1, (now - tw.t0) / tw.dur);
     tw.update(tw.ease(t), t);
-    if (t >= 1) { tweens.splice(i, 1); tw.onDone && tw.onDone(); }
+    if (t >= 1) {
+      tweens.splice(i, 1);
+      tw.onDone && tw.onDone();
+    }
   }
 }
 
 /* --------------------------------- audio ---------------------------------- */
 const AudioFX = {
-  ctx: null, fireGain: null, fireSrc: null, popTimer: 0,
+  ctx: null,
+  fireGain: null,
+  fireSrc: null,
   ensure() {
     if (this.ctx) return this.ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -66,19 +94,28 @@ const AudioFX = {
   startFire() {
     const ctx = this.ensure();
     if (!ctx || this.fireSrc) return;
-    ctx.resume && ctx.resume();
+    ctx.resume && ctx.resume().catch(() => {});
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer(ctx, 3);
     src.loop = true;
     const lp = ctx.createBiquadFilter();
-    lp.type = "lowpass"; lp.frequency.value = 420;
-    const g = ctx.createGain(); g.gain.value = 0.035;
+    lp.type = "lowpass";
+    lp.frequency.value = 460;
+    const g = ctx.createGain();
+    g.gain.value = 0.045;
     src.connect(lp).connect(g).connect(ctx.destination);
     src.start();
-    this.fireSrc = src; this.fireGain = g;
+    this.fireSrc = src;
+    this.fireGain = g;
   },
   stopFire() {
-    if (this.fireSrc) { try { this.fireSrc.stop(); } catch {} this.fireSrc = null; this.fireGain = null; }
+    if (this.fireSrc) {
+      try {
+        this.fireSrc.stop();
+      } catch {}
+      this.fireSrc = null;
+      this.fireGain = null;
+    }
   },
   pop() {
     const ctx = this.ctx;
@@ -87,25 +124,31 @@ const AudioFX = {
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer(ctx, 0.08);
     const bp = ctx.createBiquadFilter();
-    bp.type = "bandpass"; bp.frequency.value = 900 + Math.random() * 2500; bp.Q.value = 6;
+    bp.type = "bandpass";
+    bp.frequency.value = 950 + Math.random() * 2600;
+    bp.Q.value = 5.5;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.10 + Math.random() * 0.12, t);
+    g.gain.setValueAtTime(0.11 + Math.random() * 0.14, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05 + Math.random() * 0.06);
     src.connect(bp).connect(g).connect(ctx.destination);
-    src.start(t); src.stop(t + 0.15);
+    src.start(t);
+    src.stop(t + 0.16);
   },
   chime() {
     const ctx = this.ensure();
     if (!ctx) return;
     const t = ctx.currentTime;
     [523.25, 659.25, 783.99].forEach((f, i) => {
-      const o = ctx.createOscillator(); o.type = "sine"; o.frequency.value = f;
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      o.frequency.value = f;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t + i * 0.07);
-      g.gain.exponentialRampToValueAtTime(0.06, t + i * 0.07 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.07 + 0.9);
+      g.gain.exponentialRampToValueAtTime(0.05, t + i * 0.07 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.07 + 0.85);
       o.connect(g).connect(ctx.destination);
-      o.start(t + i * 0.07); o.stop(t + i * 0.07 + 1);
+      o.start(t + i * 0.07);
+      o.stop(t + i * 0.07 + 0.95);
     });
   },
   page() {
@@ -114,118 +157,591 @@ const AudioFX = {
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer(ctx, 0.25);
-    const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 1200;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 1200;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.08, t + 0.03);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     src.connect(hp).connect(g).connect(ctx.destination);
-    src.start(t); src.stop(t + 0.3);
+    src.start(t);
+    src.stop(t + 0.3);
+  },
+  click() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(640, t);
+    o.frequency.exponentialRampToValueAtTime(320, t + 0.06);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.07, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    o.connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.09);
   },
 };
 
+/* ------------------------- software WebGL detection ----------------------- */
+const isSoftwareGl = (() => {
+  try {
+    const probe = document.createElement("canvas");
+    const gl = probe.getContext("webgl2") || probe.getContext("webgl");
+    if (!gl) return true;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || "");
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+})();
+
 /* ------------------------------- three setup ------------------------------ */
 const stage = $("#stage");
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+const fallbackEl = $("#stageFallback");
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({
+    antialias: !isSoftwareGl,
+    powerPreference: "high-performance",
+  });
+} catch {
+  renderer = null;
+}
+
+if (!renderer) {
+  if (fallbackEl) fallbackEl.hidden = false;
+  throw new Error("WebGL unavailable — showing illustrated gallery view");
+}
+
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.55;
+renderer.toneMappingExposure = 1.18;
+renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = !isSoftwareGl;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.appendChild(renderer.domElement);
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0704);
-scene.fog = new THREE.FogExp2(0x2a1a0a, 0.012);
+const MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 200);
-const CAM_BASE = new THREE.Vector3(0, 7.6, 27.5);
-const CAM_LOOK = new THREE.Vector3(0, 2.2, -8);
-camera.position.copy(CAM_BASE);
-camera.lookAt(CAM_LOOK);
+renderer.domElement.addEventListener("webglcontextlost", (e) => {
+  e.preventDefault();
+  if (fallbackEl) fallbackEl.hidden = false;
+});
+renderer.domElement.addEventListener("webglcontextrestored", () => {
+  if (fallbackEl) fallbackEl.hidden = true;
+});
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b070e);
+scene.fog = new THREE.FogExp2(0x160e12, 0.0105);
+
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+pmremGenerator.dispose();
+
+const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 180);
+
+const CAM_PRESETS = {
+  hall: { pos: new THREE.Vector3(0, 6.2, 22.8), target: new THREE.Vector3(0, 3.6, -8) },
+  desk: { pos: new THREE.Vector3(0, 2.9, 9.2), target: new THREE.Vector3(0, 2.0, 1.4) },
+  hearth: { pos: new THREE.Vector3(0, 2.6, -18.5), target: new THREE.Vector3(0, 1.8, -27.2) },
+  readingChair: { pos: new THREE.Vector3(-2.65, 1.68, -21.85), target: new THREE.Vector3(-0.05, 1.32, -26.8) },
+  balconyL: { pos: new THREE.Vector3(-3.0, 7.6, 12.5), target: new THREE.Vector3(-11.4, 6.7, -5.5) },
+  balconyR: { pos: new THREE.Vector3(3.0, 7.6, 12.5), target: new THREE.Vector3(11.4, 6.7, -5.5) },
+};
+camera.position.copy(CAM_PRESETS.hall.pos);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(CAM_PRESETS.hall.target);
+controls.enableDamping = !isSoftwareGl;
+controls.dampingFactor = 0.06;
+controls.enablePan = true;
+controls.minDistance = 2.2;
+controls.maxDistance = 42;
+controls.minPolarAngle = Math.PI * 0.16;
+controls.maxPolarAngle = Math.PI * 0.62;
+controls.update();
+
+let camTransition = null;
+controls.addEventListener("start", () => {
+  camTransition = null;
+});
+
+function goToPreset(name, custom) {
+  const p = custom || CAM_PRESETS[name] || CAM_PRESETS.hall;
+  camTransition = {
+    t0: performance.now(),
+    dur: 680,
+    fromPos: camera.position.clone(),
+    fromTarget: controls.target.clone(),
+    pos: p.pos.clone(),
+    target: p.target.clone(),
+  };
+  document.querySelectorAll(".dock-btn[data-cam]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cam === name);
+  });
+}
 
 /* ------------------------------- lights ----------------------------------- */
-scene.add(new THREE.AmbientLight(0x8a6a42, 2.1));
-scene.add(new THREE.HemisphereLight(0xd9a86a, 0x3a2410, 1.5));
+const hemiLight = new THREE.HemisphereLight(0x8fa6d4, 0x3b2210, 0.88);
+scene.add(hemiLight);
 
-function candle(x, y, z, color = 0xffb45e, intensity = 22, dist = 26) {
-  const l = new THREE.PointLight(color, intensity, dist, 1.8);
+const keyLight = new THREE.DirectionalLight(0xffcf8b, 1.25);
+keyLight.position.set(6, 16, 10);
+keyLight.castShadow = !isSoftwareGl;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.camera.near = 1;
+keyLight.shadow.camera.far = 65;
+keyLight.shadow.camera.left = -18;
+keyLight.shadow.camera.right = 18;
+keyLight.shadow.camera.top = 28;
+keyLight.shadow.camera.bottom = -28;
+keyLight.shadow.bias = -0.0005;
+keyLight.shadow.normalBias = 0.02;
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x7aa4e8, 0.25);
+rimLight.position.set(-4, 11, -34);
+scene.add(rimLight);
+
+function candle(x, y, z, color = 0xffb35c, intensity = 16, dist = 24) {
+  const l = new THREE.PointLight(color, intensity, dist, 1.85);
   l.position.set(x, y, z);
   scene.add(l);
   return l;
 }
 
+/* ---------------------------- texture loading ----------------------------- */
+const texLoader = new THREE.TextureLoader();
+function loadArtTexture(url, { repeatX = 1, repeatY = 1 } = {}) {
+  const t = texLoader.load(url);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = MAX_ANISO;
+  if (repeatX !== 1 || repeatY !== 1) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeatX, repeatY);
+  }
+  return t;
+}
+
+const TEX_STAINED_GLASS = loadArtTexture("/src/assets/images/library_stained_glass_1797455930141.jpg");
+const TEX_CARPET = loadArtTexture("/src/assets/images/library_tapestry_carpet_1797455930581.jpg", {
+  repeatX: 1,
+  repeatY: 4,
+});
+const TEX_RUG = loadArtTexture("/src/assets/images/library_tapestry_carpet_1797455930581.jpg");
+const TEX_VAULT = loadArtTexture("/src/assets/images/library_vault_fresco_1797455931161.jpg", {
+  repeatX: 1,
+  repeatY: 3,
+});
+const TEX_MURAL = loadArtTexture("/src/assets/images/library_mural_alcove_1797455931615.jpg");
+const TEX_CREST = loadArtTexture("/src/assets/images/library_parchment_crest_1797455931331.jpg");
+
 /* ---------------------------- procedural textures ------------------------- */
-function woodTexture(hex = "#5a3c22", dark = "#2e1d0e", plankW = 32) {
+function parquetWoodTexture(base = "#4c2f18", dark = "#241408", grain = "#6a4424") {
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const g = c.getContext("2d");
+  g.fillStyle = base;
+  g.fillRect(0, 0, 512, 512);
+  const rnd = seeded(base + dark + "parquet");
+  const plankW = 64;
+  const plankH = 128;
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 8; col++) {
+      const x = col * plankW;
+      const y = (row * plankH + (col % 2) * 64) % 512;
+      const shade = (rnd() - 0.5) * 18;
+      g.fillStyle = `rgba(${86 + shade}, ${52 + shade * 0.6}, ${26 + shade * 0.3}, 0.55)`;
+      g.fillRect(x + 1, y + 1, plankW - 2, plankH - 2);
+      for (let k = 0; k < 24; k++) {
+        g.fillStyle = k % 2 === 0 ? grain + "2a" : dark + "32";
+        g.fillRect(x + 4 + rnd() * (plankW - 8), y + rnd() * (plankH - 20), 1.5, 16 + rnd() * 44);
+      }
+      g.strokeStyle = dark;
+      g.lineWidth = 2;
+      g.strokeRect(x, y, plankW, plankH);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = MAX_ANISO;
+  return t;
+}
+
+function stoneAshlarTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const g = c.getContext("2d");
+  g.fillStyle = "#2b231d";
+  g.fillRect(0, 0, 512, 512);
+  const rnd = seeded("ashlar");
+  const rows = 8;
+  const h = 512 / rows;
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * 64;
+    for (let x = -64; x < 512; x += 128) {
+      const v = Math.floor(rnd() * 14) - 7;
+      g.fillStyle = `rgb(${50 + v}, ${41 + v}, ${34 + v})`;
+      g.fillRect(x + offset + 2, r * h + 2, 124, h - 4);
+      for (let s = 0; s < 30; s++) {
+        g.fillStyle = `rgba(255,240,210,${rnd() * 0.03})`;
+        g.fillRect(x + offset + 4 + rnd() * 116, r * h + 4 + rnd() * (h - 8), 2, 2);
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = MAX_ANISO;
+  return t;
+}
+
+function tuftedVelvetTexture(base = "#5d181c", dark = "#2e0b0d") {
   const c = document.createElement("canvas");
   c.width = c.height = 256;
   const g = c.getContext("2d");
-  g.fillStyle = hex; g.fillRect(0, 0, 256, 256);
-  const rnd = seeded(hex + dark);
-  for (let x = 0; x < 256; x += plankW) {
-    g.fillStyle = `rgba(0,0,0,${0.12 + rnd() * 0.22})`;
-    g.fillRect(x, 0, 2, 256);
-    for (let i = 0; i < 30; i++) {
-      g.fillStyle = rnd() > 0.5 ? `rgba(255,220,170,${rnd() * 0.05})` : `rgba(0,0,0,${rnd() * 0.10})`;
-      g.fillRect(x + 3 + rnd() * (plankW - 6), rnd() * 256, 1.5, 20 + rnd() * 90);
-    }
+  g.fillStyle = base;
+  g.fillRect(0, 0, 256, 256);
+  const rnd = seeded(base + "velvet");
+  for (let i = 0; i < 850; i++) {
+    g.fillStyle = rnd() > 0.5 ? "rgba(255,215,195,0.035)" : "rgba(0,0,0,0.08)";
+    g.fillRect(rnd() * 256, rnd() * 256, 2, 2);
   }
-  const grd = g.createLinearGradient(0, 0, 0, 256);
-  grd.addColorStop(0, "rgba(0,0,0,0.12)"); grd.addColorStop(1, dark + "88");
-  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = dark;
+  g.lineWidth = 1.5;
+  for (let i = -256; i < 512; i += 64) {
+    g.beginPath();
+    g.moveTo(i, 0);
+    g.lineTo(i + 256, 256);
+    g.moveTo(i + 256, 0);
+    g.lineTo(i, 256);
+    g.stroke();
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-function labelTexture(text, { bg = "#241a10", fg = "#e9dcbc", border = "#c9a24d", w = 512, h = 128, font = "600 52px Cinzel, Georgia, serif" } = {}) {
+
+function bookSpineTexture(palette) {
   const c = document.createElement("canvas");
-  c.width = w; c.height = h;
+  c.width = 128;
+  c.height = 512;
   const g = c.getContext("2d");
-  g.fillStyle = bg; g.fillRect(0, 0, w, h);
-  g.strokeStyle = border; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
-  g.fillStyle = fg; g.font = font; g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText(text, w / 2, h / 2 + 2, w - 40);
+  const grad = g.createLinearGradient(0, 0, 128, 0);
+  grad.addColorStop(0, palette.dark);
+  grad.addColorStop(0.28, palette.leather);
+  grad.addColorStop(0.55, palette.leather);
+  grad.addColorStop(1, palette.dark);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 512);
+
+  const rnd = seeded(palette.leather);
+  for (let i = 0; i < 420; i++) {
+    g.fillStyle = rnd() > 0.5 ? "rgba(255,235,200,0.035)" : "rgba(0,0,0,0.07)";
+    g.fillRect(rnd() * 128, rnd() * 512, 2 + rnd() * 4, 2 + rnd() * 4);
+  }
+
+  const bands = [42, 68, 165, 345, 444, 470];
+  bands.forEach((y) => {
+    g.fillStyle = "rgba(0,0,0,0.38)";
+    g.fillRect(6, y + 6, 116, 6);
+    const bg = g.createLinearGradient(0, y, 0, y + 8);
+    bg.addColorStop(0, "#fff2c2");
+    bg.addColorStop(0.5, palette.foil);
+    bg.addColorStop(1, "#7c5e24");
+    g.fillStyle = bg;
+    g.fillRect(8, y, 112, 7);
+  });
+
+  g.fillStyle = "#19110a";
+  g.fillRect(16, 92, 96, 56);
+  g.strokeStyle = palette.foil;
+  g.lineWidth = 3;
+  g.strokeRect(18, 94, 92, 52);
+  g.fillStyle = palette.foil;
+  g.fillRect(30, 114, 68, 3);
+  g.fillRect(38, 124, 52, 2);
+
+  g.save();
+  g.translate(64, 255);
+  g.rotate(Math.PI / 4);
+  g.strokeStyle = palette.foil;
+  g.lineWidth = 3;
+  g.strokeRect(-20, -20, 40, 40);
+  g.fillStyle = palette.foil;
+  g.fillRect(-5, -5, 10, 10);
+  g.restore();
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = MAX_ANISO;
+  return t;
+}
+
+function giltPagesTexture() {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#eadcb8";
+  g.fillRect(0, 0, 128, 256);
+  for (let x = 4; x < 128; x += 5) {
+    g.fillStyle = x % 10 === 0 ? "rgba(155,115,58,0.24)" : "rgba(110,80,40,0.13)";
+    g.fillRect(x, 0, 2, 256);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-function chalkboardTexture(lines) {
+
+function openGrimoirePageTexture(title = "FOLIA") {
   const c = document.createElement("canvas");
-  c.width = 1024; c.height = 512;
+  c.width = 512;
+  c.height = 512;
   const g = c.getContext("2d");
-  g.fillStyle = "#1c2f24"; g.fillRect(0, 0, 1024, 512);
-  const rnd = seeded("chalk");
-  for (let i = 0; i < 400; i++) {
-    g.fillStyle = `rgba(220,230,220,${rnd() * 0.04})`;
-    g.fillRect(rnd() * 1024, rnd() * 512, rnd() * 30, 1);
+  const pg = g.createLinearGradient(0, 0, 512, 0);
+  pg.addColorStop(0, "#d8c49a");
+  pg.addColorStop(0.5, "#efe2c2");
+  pg.addColorStop(1, "#cdb78a");
+  g.fillStyle = pg;
+  g.fillRect(0, 0, 512, 512);
+  g.strokeStyle = "#8a6228";
+  g.lineWidth = 6;
+  g.strokeRect(22, 22, 468, 468);
+  g.strokeStyle = "#c9a24d";
+  g.lineWidth = 2;
+  g.strokeRect(32, 32, 448, 448);
+
+  g.fillStyle = "#7a2323";
+  g.font = "700 34px Cinzel, Georgia, serif";
+  g.fillText(title, 56, 94);
+  g.fillStyle = "#2b1c10";
+  for (let y = 132; y < 440; y += 26) {
+    const w = 320 + ((y * 37) % 80);
+    g.fillRect(56, y, w, 4);
   }
-  g.fillStyle = "#dfe8dd"; g.font = "italic 40px 'IM Fell English', Georgia, serif";
-  lines.forEach((ln, i) => g.fillText(ln, 60, 100 + i * 62, 900));
+  g.strokeStyle = "#a37b2c";
+  g.lineWidth = 3;
+  g.beginPath();
+  g.arc(380, 350, 56, 0, Math.PI * 2);
+  g.stroke();
+  g.beginPath();
+  g.arc(380, 350, 36, 0, Math.PI * 2);
+  g.stroke();
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = MAX_ANISO;
+  return t;
+}
+
+function labelTexture(text, { bg = "#21150c", fg = "#f2e2bd", border = "#c9a24d", w = 512, h = 128 } = {}) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, "#2e1e11");
+  grad.addColorStop(1, bg);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = border;
+  g.lineWidth = 5;
+  g.strokeRect(8, 8, w - 16, h - 16);
+  g.strokeStyle = "rgba(242,226,189,0.28)";
+  g.lineWidth = 1.5;
+  g.strokeRect(16, 16, w - 32, h - 32);
+  g.fillStyle = border;
+  [
+    [22, 22],
+    [w - 22, 22],
+    [22, h - 22],
+    [w - 22, h - 22],
+  ].forEach(([cx, cy]) => {
+    g.beginPath();
+    g.arc(cx, cy, 4, 0, Math.PI * 2);
+    g.fill();
+  });
+  g.fillStyle = fg;
+  g.font = `600 ${Math.round(h * 0.34)}px Cinzel, Georgia, serif`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(text, w / 2, h / 2 + 2, w - 52);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = MAX_ANISO;
+  return t;
+}
+
+function softGlowSpriteTexture(inner = "rgba(255,224,150,0.95)", outer = "rgba(255,140,40,0)") {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  const grd = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grd.addColorStop(0, inner);
+  grd.addColorStop(0.35, "rgba(255,190,95,0.45)");
+  grd.addColorStop(1, outer);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
 /* ------------------------------- materials -------------------------------- */
-const floorTex = woodTexture("#4a3018", "#241505", 42); floorTex.repeat.set(6, 16);
-const wallTex = woodTexture("#4e3520", "#281a0c", 64); wallTex.repeat.set(8, 3);
-const shelfTex = woodTexture("#5a3c22", "#2e1d0e", 24);
-const matFloor = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.75, metalness: 0.08 });
-const matWall = new THREE.MeshStandardMaterial({ map: wallTex, color: 0xcfa878, roughness: 0.9 });
-const matShelfWood = new THREE.MeshStandardMaterial({ map: shelfTex, color: 0xd9b080, roughness: 0.85 });
-const matDarkWood = new THREE.MeshStandardMaterial({ color: 0x6a4a2c, roughness: 0.9 });
-const matBrass = new THREE.MeshStandardMaterial({ color: 0xc9a24d, roughness: 0.35, metalness: 0.8 });
-const matGlow = (color, i = 1) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: i, roughness: 0.4 });
+const floorTex = parquetWoodTexture("#4a2d16", "#211207", "#6e4726");
+floorTex.repeat.set(6, 15);
+const oakTex = parquetWoodTexture("#56361b", "#2a1809", "#784e29");
+oakTex.repeat.set(2, 2);
+const stoneTex = stoneAshlarTexture();
+stoneTex.repeat.set(8, 3);
+const velvetTex = tuftedVelvetTexture();
 
-function box(w, h, d, mat, x, y, z, parent = scene) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+const matFloor = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.68, metalness: 0.04 });
+const matStone = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.85, metalness: 0.05 });
+const matOak = new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.56, metalness: 0.06 });
+const matMahogany = new THREE.MeshStandardMaterial({ color: 0x3b1f12, roughness: 0.46, metalness: 0.1 });
+const matWalnut = new THREE.MeshStandardMaterial({ color: 0x26150c, roughness: 0.6, metalness: 0.06 });
+const matVelvet = new THREE.MeshStandardMaterial({ map: velvetTex, roughness: 0.86, metalness: 0.04 });
+const matBrass = new THREE.MeshPhysicalMaterial({
+  color: 0xd4aa4f,
+  roughness: 0.24,
+  metalness: 0.92,
+  clearcoat: 0.35,
+  anisotropy: 0.6,
+});
+const matGold = new THREE.MeshPhysicalMaterial({
+  color: 0xe6c368,
+  roughness: 0.2,
+  metalness: 0.95,
+  emissive: 0x422a06,
+  emissiveIntensity: 0.22,
+});
+const matIron = new THREE.MeshStandardMaterial({ color: 0x232026, roughness: 0.48, metalness: 0.82 });
+const matWax = new THREE.MeshStandardMaterial({ color: 0xf4ead2, roughness: 0.65, metalness: 0.02 });
+const matPages = new THREE.MeshStandardMaterial({ map: giltPagesTexture(), roughness: 0.8 });
+const matGlow = (color, i = 1) =>
+  new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: i, roughness: 0.35 });
+
+const bookSpineMats = BOOK_PALETTES.map(
+  (p) =>
+    new THREE.MeshStandardMaterial({
+      map: bookSpineTexture(p),
+      roughness: 0.52,
+      metalness: 0.16,
+    })
+);
+const bookBoardMats = BOOK_PALETTES.map(
+  (p) =>
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(p.leather),
+      roughness: 0.66,
+      metalness: 0.08,
+    })
+);
+
+const TEX_GLOW_SPRITE = softGlowSpriteTexture();
+const TEX_SAPPHIRE_SPRITE = softGlowSpriteTexture("rgba(180,225,255,0.95)", "rgba(70,130,240,0)");
+const TEX_PAGE_OPEN = openGrimoirePageTexture("LIBER");
+
+function addPart(geo, mat, x, y, z, parent = scene, cast = false, recv = false) {
+  const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
+  if (cast && !isSoftwareGl) m.castShadow = true;
+  if (recv && !isSoftwareGl) m.receiveShadow = true;
   parent.add(m);
+  return m;
+}
+
+/* --------------------- sculpted hardcover book geometry ------------------- */
+// Combines rounded spine, raised 3D spine cords, overhanging covers, and recessed parchment page block
+// into ONE single multi-material BufferGeometry (material 0 = spine, 1 = leather cover, 2 = pages, 3 = brass bands)
+function buildSculptedBookGeometry() {
+  const parts = []; // { geo, matIdx }
+
+  // Helper: convert any BufferGeometry into non-indexed with pos/norm/uv
+  const pushGeo = (g, matIdx, tx = 0, ty = 0, tz = 0, rx = 0, ry = 0, rz = 0) => {
+    const ng = g.index ? g.toNonIndexed() : g.clone();
+    if (rx) ng.rotateX(rx);
+    if (ry) ng.rotateY(ry);
+    if (rz) ng.rotateZ(rz);
+    if (tx || ty || tz) ng.translate(tx, ty, tz);
+    if (!ng.attributes.normal) ng.computeVertexNormals();
+    if (!ng.attributes.uv) {
+      const n = ng.attributes.position.count;
+      ng.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    }
+    parts.push({ geo: ng, matIdx });
+  };
+
+  // Unit dimensions (w = 1, h = 1, d = 1), scaled per volume at placement
+  // 1. Recessed parchment page block (inset on top, bottom, and fore-edge -z)
+  pushGeo(new THREE.BoxGeometry(0.76, 0.93, 0.88), 2, 0, 0, -0.04);
+
+  // 2. Left & right overhanging leather cover boards
+  pushGeo(new THREE.BoxGeometry(0.11, 1.0, 0.92), 1, -0.435, 0, -0.02);
+  pushGeo(new THREE.BoxGeometry(0.11, 1.0, 0.92), 1, 0.435, 0, -0.02);
+
+  // 3. Curved rounded leather spine along +z facing edge
+  const spineCyl = new THREE.CylinderGeometry(0.49, 0.49, 1.0, 10, 1, false, -Math.PI / 2, Math.PI);
+  pushGeo(spineCyl, 0, 0, 0, 0.42);
+
+  // 4. Raised 3D spine cords/bands across the rounded spine
+  for (const bandY of [-0.36, -0.14, 0.14, 0.36]) {
+    const cord = new THREE.CylinderGeometry(0.525, 0.525, 0.04, 10, 1, false, -Math.PI / 2, Math.PI);
+    pushGeo(cord, 3, 0, bandY, 0.42);
+  }
+
+  let totalVerts = 0;
+  for (const p of parts) totalVerts += p.geo.attributes.position.count;
+  const pos = new Float32Array(totalVerts * 3);
+  const norm = new Float32Array(totalVerts * 3);
+  const uv = new Float32Array(totalVerts * 2);
+
+  const merged = new THREE.BufferGeometry();
+  let offset = 0;
+  for (const p of parts) {
+    const count = p.geo.attributes.position.count;
+    pos.set(p.geo.attributes.position.array, offset * 3);
+    norm.set(p.geo.attributes.normal.array, offset * 3);
+    uv.set(p.geo.attributes.uv.array, offset * 2);
+    merged.addGroup(offset, count, p.matIdx);
+    offset += count;
+    p.geo.dispose();
+  }
+  merged.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+  merged.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return merged;
+}
+
+const SCULPTED_BOOK_GEO = buildSculptedBookGeometry();
+
+function makeBookMesh(w, h, d, idx) {
+  const sMat = bookSpineMats[idx % bookSpineMats.length];
+  const bMat = bookBoardMats[idx % bookBoardMats.length];
+  const m = new THREE.Mesh(SCULPTED_BOOK_GEO, [sMat, bMat, matPages, matGold]);
+  m.scale.set(w, h, d);
+  if (!isSoftwareGl) m.castShadow = true;
   return m;
 }
 
 /* ------------------------------ interactables ------------------------------ */
 const interactables = [];
+const shelfBookSlots = new Map(); // shelfId -> [{ mesh, defaultTitle }]
+const panelBookSlots = new Map(); // panelId -> [{ mesh }]
+
 function markInteract(mesh, data, tip) {
   mesh.userData.interact = data;
   mesh.userData.tip = tip;
@@ -233,259 +749,922 @@ function markInteract(mesh, data, tip) {
   return mesh;
 }
 
-/* -------------------------------- the hall -------------------------------- */
-const HALL_W = 17, HALL_L = 64, GALLERY_Y = 4.6;
+/* ==================== GRAND HALL & TWO-STORY WRAPAROUND BALCONY ==================== */
+const HALL_W = 24.4;
+const HALL_L = 56;
+const GALLERY_Y = 5.2;
+const VAULT_SPRING_Y = 11.4;
 
-// floor
+// Parquet floor
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W + 6, HALL_L + 10), matFloor);
 floor.rotation.x = -Math.PI / 2;
-floor.position.z = 0;
+if (!isSoftwareGl) floor.receiveShadow = true;
 scene.add(floor);
 
-// runner carpet down the centre aisle
-const carpet = new THREE.Mesh(new THREE.PlaneGeometry(3.4, HALL_L - 8), new THREE.MeshStandardMaterial({ color: 0x7a2a30, roughness: 1 }));
-carpet.rotation.x = -Math.PI / 2;
-carpet.position.set(0, 0.02, 0);
+// Woven Persian central runner carpet (leads from front entrance past Jarvis's center desk to the fireside hearth)
+const carpetMat = new THREE.MeshStandardMaterial({ map: TEX_CARPET, roughness: 0.92, metalness: 0.02 });
+const carpet = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.03, HALL_L - 12), carpetMat);
+carpet.position.set(0, 0.022, 0);
+if (!isSoftwareGl) carpet.receiveShadow = true;
 scene.add(carpet);
 
-// side + end walls
-box(1, 14, HALL_L + 10, matWall, -(HALL_W / 2 + 0.5), 7, 0);
-box(1, 14, HALL_L + 10, matWall, (HALL_W / 2 + 0.5), 7, 0);
-box(HALL_W + 8, 14, 1, matWall, 0, 7, -(HALL_L / 2 + 5));
-box(HALL_W + 8, 14, 1, matWall, 0, 7, (HALL_L / 2 + 5));
-// ceiling (dark)
-const ceil = box(HALL_W + 8, 0.6, HALL_L + 10, matDarkWood, 0, 13.6, 0);
+for (let z = -20; z <= 22; z += 10.5) {
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 4.4, 12), matBrass);
+  rod.rotation.z = Math.PI / 2;
+  rod.position.set(0, 0.042, z);
+  scene.add(rod);
+}
 
-// gallery platforms along both walls
+// Stone outer walls & mahogany wainscoting
+const sideWallGeo = new THREE.BoxGeometry(0.8, 12.4, HALL_L + 8);
+addPart(sideWallGeo, matStone, -(HALL_W / 2 + 0.4), 6.2, 0, scene, false, true);
+addPart(sideWallGeo, matStone, HALL_W / 2 + 0.4, 6.2, 0, scene, false, true);
+
+const endWallGeo = new THREE.BoxGeometry(HALL_W + 4, 24.0, 0.9);
+addPart(endWallGeo, matStone, 0, 12.0, -(HALL_L / 2 + 0.5), scene, false, true);
+addPart(endWallGeo, matStone, 0, 12.0, HALL_L / 2 + 0.5, scene, false, true);
+
 for (const side of [-1, 1]) {
-  const gx = side * (HALL_W / 2 - 1.6);
-  box(3.4, 0.5, HALL_L - 6, matShelfWood, gx, GALLERY_Y - 0.25, 0);
-  // railing
-  const rail = box(0.12, 0.12, HALL_L - 6, matBrass, gx - side * 1.6, GALLERY_Y + 1.0, 0);
-  for (let z = -(HALL_L / 2 - 6); z <= HALL_L / 2 - 6; z += 2.2) {
-    box(0.08, 1.0, 0.08, matDarkWood, gx - side * 1.6, GALLERY_Y + 0.5, z);
+  addPart(new THREE.BoxGeometry(0.18, 1.4, HALL_L + 4), matMahogany, side * (HALL_W / 2 - 0.06), 0.7, 0);
+  addPart(new THREE.BoxGeometry(0.24, 0.14, HALL_L + 4), matBrass, side * (HALL_W / 2 - 0.08), 1.42, 0);
+  addPart(new THREE.BoxGeometry(0.34, 0.34, HALL_L + 4), matMahogany, side * (HALL_W / 2 - 0.12), VAULT_SPRING_Y - 0.05, 0);
+}
+
+// Vaulted celestial fresco barrel ceiling overhead
+const vaultGeo = new THREE.CylinderGeometry(
+  HALL_W / 2 + 0.35,
+  HALL_W / 2 + 0.35,
+  HALL_L + 6,
+  36,
+  1,
+  true,
+  0,
+  Math.PI
+);
+const vaultMat = new THREE.MeshStandardMaterial({
+  map: TEX_VAULT,
+  side: THREE.BackSide,
+  roughness: 0.72,
+  metalness: 0.08,
+  emissive: 0x161c36,
+  emissiveIntensity: 0.34,
+});
+const vaultMesh = new THREE.Mesh(vaultGeo, vaultMat);
+vaultMesh.rotation.z = Math.PI / 2;
+vaultMesh.rotation.y = Math.PI / 2;
+vaultMesh.position.set(0, VAULT_SPRING_Y, 0);
+scene.add(vaultMesh);
+
+// Transverse Gothic vault ribs + corbels + gilded keystones
+for (let z = -24; z <= 24; z += 12) {
+  const rib = new THREE.Mesh(new THREE.TorusGeometry(HALL_W / 2 + 0.05, 0.25, 10, 40, Math.PI), matMahogany);
+  rib.position.set(0, VAULT_SPRING_Y, z);
+  scene.add(rib);
+
+  const trimRib = new THREE.Mesh(new THREE.TorusGeometry(HALL_W / 2 - 0.16, 0.07, 8, 40, Math.PI), matBrass);
+  trimRib.position.set(0, VAULT_SPRING_Y, z);
+  scene.add(trimRib);
+
+  for (const side of [-1, 1]) {
+    addPart(new THREE.BoxGeometry(0.45, 0.9, 0.55), matMahogany, side * (HALL_W / 2 - 0.18), VAULT_SPRING_Y - 0.38, z);
   }
-  // columns under the gallery
-  for (let z = -(HALL_L / 2 - 8); z <= HALL_L / 2 - 8; z += 6) {
-    box(0.55, GALLERY_Y, 0.55, matDarkWood, gx - side * 1.55, GALLERY_Y / 2, z);
+  const keystone = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 1), matGold);
+  keystone.position.set(0, VAULT_SPRING_Y + HALL_W / 2 - 0.24, z);
+  scene.add(keystone);
+}
+
+/* --------------------- radiant rose stained-glass window ------------------- */
+const roseGrp = new THREE.Group();
+roseGrp.position.set(0, 14.5, -(HALL_L / 2 - 0.04));
+
+const roseGlassMat = new THREE.MeshStandardMaterial({
+  map: TEX_STAINED_GLASS,
+  emissiveMap: TEX_STAINED_GLASS,
+  emissive: new THREE.Color(0xc8954a),
+  emissiveIntensity: 0.65,
+  roughness: 0.3,
+  metalness: 0.08,
+});
+roseGrp.add(new THREE.Mesh(new THREE.CircleGeometry(4.4, 48), roseGlassMat));
+roseGrp.add(new THREE.Mesh(new THREE.TorusGeometry(4.5, 0.3, 14, 48), matStone));
+const innerRoseRing = new THREE.Mesh(new THREE.TorusGeometry(4.32, 0.11, 10, 48), matBrass);
+innerRoseRing.position.z = 0.08;
+roseGrp.add(innerRoseRing);
+
+const beamCanvas = document.createElement("canvas");
+beamCanvas.width = 64;
+beamCanvas.height = 256;
+const bg = beamCanvas.getContext("2d");
+const bGrad = bg.createLinearGradient(0, 0, 0, 256);
+bGrad.addColorStop(0, "rgba(255,212,140,0.2)");
+bGrad.addColorStop(0.55, "rgba(255,196,120,0.07)");
+bGrad.addColorStop(1, "rgba(255,180,100,0)");
+bg.fillStyle = bGrad;
+bg.fillRect(0, 0, 64, 256);
+const beamTex = new THREE.CanvasTexture(beamCanvas);
+beamTex.colorSpace = THREE.SRGBColorSpace;
+const rayMat = new THREE.MeshBasicMaterial({
+  map: beamTex,
+  transparent: true,
+  opacity: 0.42,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+for (const [rx, ry, rScale] of [
+  [0, 14.0, 1],
+  [-1.3, 13.5, 0.72],
+  [1.3, 13.5, 0.72],
+]) {
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(4.1 * rScale, 18, 24, 1, true), rayMat);
+  beam.position.set(rx, ry - 4.2, -(HALL_L / 2 - 6.5));
+  beam.rotation.x = Math.PI * 0.34;
+  beam.rotation.z = -rx * 0.05;
+  scene.add(beam);
+}
+scene.add(roseGrp);
+candle(0, 13.8, -(HALL_L / 2 - 2.6), 0xffcb82, 24, 28);
+
+/* --------------- TRUE TWO-STORY WRAPAROUND BALCONY & COLONNADE ------------ */
+function makeFlutedColumn(x, z) {
+  const col = new THREE.Group();
+  col.position.set(x, 0, z);
+  addPart(new THREE.CylinderGeometry(0.42, 0.46, 0.35, 8), matStone, 0, 0.175, 0, col, true, true);
+  addPart(new THREE.TorusGeometry(0.32, 0.07, 10, 24), matBrass, 0, 0.38, 0, col).rotation.x = Math.PI / 2;
+  addPart(new THREE.CylinderGeometry(0.26, 0.31, GALLERY_Y - 0.95, 14), matOak, 0, GALLERY_Y / 2 - 0.02, 0, col, true, true);
+  addPart(new THREE.TorusGeometry(0.31, 0.06, 10, 24), matBrass, 0, GALLERY_Y - 0.52, 0, col).rotation.x = Math.PI / 2;
+  addPart(new THREE.CylinderGeometry(0.44, 0.28, 0.34, 8), matMahogany, 0, GALLERY_Y - 0.25, 0, col, true, true);
+  scene.add(col);
+}
+
+const balusterProfile = [
+  new THREE.Vector2(0.06, 0),
+  new THREE.Vector2(0.07, 0.12),
+  new THREE.Vector2(0.035, 0.28),
+  new THREE.Vector2(0.065, 0.52),
+  new THREE.Vector2(0.03, 0.8),
+  new THREE.Vector2(0.06, 0.96),
+];
+const balusterGeo = new THREE.LatheGeometry(balusterProfile, 12);
+
+const BALCONY_DEPTH = 4.5;
+const INNER_X = HALL_W / 2 - BALCONY_DEPTH; // 7.7
+const BACK_EDGE_Z = -(HALL_L / 2 - BALCONY_DEPTH); // -23.5
+const FRONT_EDGE_Z = HALL_L / 2 - BALCONY_DEPTH; // +23.5
+
+// Side wraparound decks (Left & Right)
+for (const side of [-1, 1]) {
+  const deckX = side * (HALL_W / 2 - BALCONY_DEPTH / 2);
+  const railX = side * INNER_X;
+
+  addPart(new THREE.BoxGeometry(BALCONY_DEPTH, 0.38, HALL_L), matOak, deckX, GALLERY_Y - 0.19, 0, scene, false, true);
+  addPart(new THREE.BoxGeometry(0.2, 0.46, HALL_L - BALCONY_DEPTH * 2 + 0.4), matMahogany, railX, GALLERY_Y - 0.18, 0);
+  addPart(new THREE.BoxGeometry(0.14, 0.08, HALL_L - BALCONY_DEPTH * 2 + 0.4), matBrass, railX, GALLERY_Y + 0.06, 0);
+
+  const railLen = HALL_L - BALCONY_DEPTH * 2;
+  addPart(new THREE.CylinderGeometry(0.06, 0.06, railLen, 12), matBrass, railX, GALLERY_Y + 1.02, 0).rotation.x = Math.PI / 2;
+  for (let z = BACK_EDGE_Z + 0.8; z <= FRONT_EDGE_Z - 0.8; z += 1.45) {
+    addPart(balusterGeo, matMahogany, railX, GALLERY_Y + 0.05, z, scene);
+  }
+
+  // Columns & Gothic arches supporting the side balconies
+  const colZs = [];
+  for (let z = BACK_EDGE_Z; z <= FRONT_EDGE_Z; z += 7.8) colZs.push(z);
+  colZs.forEach((z) => makeFlutedColumn(railX + side * 0.06, z));
+
+  for (let i = 0; i < colZs.length - 1; i++) {
+    const midZ = (colZs[i] + colZs[i + 1]) / 2;
+    const span = (colZs[i + 1] - colZs[i]) / 2;
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(span * 0.92, 0.15, 10, 24, Math.PI), matMahogany);
+    arch.rotation.y = Math.PI / 2;
+    arch.position.set(railX + side * 0.06, GALLERY_Y - span * 0.92 - 0.15, midZ);
+    scene.add(arch);
   }
 }
 
-// chandeliers
+// Back & Front wraparound balcony bridges (joining left & right balconies cleanly into a full wraparound!)
+for (const zSign of [-1, 1]) {
+  const deckZ = zSign * (HALL_L / 2 - BALCONY_DEPTH / 2);
+  const railZ = zSign * (HALL_L / 2 - BALCONY_DEPTH);
+  const bridgeSpan = INNER_X * 2;
+
+  addPart(new THREE.BoxGeometry(bridgeSpan + 0.2, 0.38, BALCONY_DEPTH), matOak, 0, GALLERY_Y - 0.19, deckZ, scene, false, true);
+  addPart(new THREE.BoxGeometry(bridgeSpan + 0.2, 0.46, 0.2), matMahogany, 0, GALLERY_Y - 0.18, railZ);
+  addPart(new THREE.BoxGeometry(bridgeSpan + 0.2, 0.08, 0.14), matBrass, 0, GALLERY_Y + 0.06, railZ);
+
+  addPart(new THREE.CylinderGeometry(0.06, 0.06, bridgeSpan, 12), matBrass, 0, GALLERY_Y + 1.02, railZ).rotation.z =
+    Math.PI / 2;
+  for (let x = -INNER_X + 0.8; x <= INNER_X - 0.8; x += 1.45) {
+    addPart(balusterGeo, matMahogany, x, GALLERY_Y + 0.05, railZ, scene);
+  }
+
+  // Supporting columns flanking the center (leaving wide open sightline to the center-back fireplace!)
+  for (const cx of [-4.1, 4.1]) {
+    makeFlutedColumn(cx, railZ + zSign * 0.06);
+  }
+  const centerArch = new THREE.Mesh(new THREE.TorusGeometry(4.05, 0.16, 10, 28, Math.PI), matMahogany);
+  centerArch.scale.set(1, 0.42, 1);
+  centerArch.position.set(0, GALLERY_Y - 1.95, railZ + zSign * 0.06);
+  scene.add(centerArch);
+}
+
+// Heraldic Library Crest medallion mounted prominently on the back wraparound balcony fascia above the fireplace
+const crestGrp = new THREE.Group();
+crestGrp.position.set(0, GALLERY_Y + 0.3, BACK_EDGE_Z + 0.18);
+crestGrp.add(
+  new THREE.Mesh(
+    new THREE.CircleGeometry(1.15, 36),
+    new THREE.MeshStandardMaterial({ map: TEX_CREST, roughness: 0.42, metalness: 0.25, emissive: 0x261606, emissiveIntensity: 0.25 })
+  )
+);
+const crestBezel = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.08, 12, 40), matBrass);
+crestBezel.position.z = 0.03;
+crestGrp.add(crestBezel);
+scene.add(crestGrp);
+
+/* --------------------------- spiral staircases to 2F balcony --------------- */
+for (const sx of [-6.0, 6.0]) {
+  const stairGrp = new THREE.Group();
+  stairGrp.position.set(sx, 0, 18.8);
+  addPart(new THREE.CylinderGeometry(0.16, 0.22, GALLERY_Y + 1.2, 16), matIron, 0, (GALLERY_Y + 1.2) / 2, 0, stairGrp);
+  addPart(new THREE.SphereGeometry(0.24, 14, 14), matBrass, 0, GALLERY_Y + 1.32, 0, stairGrp);
+
+  const steps = 16;
+  const railPts = [];
+  const dir = sx < 0 ? 1 : -1;
+  for (let i = 0; i < steps; i++) {
+    const a = dir * ((i / steps) * Math.PI * 1.55 - Math.PI * 0.35);
+    const y = (i / steps) * GALLERY_Y;
+    const tread = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.09, 0.42), matOak);
+    tread.position.set(Math.cos(a) * 0.8, y + 0.08, Math.sin(a) * 0.8);
+    tread.rotation.y = -a;
+    stairGrp.add(tread);
+
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.9, 8), matBrass);
+    post.position.set(Math.cos(a) * 1.38, y + 0.53, Math.sin(a) * 1.38);
+    stairGrp.add(post);
+    railPts.push(new THREE.Vector3(Math.cos(a) * 1.38, y + 0.98, Math.sin(a) * 1.38));
+  }
+  const railCurve = new THREE.CatmullRomCurve3(railPts);
+  stairGrp.add(new THREE.Mesh(new THREE.TubeGeometry(railCurve, 36, 0.045, 8, false), matBrass));
+  scene.add(stairGrp);
+}
+
+/* --------------------- 1F BACK MIDDLE: GRAND FIREPLACE & READING CHAIRS --- */
+const hearthEmberLights = [];
+const hearthFlames = [];
+{
+  const fp = new THREE.Group();
+  fp.position.set(0, 0, -(HALL_L / 2 - 0.9));
+
+  // Carved stone hearth dais, firebox & chimney breast rising beneath the back wraparound balcony
+  addPart(new THREE.BoxGeometry(5.6, 0.24, 1.85), matStone, 0, 0.12, 0.45, fp, false, true);
+  addPart(new THREE.BoxGeometry(0.95, 2.75, 1.3), matStone, -1.9, 1.5, 0.2, fp, true, true);
+  addPart(new THREE.BoxGeometry(0.95, 2.75, 1.3), matStone, 1.9, 1.5, 0.2, fp, true, true);
+  addPart(new THREE.BoxGeometry(5.1, 0.46, 1.45), matMahogany, 0, 3.05, 0.3, fp, true);
+  addPart(new THREE.BoxGeometry(5.26, 0.14, 1.56), matOak, 0, 3.35, 0.32, fp);
+  addPart(new THREE.BoxGeometry(3.8, 2.1, 0.85), matStone, 0, 4.4, 0.05, fp);
+
+  // Dark arched firebox & brass hearth fender
+  addPart(new THREE.BoxGeometry(2.85, 2.45, 0.4), new THREE.MeshStandardMaterial({ color: 0x0e0705, roughness: 1 }), 0, 1.42, -0.08, fp);
+  addPart(new THREE.BoxGeometry(3.6, 0.14, 0.12), matBrass, 0, 0.3, 1.18, fp);
+  for (const fx of [-1.75, 1.75]) addPart(new THREE.SphereGeometry(0.11, 10, 10), matBrass, fx, 0.42, 1.18, fp);
+
+  // Wrought-iron log grate + crossed split oak logs
+  for (const ax of [-0.65, 0.65]) addPart(new THREE.BoxGeometry(0.08, 0.36, 0.72), matIron, ax, 0.38, 0.35, fp);
+  for (const [lx, ly, lz, rot] of [
+    [-0.32, 0.56, 0.28, 0.26],
+    [0.34, 0.58, 0.32, -0.22],
+    [0, 0.68, 0.36, 0.05],
+    [-0.1, 0.48, 0.44, -0.1],
+  ]) {
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 1.55, 10), matWalnut);
+    log.rotation.z = Math.PI / 2 + rot;
+    log.position.set(lx, ly, lz);
+    fp.add(log);
+  }
+
+  // Deep crimson glowing coals + soft organic dancing flame sprites (warm realistic hearth)
+  const emberBed = new THREE.Mesh(new THREE.SphereGeometry(0.78, 14, 10), matGlow(0xc83208, 1.35));
+  emberBed.scale.set(1.4, 0.18, 0.68);
+  emberBed.position.set(0, 0.38, 0.34);
+  fp.add(emberBed);
+
+  for (let f = 0; f < 9; f++) {
+    const flameSp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: TEX_GLOW_SPRITE,
+        color: f % 2 === 0 ? 0xff7b1c : 0xffbd48,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const fx = ((f - 4) / 4) * 0.85;
+    const baseW = 0.72 + (1 - Math.abs(fx)) * 0.35;
+    const baseH = 1.05 + (1 - Math.abs(fx)) * 0.6;
+    flameSp.position.set(fx, 0.74 + (f % 3) * 0.14, 0.36 + (f % 2) * 0.06);
+    flameSp.scale.set(baseW, baseH, 1);
+    fp.add(flameSp);
+    hearthFlames.push({ mesh: flameSp, baseW, baseH, baseY: flameSp.position.y, phase: f * 1.15 });
+  }
+
+  const flameHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: TEX_GLOW_SPRITE, color: 0xff8c2c, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  flameHalo.position.set(0, 1.15, 0.45);
+  flameHalo.scale.set(3.4, 2.5, 1);
+  fp.add(flameHalo);
+
+  // Framed oil painting over the fireplace mantel
+  addPart(new THREE.BoxGeometry(2.3, 1.55, 0.14), matMahogany, 0, 4.25, 0.5, fp);
+  addPart(new THREE.BoxGeometry(2.12, 1.38, 0.16), matBrass, 0, 4.25, 0.51, fp);
+  addPart(
+    new THREE.PlaneGeometry(1.94, 1.22),
+    new THREE.MeshStandardMaterial({ map: TEX_MURAL, roughness: 0.55, emissive: 0x1a1524, emissiveIntensity: 0.25 }),
+    0,
+    4.25,
+    0.6,
+    fp
+  );
+
+  scene.add(fp);
+  hearthEmberLights.push(candle(0, 1.55, -(HALL_L / 2 - 2.6), 0xff8c38, 36, 26));
+}
+
+// Circular Persian Hearth Rug in front of the fireplace
+const hearthRug = new THREE.Mesh(
+  new THREE.CylinderGeometry(4.5, 4.5, 0.035, 36),
+  new THREE.MeshStandardMaterial({ map: TEX_RUG, roughness: 0.92, metalness: 0.02 })
+);
+hearthRug.position.set(0, 0.03, -23.5);
+if (!isSoftwareGl) hearthRug.receiveShadow = true;
+scene.add(hearthRug);
+
+// Sculpted tufted-velvet Wingback Reading Armchairs arranged around the fireplace
+function makeArmchair(x, z, rotY, label) {
+  const ch = new THREE.Group();
+  ch.position.set(x, 0, z);
+  ch.rotation.y = rotY;
+
+  // 4 turned mahogany legs + brass casters
+  for (const [lx, lz] of [
+    [-0.42, -0.4],
+    [0.42, -0.4],
+    [-0.42, 0.4],
+    [0.42, 0.4],
+  ]) {
+    addPart(new THREE.CylinderGeometry(0.05, 0.035, 0.34, 10), matMahogany, lx, 0.17, lz, ch, true);
+    addPart(new THREE.SphereGeometry(0.035, 8, 8), matBrass, lx, 0.035, lz, ch);
+  }
+  // Base frame + plush velvet cushion
+  addPart(new THREE.BoxGeometry(0.98, 0.22, 0.96), matMahogany, 0, 0.42, 0, ch, true, true);
+  const cushion = addPart(new THREE.BoxGeometry(0.84, 0.2, 0.86), matVelvet, 0, 0.58, 0.04, ch, true, true);
+  // Tall tufted backrest + curved wingback side cheeks
+  addPart(new THREE.BoxGeometry(0.96, 1.05, 0.22), matVelvet, 0, 1.08, -0.36, ch, true, true);
+  for (const side of [-1, 1]) {
+    addPart(new THREE.BoxGeometry(0.18, 0.52, 0.88), matVelvet, side * 0.44, 0.78, 0.02, ch, true);
+    addPart(new THREE.CylinderGeometry(0.09, 0.09, 0.9, 10), matVelvet, side * 0.44, 0.96, 0.02, ch).rotation.x = Math.PI / 2;
+    addPart(new THREE.BoxGeometry(0.14, 0.55, 0.34), matVelvet, side * 0.44, 1.24, -0.22, ch);
+  }
+  scene.add(ch);
+  markInteract(cushion, { kind: "chair" }, label || "Sit by the crackling fire");
+  return ch;
+}
+
+makeArmchair(-2.55, -22.2, 2.52, "Sit in the reading armchair by the fire");
+makeArmchair(2.55, -22.2, -2.52, "Sit by the hearth");
+makeArmchair(-3.65, -24.7, 1.9, "Sit by the fireplace");
+makeArmchair(3.65, -24.7, -1.9, "Sit by the fireplace");
+
+// Round mahogany reading table beside the main reading chair (holds an open book & reading lamp)
+{
+  const rt = new THREE.Group();
+  rt.position.set(-1.15, 0, -24.0);
+  addPart(new THREE.CylinderGeometry(0.28, 0.38, 0.1, 16), matMahogany, 0, 0.05, 0, rt);
+  addPart(new THREE.CylinderGeometry(0.09, 0.12, 0.72, 14), matMahogany, 0, 0.42, 0, rt, true);
+  addPart(new THREE.CylinderGeometry(0.62, 0.6, 0.07, 24), matOak, 0, 0.8, 0, rt, true, true);
+  addPart(new THREE.TorusGeometry(0.61, 0.02, 8, 28), matBrass, 0, 0.8, 0, rt).rotation.x = Math.PI / 2;
+
+  // Warm brass reading lamp on table edge
+  addPart(new THREE.CylinderGeometry(0.08, 0.1, 0.04, 12), matBrass, 0.32, 0.85, -0.22, rt);
+  addPart(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 8), matBrass, 0.32, 1.04, -0.22, rt);
+  addPart(new THREE.ConeGeometry(0.16, 0.14, 14, 1, true), matGlow(0xffd284, 1.2), 0.32, 1.22, -0.22, rt);
+
+  // Open resting folio on the reading table
+  const tblPageMat = new THREE.MeshStandardMaterial({ map: TEX_PAGE_OPEN, roughness: 0.7, side: THREE.DoubleSide });
+  const lp = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.42), tblPageMat);
+  lp.position.set(-0.22, 0.86, 0.08);
+  lp.rotation.x = -Math.PI / 2;
+  lp.rotation.y = -0.15;
+  rt.add(lp);
+  const rp = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.42), tblPageMat);
+  rp.position.set(0.08, 0.86, 0.08);
+  rp.rotation.x = -Math.PI / 2;
+  rp.rotation.y = 0.15;
+  rt.add(rp);
+  scene.add(rt);
+  candle(-0.85, 1.45, -24.1, 0xffd28e, 10, 10);
+}
+
+/* ---------------------------- ornate chandeliers --------------------------- */
 const chandelierLights = [];
-for (const z of [-16, 0, 16]) {
+const flameSprites = [];
+const candleFlameGeo = new THREE.ConeGeometry(0.055, 0.17, 10);
+
+for (const z of [-15, 2, 16]) {
   const grp = new THREE.Group();
-  grp.position.set(0, 10.5, z);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.09, 10, 40), matBrass);
+  grp.position.set(0, 11.2, z);
+
+  addPart(new THREE.CylinderGeometry(0.04, 0.04, 4.6, 10), matIron, 0, 2.3, 0, grp);
+  addPart(new THREE.SphereGeometry(0.22, 14, 14), matBrass, 0, 0, 0, grp);
+  addPart(new THREE.CylinderGeometry(0.14, 0.04, 0.42, 12), matBrass, 0, -0.32, 0, grp);
+
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.075, 12, 48), matBrass);
   ring.rotation.x = Math.PI / 2;
   grp.add(ring);
+  const innerRingC = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.045, 10, 36), matGold);
+  innerRingC.rotation.x = Math.PI / 2;
+  innerRingC.position.y = 0.28;
+  grp.add(innerRingC);
+
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), matGlow(0xffc46e, 2.4));
-    flame.position.set(Math.cos(a) * 1.3, 0.22, Math.sin(a) * 1.3);
-    grp.add(flame);
+    const cx = Math.cos(a) * 1.5;
+    const cz = Math.sin(a) * 1.5;
+    const armCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.08, 0),
+      new THREE.Vector3(cx * 0.55, -0.26, cz * 0.55),
+      new THREE.Vector3(cx, 0, cz),
+    ]);
+    grp.add(new THREE.Mesh(new THREE.TubeGeometry(armCurve, 12, 0.025, 8, false), matBrass));
+    addPart(new THREE.CylinderGeometry(0.11, 0.06, 0.06, 12), matBrass, cx, 0.04, cz, grp);
+    addPart(new THREE.CylinderGeometry(0.052, 0.058, 0.28, 10), matWax, cx, 0.2, cz, grp);
+    const fl = new THREE.Mesh(candleFlameGeo, matGlow(0xffd278, 2.8));
+    fl.position.set(cx, 0.42, cz);
+    grp.add(fl);
+    const haloSp = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: TEX_GLOW_SPRITE, color: 0xffc066, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    haloSp.position.set(cx, 0.43, cz);
+    haloSp.scale.set(0.62, 0.62, 1);
+    grp.add(haloSp);
+    flameSprites.push(haloSp);
   }
-  box(0.06, 3.2, 0.06, matDarkWood, 0, 1.8, 0, grp);
   scene.add(grp);
-  chandelierLights.push(candle(0, 9.6, z, 0xffb45e, 60, 44));
+  chandelierLights.push(candle(0, 10.6, z, 0xffb862, 52, 40));
 }
 
-/* --------------------------- freestanding shelves -------------------------- */
-// Five double-faced shelf units down the aisles. The first two are live.
+/* ==================== 1F CENTER: JARVIS DESK, JARVIS & TTS/STT TOGGLES ==================== */
+const deskGrp = new THREE.Group();
+deskGrp.position.set(0, 0, 2.0); // Right in the center of the 1st floor!
+
+// Inlaid circular brass-and-mahogany center dais
+addPart(new THREE.CylinderGeometry(4.4, 4.65, 0.14, 40), matMahogany, 0, 0.07, 0, deskGrp, false, true);
+addPart(new THREE.TorusGeometry(4.42, 0.055, 10, 48), matBrass, 0, 0.14, 0, deskGrp).rotation.x = Math.PI / 2;
+
+// Grand curved reception counter facing entrance (+z)
+const deskBody = addPart(new THREE.BoxGeometry(5.2, 1.18, 1.5), matMahogany, 0, 0.73, 0.35, deskGrp, true, true);
+addPart(new THREE.BoxGeometry(5.5, 0.13, 1.78), matWalnut, 0, 1.38, 0.35, deskGrp, true, true);
+addPart(new THREE.BoxGeometry(5.56, 0.05, 1.82), matBrass, 0, 1.32, 0.35, deskGrp);
+
+// Wing returns flanking Jarvis
+for (const side of [-1, 1]) {
+  addPart(new THREE.BoxGeometry(0.95, 1.18, 2.2), matMahogany, side * 2.15, 0.73, -0.5, deskGrp, true, true);
+  addPart(new THREE.BoxGeometry(1.15, 0.13, 2.4), matWalnut, side * 2.15, 1.38, -0.5, deskGrp, true, true);
+}
+for (const px of [-1.8, 0, 1.8]) {
+  addPart(new THREE.BoxGeometry(1.35, 0.8, 0.06), matOak, px, 0.73, 1.12, deskGrp);
+  addPart(new THREE.BoxGeometry(1.42, 0.86, 0.03), matBrass, px, 0.73, 1.1, deskGrp);
+}
+
+// Brass desk plaque: JARVIS
+const jarvisSign = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.5, 0.36),
+  new THREE.MeshStandardMaterial({ map: labelTexture("JARVIS · CONCIERGE", { w: 512, h: 120 }), roughness: 0.38, metalness: 0.3 })
+);
+jarvisSign.position.set(0, 1.0, 1.16);
+deskGrp.add(jarvisSign);
+
+// Green-glass banker's lamp on corner
+addPart(new THREE.CylinderGeometry(0.14, 0.18, 0.06, 14), matBrass, 2.05, 1.48, 0.45, deskGrp);
+addPart(new THREE.CylinderGeometry(0.03, 0.04, 0.42, 10), matBrass, 2.05, 1.68, 0.45, deskGrp);
+const lampShade = addPart(
+  new THREE.CylinderGeometry(0.22, 0.25, 0.2, 14, 1, false, 0, Math.PI),
+  new THREE.MeshStandardMaterial({ color: 0x1e6b48, emissive: 0xffe096, emissiveIntensity: 0.95, roughness: 0.25 }),
+  2.05,
+  1.9,
+  0.45,
+  deskGrp
+);
+lampShade.rotation.z = Math.PI / 2;
+lampShade.rotation.y = Math.PI / 2;
+
+// Stacked sculpted leather books on left corner of desk
+for (let s = 0; s < 3; s++) {
+  const b = makeBookMesh(0.42, 0.1, 0.34, s + 1);
+  b.position.set(-2.05, 1.5 + s * 0.105, 0.45);
+  b.rotation.y = 0.22 * (s - 1);
+  deskGrp.add(b);
+}
+
+// ---------- PHYSICAL 3D STT & TTS TOGGLE SWITCHES ON JARVIS'S DESK ----------
+const voiceSwitches = {};
+function makeDeskVoiceToggle(key, x, labelText, tipText) {
+  const grp = new THREE.Group();
+  grp.position.set(x, 1.45, 0.68);
+
+  // Brass switch housing
+  addPart(new THREE.BoxGeometry(0.54, 0.07, 0.42), matBrass, 0, 0.035, 0, grp);
+  // Label plaque tilted slightly toward viewer
+  const plaque = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.46, 0.16),
+    new THREE.MeshStandardMaterial({ map: labelTexture(labelText, { w: 256, h: 90 }), roughness: 0.4, metalness: 0.3 })
+  );
+  plaque.position.set(0, 0.075, 0.12);
+  plaque.rotation.x = -Math.PI / 3;
+  grp.add(plaque);
+
+  // Tilting brass lever arm + crystal tip orb
+  const pivot = new THREE.Group();
+  pivot.position.set(0, 0.08, -0.04);
+  pivot.rotation.x = -0.42; // OFF = tilted back
+  addPart(new THREE.CylinderGeometry(0.025, 0.032, 0.22, 10), matGold, 0, 0.11, 0, pivot);
+  const gemMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd99b43,
+    emissive: 0x8a5216,
+    emissiveIntensity: 0.6,
+    roughness: 0.15,
+    clearcoat: 1,
+  });
+  const gem = new THREE.Mesh(new THREE.SphereGeometry(0.065, 14, 14), gemMat);
+  gem.position.set(0, 0.24, 0);
+  pivot.add(gem);
+  grp.add(pivot);
+
+  // Hit target box covering switch + plaque
+  const hitBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 0.42, 0.52),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitBox.position.set(0, 0.18, 0);
+  grp.add(hitBox);
+  markInteract(hitBox, { kind: "voiceToggle", toggle: key }, tipText);
+
+  deskGrp.add(grp);
+  voiceSwitches[key] = { pivot, gemMat, hitBox };
+}
+
+makeDeskVoiceToggle("stt", -1.18, "STT · IN", "Toggle Speech-to-Text (STT) on Jarvis Desk");
+makeDeskVoiceToggle("tts", 1.18, "TTS · OUT", "Toggle Text-to-Speech (TTS) on Jarvis Desk");
+
+// ---------- JARVIS HIMSELF: ARCANE STEWARD FIGURE + ARMILLARY BEHIND CENTER DESK ----------
+const jarvisGrp = new THREE.Group();
+jarvisGrp.position.set(0, 1.5, -0.65);
+
+// Spectral tailored waistcoat & cloak silhouette (deep obsidian-indigo with subtle brass shimmer)
+const cloakMat = new THREE.MeshPhysicalMaterial({
+  color: 0x161b2e,
+  emissive: 0x1c2f5c,
+  emissiveIntensity: 0.42,
+  roughness: 0.35,
+  metalness: 0.3,
+  transparent: true,
+  opacity: 0.94,
+});
+const cloakPts = [
+  new THREE.Vector2(0.5, -1.2),
+  new THREE.Vector2(0.38, -0.55),
+  new THREE.Vector2(0.42, 0.05),
+  new THREE.Vector2(0.22, 0.42),
+  new THREE.Vector2(0.13, 0.52),
+];
+const cloakMesh = new THREE.Mesh(new THREE.LatheGeometry(cloakPts, 20), cloakMat);
+cloakMesh.position.y = 0.25;
+jarvisGrp.add(cloakMesh);
+
+// Brass collar / shoulder pauldron ring
+const collar = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.036, 10, 28), matGold);
+collar.rotation.x = Math.PI / 2;
+collar.position.y = 0.68;
+jarvisGrp.add(collar);
+
+// Luminous arcane visage crystal core inside brass armillary rings
+const orbMat = new THREE.MeshPhysicalMaterial({
+  color: 0x90ccff,
+  emissive: 0x4895eb,
+  emissiveIntensity: 1.35,
+  roughness: 0.14,
+  metalness: 0.1,
+  clearcoat: 1,
+});
+const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 3), orbMat);
+orb.position.y = 1.05;
+jarvisGrp.add(orb);
+
+const orbHaloSprite = new THREE.Sprite(
+  new THREE.SpriteMaterial({ map: TEX_SAPPHIRE_SPRITE, color: 0x9ecfff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false })
+);
+orbHaloSprite.position.y = 1.05;
+orbHaloSprite.scale.set(2.0, 2.0, 1);
+jarvisGrp.add(orbHaloSprite);
+
+const halo = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.028, 12, 48), matGold);
+halo.position.y = 1.05;
+halo.rotation.x = Math.PI / 2.5;
+jarvisGrp.add(halo);
+const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.022, 12, 48), matBrass);
+halo2.position.y = 1.05;
+halo2.rotation.y = Math.PI / 3;
+jarvisGrp.add(halo2);
+const halo3 = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.016, 10, 48), matGlow(0x9ecfff, 1.1));
+halo3.position.y = 1.05;
+halo3.rotation.x = Math.PI / 1.7;
+jarvisGrp.add(halo3);
+
+deskGrp.add(jarvisGrp);
+candle(0, 3.2, 1.4, 0x9ecfff, 16, 16);
+candle(2.05, 2.15, 2.45, 0xffd28e, 14, 14);
+
+markInteract(deskBody, { kind: "jarvis" }, "Speak with Jarvis at the center concierge desk");
+markInteract(orb, { kind: "jarvis" }, "Speak with Jarvis");
+markInteract(cloakMesh, { kind: "jarvis" }, "Speak with Jarvis");
+scene.add(deskGrp);
+
+/* ==================== 1F FREESTANDING CARVED BOOKSHELVES ==================== */
 function makeShelfUnit(x, z, opts = {}) {
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
-  const W = 3.6, H = 3.4, D = 0.7;
-  // frame
-  box(W, 0.18, D, matShelfWood, 0, 0.09, 0, grp);            // base
-  box(W, 0.18, D, matShelfWood, 0, H, 0, grp);               // top
-  box(W, H, 0.1, matShelfWood, 0, H / 2, 0, grp);            // spine divider
-  for (const sx of [-1, 1]) box(0.16, H, D, matShelfWood, sx * (W / 2 - 0.08), H / 2, 0, grp);
-  const shelvesY = [0.75, 1.55, 2.35];
-  for (const y of shelvesY) box(W - 0.3, 0.1, D, matShelfWood, 0, y, 0, grp);
-  // decorative + live books on both faces
+  const W = 4.0;
+  const H = 3.7;
+  const D = 0.92;
+
+  // Carved bracket feet lifting bookcase off the parquet floor
+  for (const fx of [-W / 2 + 0.18, 0, W / 2 - 0.18]) {
+    for (const fz of [-D / 2 + 0.14, D / 2 - 0.14]) {
+      addPart(new THREE.BoxGeometry(0.22, 0.16, 0.2), matWalnut, fx, 0.08, fz, grp, true);
+    }
+  }
+  // Stepped molded plinth base
+  addPart(new THREE.BoxGeometry(W + 0.18, 0.18, D + 0.14), matMahogany, 0, 0.25, 0, grp, true, true);
+  // Fluted side pilasters & central divider
+  for (const sx of [-1, 1]) {
+    addPart(new THREE.BoxGeometry(0.2, H - 0.16, D), matOak, sx * (W / 2 - 0.1), H / 2 + 0.08, 0, grp, true, true);
+    for (const fz of [-D / 2, D / 2]) {
+      addPart(new THREE.CylinderGeometry(0.055, 0.055, H - 0.45, 10), matMahogany, sx * (W / 2 - 0.02), H / 2 + 0.08, fz, grp);
+    }
+  }
+  addPart(new THREE.BoxGeometry(0.14, H - 0.3, D - 0.08), matOak, 0, H / 2 + 0.08, 0, grp);
+  // Recessed beadboard spine partition inside bookcase
+  addPart(new THREE.BoxGeometry(W - 0.24, H - 0.32, 0.06), matWalnut, 0, H / 2 + 0.08, 0, grp);
+
+  // Carved architrave + arched pediment crest + brass corner finials
+  addPart(new THREE.BoxGeometry(W + 0.16, 0.18, D + 0.14), matMahogany, 0, H + 0.08, 0, grp, true);
+  addPart(new THREE.BoxGeometry(W + 0.32, 0.14, D + 0.26), matOak, 0, H + 0.22, 0, grp, true);
+  for (const sx of [-1, 1]) {
+    addPart(new THREE.SphereGeometry(0.1, 10, 10), matBrass, sx * (W / 2 + 0.02), H + 0.38, 0, grp);
+  }
+
+  // Shelf planks with chamfered front bullnose trim & brass edge rail
+  const shelvesY = [0.95, 1.85, 2.75];
+  for (const y of shelvesY) {
+    addPart(new THREE.BoxGeometry(W - 0.24, 0.09, D - 0.04), matOak, 0, y, 0, grp, false, true);
+    addPart(new THREE.BoxGeometry(W - 0.24, 0.028, D + 0.03), matBrass, 0, y + 0.02, 0, grp);
+  }
+
+  // Sculpted clickable books on both faces
+  const shelfId = opts.shelfId || "conversations";
+  const shelfLabel = opts.name || shelfId;
+  if (!shelfBookSlots.has(shelfId)) shelfBookSlots.set(shelfId, []);
+  const slots = shelfBookSlots.get(shelfId);
+
   const rnd = seeded(`unit${x}${z}`);
-  const rows = [0.84, 1.64, 2.44];
-  rows.forEach((y, ri) => {
+  const rows = [1.0, 1.9, 2.8];
+  let bookCounter = 0;
+  rows.forEach((y) => {
     for (const face of [-1, 1]) {
-      let bx = -(W / 2) + 0.25;
+      let bx = -(W / 2) + 0.28;
       while (bx < W / 2 - 0.3) {
-        const bw = 0.09 + rnd() * 0.09;
-        const bh = 0.42 + rnd() * 0.22;
-        const color = BOOK_COLORS[Math.floor(rnd() * BOOK_COLORS.length)];
-        const bm = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
-        const bk = box(bw, bh, D * 0.62, bm, bx + bw / 2, y + bh / 2 - 0.02, face * D * 0.24, grp);
-        bk.rotation.z = (rnd() - 0.5) * 0.05;
-        if (opts.live) {
-          markInteract(bk, { kind: "book", shelfId: opts.shelfId }, opts.name || "Open the shelf");
+        if (Math.abs(bx) < 0.16) {
+          bx += 0.22;
+          continue;
         }
-        bx += bw + 0.012 + (rnd() < 0.12 ? 0.12 : 0);
+        const bw = 0.09 + rnd() * 0.08;
+        const bh = 0.48 + rnd() * 0.26;
+        const bd = D * (0.38 + rnd() * 0.06);
+        const idx = Math.floor(rnd() * bookSpineMats.length);
+        const bk = makeBookMesh(bw, bh, bd, idx);
+        bk.position.set(bx + bw / 2, y + bh / 2, face * (D * 0.24));
+        if (face < 0) bk.rotation.y = Math.PI;
+        bk.rotation.z = (rnd() - 0.5) * 0.075;
+        grp.add(bk);
+
+        const defaultTip = `${shelfLabel} · Volume ${++bookCounter}`;
+        markInteract(
+          bk,
+          { kind: "book", shelfId, entryIndex: bookCounter - 1, entryId: null, entryTitle: null },
+          defaultTip
+        );
+        slots.push({ mesh: bk, shelfLabel });
+
+        bx += bw + 0.015 + (rnd() < 0.14 ? 0.12 : 0);
       }
     }
   });
-  // label plate on top, facing the camera side (+z)
+
+  // Wrought-iron & brass lantern sconce on aisle end
+  const sconceSide = x < 0 ? 1 : -1;
+  const sx = sconceSide * (W / 2 + 0.1);
+  addPart(new THREE.BoxGeometry(0.1, 0.28, 0.12), matIron, sx, 2.6, 0, grp);
+  addPart(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 8), matIron, sx + sconceSide * 0.12, 2.64, 0, grp).rotation.z =
+    Math.PI / 2;
+  addPart(new THREE.ConeGeometry(0.15, 0.12, 6), matBrass, sx + sconceSide * 0.23, 2.78, 0, grp);
+  addPart(new THREE.SphereGeometry(0.095, 10, 10), matGlow(0xffb44c, 1.5), sx + sconceSide * 0.23, 2.62, 0, grp);
+  const sconceHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: TEX_GLOW_SPRITE, color: 0xffb858, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  sconceHalo.position.set(sx + sconceSide * 0.23, 2.62, 0);
+  sconceHalo.scale.set(0.75, 0.75, 1);
+  grp.add(sconceHalo);
+
+  // Brass-framed shelf plaque on top crest (on both front & back so readable from any angle)
   if (opts.name) {
-    const plate = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.6, 0.62),
-      new THREE.MeshBasicMaterial({ map: labelTexture(opts.name.toUpperCase()), transparent: false })
-    );
-    plate.position.set(0, H + 0.42, D / 2 + 0.02);
-    grp.add(plate);
-    const post = box(0.08, 0.4, 0.08, matBrass, 0, H + 0.2, D / 2 - 0.05, grp);
-    if (opts.onShelf) markInteract(plate, { kind: "shelf", shelfId: opts.shelfId }, `Browse the ${opts.name}`);
+    for (const fz of [D / 2 + 0.03, -(D / 2 + 0.03)]) {
+      const plate = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.5, 0.54),
+        new THREE.MeshStandardMaterial({ map: labelTexture(opts.name.toUpperCase()), roughness: 0.4, metalness: 0.25 })
+      );
+      plate.position.set(0, H + 0.62, fz);
+      if (fz < 0) plate.rotation.y = Math.PI;
+      grp.add(plate);
+      addPart(new THREE.BoxGeometry(2.58, 0.6, 0.03), matBrass, 0, H + 0.62, fz - Math.sign(fz) * 0.025, grp);
+      markInteract(plate, { kind: "shelf", shelfId }, `Browse ${opts.name}`);
+    }
+    addPart(new THREE.CylinderGeometry(0.04, 0.06, 0.28, 10), matBrass, 0, H + 0.34, 0, grp);
   }
   scene.add(grp);
   return grp;
 }
 
-// First two units are the functional ones (memories + logs), nearest the door you came in from.
-makeShelfUnit(-4.2, 15, { live: true, onShelf: true, shelfId: "day-books", name: "Memories" });
-makeShelfUnit(4.2, 15, { live: true, onShelf: true, shelfId: "traces", name: "Logs" });
-makeShelfUnit(-4.2, 8);
-makeShelfUnit(4.2, 8);
-makeShelfUnit(-4.2, 1);
-makeShelfUnit(4.2, 1);
+// 8 freestanding 1st-floor library bookcases arranged around the aisles flanking Jarvis's center desk
+makeShelfUnit(-4.6, 13.5, { shelfId: "day-books", name: "Memories" });
+makeShelfUnit(4.6, 13.5, { shelfId: "conversations", name: "Conversations" });
+makeShelfUnit(-4.6, 7.2, { shelfId: "dossiers", name: "Dossiers" });
+makeShelfUnit(4.6, 7.2, { shelfId: "study", name: "Study" });
+makeShelfUnit(-4.6, -4.2, { shelfId: "mailroom", name: "Mailroom" });
+makeShelfUnit(4.6, -4.2, { shelfId: "projects", name: "Projects" });
+makeShelfUnit(-4.6, -11.0, { shelfId: "ledger", name: "Ledger" });
+makeShelfUnit(4.6, -11.0, { shelfId: "traces", name: "Traces" });
 
-/* ------------------------- gallery: doors + built-ins ---------------------- */
-const DOOR_ROOMS = [ // z positions alternate walls; each door = one shelf/room
-  { side: -1, z: -20, shelfId: "day-books", label: "Day Books" },
-  { side: 1, z: -20, shelfId: "dossiers", label: "Dossiers" },
-  { side: -1, z: -10, shelfId: "conversations", label: "Conversations" },
-  { side: 1, z: -10, shelfId: "mailroom", label: "Mailroom" },
-  { side: -1, z: 0, shelfId: "projects", label: "Projects" },
-  { side: 1, z: 0, shelfId: "study", label: "The Study" },
-  { side: -1, z: 10, shelfId: "ledger", label: "The Ledger" },
-  { side: 1, z: 10, shelfId: "librarian", label: "Librarian's Shelf" },
-];
+/* ========== 2F BALCONY SIDES: ALTERNATING PANEL ROOMS & BUILT-IN HISTORY BOOKSHELVES ========== */
+const ellsGroup = new THREE.Group();
+scene.add(ellsGroup);
 
-function makeDoor(side, z, label, kind = "door", shelfId = null) {
-  const x = side * (HALL_W / 2 - 0.1);
+function clear2FBays() {
+  while (ellsGroup.children.length) {
+    ellsGroup.remove(ellsGroup.children[0]);
+  }
+}
+
+function makePanelRoomDoor(side, z, panel) {
+  const x = side * (HALL_W / 2 - 0.14);
   const rotY = side < 0 ? Math.PI / 2 : -Math.PI / 2;
   const grp = new THREE.Group();
   grp.position.set(x, GALLERY_Y, z);
   grp.rotation.y = rotY;
-  // frame
-  box(2.6, 3.6, 0.3, matDarkWood, 0, 1.8, -0.05, grp);
-  // door slab
-  const doorMat = new THREE.MeshStandardMaterial({ map: woodTexture("#6a4526", "#33200e", 30), roughness: 0.7 });
-  const door = box(2.0, 3.1, 0.16, doorMat, 0, 1.55, 0.12, grp);
-  // brass handle + glow seam
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), matBrass);
-  knob.position.set(0.72, 1.5, 0.24);
-  grp.add(knob);
-  const seam = box(2.05, 3.15, 0.02, matGlow(0xd97b3f, 0.7), 0, 1.55, 0.05, grp);
-  seam.material.transparent = true; seam.material.opacity = 0.0;
-  // plaque
+
+  addPart(new THREE.BoxGeometry(2.1, 3.15, 0.24), matWalnut, 0, 1.58, -0.04, grp);
+  const archTop = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.15, 10, 24, Math.PI), matMahogany);
+  archTop.position.set(0, 2.95, 0.04);
+  grp.add(archTop);
+
+  const doorMat = new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.56, metalness: 0.08 });
+  const door = addPart(new THREE.BoxGeometry(1.66, 2.9, 0.14), doorMat, 0, 1.45, 0.1, grp);
+  addPart(new THREE.BoxGeometry(1.16, 0.9, 0.04), matWalnut, 0, 2.1, 0.17, grp);
+  addPart(new THREE.BoxGeometry(1.16, 0.8, 0.04), matWalnut, 0, 0.8, 0.17, grp);
+
+  addPart(new THREE.SphereGeometry(0.08, 12, 12), matBrass, 0.6, 1.4, 0.23, grp);
+  addPart(new THREE.BoxGeometry(0.09, 0.25, 0.03), matBrass, 0.6, 1.35, 0.18, grp);
+
   const plate = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.9, 0.44),
-    new THREE.MeshBasicMaterial({ map: labelTexture(label.toUpperCase(), { w: 512, h: 110, font: "600 44px Cinzel, Georgia, serif" }) })
+    new THREE.PlaneGeometry(1.85, 0.42),
+    new THREE.MeshStandardMaterial({
+      map: labelTexture((panel.name || panel.id).toUpperCase(), { w: 512, h: 120 }),
+      roughness: 0.4,
+      metalness: 0.25,
+    })
   );
-  plate.position.set(0, 3.6, 0.16);
+  plate.position.set(0, 4.28, 0.14);
   grp.add(plate);
-  scene.add(grp);
-  const data = kind === "blackboard" ? { kind: "blackboard" } : { kind: "door", shelfId, label };
-  markInteract(door, data, kind === "blackboard" ? "The blackboard room" : `Open the ${label} room`);
-  markInteract(plate, data, kind === "blackboard" ? "The blackboard room" : `Open the ${label} room`);
-  return { grp, door, seam };
+
+  ellsGroup.add(grp);
+
+  const data = { kind: "panelRoom", panelId: panel.id, panelName: panel.name || panel.id, side, z };
+  const tip = `Enter ${panel.name || panel.id} Room (Magic Blackboard & History)`;
+  markInteract(door, data, tip);
+  markInteract(plate, data, tip);
 }
 
-DOOR_ROOMS.forEach((r) => makeDoor(r.side, r.z, r.label, "door", r.shelfId));
-// the blackboard room door, near the concierge end
-const bbDoor = makeDoor(1, -27, "Blackboard Room", "blackboard");
-
-// built-in shelf cases beside the gallery doors (cosmetic; the door is the way in)
-function makeBuiltIn(side, z) {
-  const x = side * (HALL_W / 2 - 0.25);
+function makeRoomHistoryBuiltIn(side, z, panel) {
+  const x = side * (HALL_W / 2 - 0.34);
+  const rotY = side < 0 ? Math.PI / 2 : -Math.PI / 2;
   const grp = new THREE.Group();
   grp.position.set(x, GALLERY_Y, z);
-  grp.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-  box(2.4, 3.4, 0.5, matShelfWood, 0, 1.7, 0, grp);
-  const rnd = seeded(`bi${side}${z}`);
-  for (const y of [0.5, 1.3, 2.1, 2.9]) {
-    let bx = -1.0;
-    while (bx < 0.95) {
-      const bw = 0.1 + rnd() * 0.1, bh = 0.4 + rnd() * 0.2;
-      box(bw, bh, 0.3, new THREE.MeshStandardMaterial({ color: BOOK_COLORS[Math.floor(rnd() * BOOK_COLORS.length)], roughness: 0.75 }), bx + bw / 2, y + bh / 2 - 0.08, 0.2, grp);
-      bx += bw + 0.02;
+  grp.rotation.y = rotY;
+
+  addPart(new THREE.BoxGeometry(2.0, 3.4, 0.5), matMahogany, 0, 1.7, 0, grp);
+  addPart(new THREE.BoxGeometry(2.18, 0.16, 0.6), matOak, 0, 3.48, 0.02, grp);
+
+  const plate = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.72, 0.34),
+    new THREE.MeshStandardMaterial({
+      map: labelTexture(`${(panel.name || panel.id).slice(0, 16).toUpperCase()} HISTORY`, { w: 480, h: 96 }),
+      roughness: 0.42,
+      metalness: 0.25,
+    })
+  );
+  plate.position.set(0, 3.84, 0.12);
+  grp.add(plate);
+
+  if (!panelBookSlots.has(panel.id)) panelBookSlots.set(panel.id, []);
+  const slots = panelBookSlots.get(panel.id);
+
+  const rnd = seeded(`bi_${panel.id}_${side}_${z}`);
+  let idxBook = 0;
+  for (const y of [0.48, 1.32, 2.16, 2.98]) {
+    addPart(new THREE.BoxGeometry(1.8, 0.06, 0.46), matOak, 0, y - 0.04, 0.04, grp);
+    let bx = -0.8;
+    while (bx < 0.74) {
+      const bw = 0.09 + rnd() * 0.075;
+      const bh = 0.42 + rnd() * 0.2;
+      const bk = makeBookMesh(bw, bh, 0.34, Math.floor(rnd() * bookSpineMats.length));
+      bk.position.set(bx + bw / 2, y + bh / 2, 0.14);
+      grp.add(bk);
+
+      const historyIdx = idxBook++;
+      markInteract(
+        bk,
+        { kind: "panelRoom", panelId: panel.id, panelName: panel.name || panel.id, historyIndex: historyIdx, side, z },
+        `${panel.name || panel.id} · Room History`
+      );
+      slots.push({ mesh: bk });
+      bx += bw + 0.015;
     }
   }
-  scene.add(grp);
-}
-for (const side of [-1, 1]) {
-  for (const z of [-24.5, -15, -5, 5, 15, 24]) makeBuiltIn(side, z);
+  ellsGroup.add(grp);
 }
 
-/* --------------------------- the concierge desk ---------------------------- */
-const deskGrp = new THREE.Group();
-deskGrp.position.set(0, 0, -26);
-// big wooden counter
-const deskBody = box(5.4, 1.25, 1.7, matShelfWood, 0, 0.62, 0, deskGrp);
-box(5.7, 0.14, 2.0, matDarkWood, 0, 1.3, 0, deskGrp);
-// brass lamp
-const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.5, 10), matBrass);
-lampBase.position.set(2.2, 1.6, 0);
-deskGrp.add(lampBase);
-const lampShade = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2), matGlow(0xffd9a0, 1.6));
-lampShade.position.set(2.2, 1.9, 0);
-deskGrp.add(lampShade);
-candle(2.2, 2.2, -26, 0xffcf8e, 20, 18);
-// warm wash over the concierge end and the hall
-candle(0, 6, -14, 0xffb45e, 40, 40);
-candle(0, 6, 8, 0xffb45e, 36, 40);
-// Jarvis: a warm hovering spirit-orb with slow orbiting ring
-const jarvisGrp = new THREE.Group();
-jarvisGrp.position.set(0, 2.4, -0.4);
-const orb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 24), matGlow(0x9ecfff, 1.6));
-jarvisGrp.add(orb);
-const halo = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.035, 10, 48), matGlow(0xc9a24d, 1.2));
-halo.rotation.x = Math.PI / 2.6;
-jarvisGrp.add(halo);
-const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.02, 10, 48), matGlow(0x9ecfff, 0.8));
-halo2.rotation.x = Math.PI / 1.8;
-jarvisGrp.add(halo2);
-deskGrp.add(jarvisGrp);
-candle(0, 3.2, -26.4, 0x9ecfff, 8, 14);
-// the desk itself is clickable
-markInteract(deskBody, { kind: "jarvis" }, "Speak with Jarvis at the concierge desk");
-markInteract(orb, { kind: "jarvis" }, "Jarvis is listening");
-scene.add(deskGrp);
+function buildSecondFloorAlternatingBays(panels) {
+  clear2FBays();
+  panelBookSlots.clear();
+  if (!panels || !panels.length) return;
 
-// banner over the desk
-const banner = new THREE.Mesh(
-  new THREE.PlaneGeometry(6.5, 1.4),
-  new THREE.MeshBasicMaterial({ map: labelTexture("THE LIBRARY", { w: 1024, h: 220, font: "600 120px Cinzel, Georgia, serif", bg: "#2a1608" }) })
-);
-banner.position.set(0, 8.2, -31.4);
-scene.add(banner);
+  const leftPanels = [];
+  const rightPanels = [];
+  panels.forEach((p, idx) => (idx % 2 === 0 ? leftPanels : rightPanels).push(p));
 
-/* ------------------------------ the blackboard ----------------------------- */
-const bbTexPlaceholder = chalkboardTexture([
-  "The house keeps its books.",
-  "Ask at the desk for anything.",
-  "— the Librarian",
-]);
-const bbBoardMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(4.6, 2.4),
-  new THREE.MeshStandardMaterial({ map: bbTexPlaceholder, roughness: 0.95 })
-);
-bbBoardMesh.position.set(-(HALL_W / 2 - 0.4), 2.4, -24);
-bbBoardMesh.rotation.y = Math.PI / 2;
-scene.add(bbBoardMesh);
-box(4.9, 2.7, 0.12, matDarkWood, -(HALL_W / 2 - 0.32), 2.4, -24).rotation.y = Math.PI / 2;
-markInteract(bbBoardMesh, { kind: "blackboard" }, "The blackboard hums faintly — step closer");
+  const placeSide = (side, list) => {
+    // Each panel gets a paired [Built-in History Bookshelf] + [Panel Room Door] alternating cleanly along the wall!
+    const totalBays = list.length * 2;
+    const zMin = -21.0;
+    const zMax = 21.0;
+    const step = (zMax - zMin) / Math.max(1, totalBays - 1);
+    list.forEach((panel, i) => {
+      const zShelf = zMin + i * 2 * step;
+      const zDoor = zMin + (i * 2 + 1) * step;
+      makeRoomHistoryBuiltIn(side, zShelf, panel);
+      makePanelRoomDoor(side, zDoor, panel);
+    });
+  };
+
+  placeSide(-1, leftPanels);
+  placeSide(1, rightPanels);
+}
 
 /* -------------------------------- dust motes ------------------------------- */
-const DUST_N = 380;
+const DUST_N = 400;
 const dustGeo = new THREE.BufferGeometry();
 const dustPos = new Float32Array(DUST_N * 3);
 const dustRnd = seeded("dust");
 for (let i = 0; i < DUST_N; i++) {
-  dustPos[i * 3] = (dustRnd() - 0.5) * HALL_W;
-  dustPos[i * 3 + 1] = dustRnd() * 11;
+  dustPos[i * 3] = (dustRnd() - 0.5) * (HALL_W - 2);
+  dustPos[i * 3 + 1] = 0.4 + dustRnd() * 12;
   dustPos[i * 3 + 2] = (dustRnd() - 0.5) * HALL_L;
 }
 dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
-const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xffd9a0, size: 0.05, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+const dust = new THREE.Points(
+  dustGeo,
+  new THREE.PointsMaterial({
+    color: 0xffe0a8,
+    map: TEX_GLOW_SPRITE,
+    size: 0.14,
+    transparent: true,
+    opacity: 0.52,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
+);
 scene.add(dust);
 
 /* ------------------------------ interaction -------------------------------- */
@@ -493,15 +1672,38 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let hovered = null;
 const tooltip = $("#tooltip");
+let lastMoveRaycast = 0;
+let downPos = { x: 0, y: 0 };
 
 function setPointer(e) {
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
 }
 
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  downPos.x = e.clientX;
+  downPos.y = e.clientY;
+});
+
+function clearHoverTip() {
+  if (hovered) {
+    unhover(hovered);
+    hovered = null;
+  }
+  tooltip.hidden = true;
+  document.body.style.cursor = "default";
+}
+
 window.addEventListener("pointermove", (e) => {
+  if (anyOverlayOpen()) {
+    clearHoverTip();
+    return;
+  }
+  const now = performance.now();
+  if (now - lastMoveRaycast < 40) return;
+  lastMoveRaycast = now;
+
   setPointer(e);
-  parallax.x = pointer.x; parallax.y = pointer.y;
   raycaster.setFromCamera(pointer, camera);
   const hit = raycaster.intersectObjects(interactables, false)[0];
   if (hit && hit.object.userData.interact) {
@@ -512,100 +1714,136 @@ window.addEventListener("pointermove", (e) => {
     }
     tooltip.hidden = false;
     tooltip.textContent = hovered.userData.tip || "";
-    tooltip.style.left = e.clientX + "px";
-    tooltip.style.top = e.clientY + "px";
+    tooltip.style.left = Math.min(e.clientX, window.innerWidth - 260) + "px";
+    tooltip.style.top = Math.min(e.clientY, window.innerHeight - 60) + "px";
     document.body.style.cursor = "pointer";
   } else {
-    if (hovered) { unhover(hovered); hovered = null; }
-    tooltip.hidden = true;
-    document.body.style.cursor = "default";
+    clearHoverTip();
   }
 });
 
+function getMat(mesh) {
+  return Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+}
 function hover(mesh) {
-  mesh.userData._em = mesh.material.emissive ? mesh.material.emissive.getHex() : 0;
-  mesh.userData._emi = mesh.material.emissiveIntensity ?? 1;
-  if (mesh.material.emissive) {
-    mesh.material.emissive.setHex(0xd97b3f);
-    mesh.material.emissiveIntensity = Math.max(0.55, mesh.userData._emi);
-  }
+  const m = getMat(mesh);
+  if (!m || !m.emissive) return;
+  mesh.userData._em = m.emissive.getHex();
+  mesh.userData._emi = m.emissiveIntensity ?? 1;
+  m.emissive.setHex(0xd98b3f);
+  m.emissiveIntensity = Math.max(0.6, mesh.userData._emi);
 }
 function unhover(mesh) {
-  if (mesh.material.emissive && mesh.userData._em !== undefined) {
-    mesh.material.emissive.setHex(mesh.userData._em);
-    mesh.material.emissiveIntensity = mesh.userData._emi;
-  }
+  const m = getMat(mesh);
+  if (!m || !m.emissive || mesh.userData._em === undefined) return;
+  m.emissive.setHex(mesh.userData._em);
+  m.emissiveIntensity = mesh.userData._emi;
 }
 
-let busy = false; // true while a transition/flight is playing
-window.addEventListener("click", (e) => {
+let busy = false;
+renderer.domElement.addEventListener("click", (e) => {
   if (busy || anyOverlayOpen()) return;
+  const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+  if (dist > 6) return;
   setPointer(e);
   raycaster.setFromCamera(pointer, camera);
   const hit = raycaster.intersectObjects(interactables, false)[0];
   if (!hit) return;
   const data = hit.object.userData.interact;
   AudioFX.ensure();
-  if (data.kind === "book") flyBook(hit, data);
-  else if (data.kind === "shelf" || data.kind === "door") {
+
+  if (data.kind === "book") {
+    flyBookToReadingChair(hit, data);
+  } else if (data.kind === "shelf") {
     AudioFX.chime();
-    openWithFade(() => openReading(data.shelfId, data.label ? `The ${data.label} room — its history` : null));
-  } else if (data.kind === "blackboard") {
+    sitAndOpenReading(data.shelfId, null);
+  } else if (data.kind === "chair") {
     AudioFX.chime();
-    openWithFade(openBlackboardRoom);
+    sitAndOpenReading("conversations", null);
+  } else if (data.kind === "panelRoom") {
+    AudioFX.chime();
+    const camPos = new THREE.Vector3(data.side * (HALL_W / 2 - 4.2), GALLERY_Y + 1.65, data.z);
+    const camTgt = new THREE.Vector3(data.side * (HALL_W / 2 - 0.1), GALLERY_Y + 1.6, data.z);
+    goToPreset(null, { pos: camPos, target: camTgt });
+    openWithFade(() => openPanelRoom(data.panelId, data.historyIndex || 0));
+  } else if (data.kind === "voiceToggle") {
+    AudioFX.click();
+    if (data.toggle === "stt") toggleSTT();
+    else toggleTTS();
   } else if (data.kind === "jarvis") {
     AudioFX.page();
+    goToPreset("desk");
     openChat();
   }
 });
 
 function anyOverlayOpen() {
-  return ["#reading", "#blackboard", "#chat"].some((s) => $(s).classList.contains("on"));
+  return ["#reading", "#panelRoom", "#chat", "#librarianChat"].some((s) => $(s)?.classList.contains("on"));
 }
 
-/* -------------------------- book-flight transition ------------------------- */
-function flyBook(hit, data) {
+/* --------------------- BOOK FLIGHT -> SEATED READING CHAIR ----------------- */
+function flyBookToReadingChair(hit, data) {
   busy = true;
   AudioFX.page();
   const start = hit.point.clone();
-  // build a little book: two covers + glowing pages
+
+  // Animated 3D book flying from the freestanding bookshelf toward the fireside reading table
   const grp = new THREE.Group();
-  const coverMat = new THREE.MeshStandardMaterial({ color: BOOK_COLORS[Math.floor(Math.random() * BOOK_COLORS.length)], roughness: 0.55 });
-  const coverL = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.85, 0.05), coverMat);
+  const pal = BOOK_PALETTES[Math.floor(Math.random() * BOOK_PALETTES.length)];
+  const coverMat = new THREE.MeshStandardMaterial({ color: pal.leather, roughness: 0.48, metalness: 0.14 });
+  const coverL = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.78, 0.045), coverMat);
   const coverR = coverL.clone();
-  const pageMat = new THREE.MeshStandardMaterial({ color: 0xf2ead2, emissive: 0xffe9b8, emissiveIntensity: 0.9, roughness: 0.8 });
-  const pages = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.78, 0.06), pageMat);
-  coverL.position.x = -0.31; coverR.position.x = 0.31;
+  const pageMat = new THREE.MeshStandardMaterial({
+    map: TEX_PAGE_OPEN,
+    emissive: 0xffe9b8,
+    emissiveIntensity: 0.75,
+    roughness: 0.75,
+  });
+  const pages = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.72, 0.06), pageMat);
+  coverL.position.x = -0.28;
+  coverR.position.x = 0.28;
   grp.add(coverL, coverR, pages);
   grp.position.copy(start);
-  grp.scale.setScalar(0.5);
+  grp.scale.setScalar(0.55);
   scene.add(grp);
 
-  // fly to in front of the camera
-  const camDir = new THREE.Vector3();
-  camera.getWorldDirection(camDir);
-  const target = camera.position.clone().add(camDir.multiplyScalar(2.2));
+  // Move camera into the velvet reading chair while the book glides into place!
+  goToPreset("readingChair");
+  AudioFX.startFire();
+
+  const tableTarget = new THREE.Vector3(-1.15, 1.32, -24.0);
   const from = start.clone();
-  tween(900, (t) => {
-    grp.position.lerpVectors(from, target, t);
-    grp.position.y += Math.sin(t * Math.PI) * 0.8;
-    grp.scale.setScalar(0.5 + t * 1.4);
-    grp.rotation.y = t * Math.PI * 1.5;
-    grp.rotation.z = Math.sin(t * Math.PI) * 0.3;
-  }, () => {
-    // open the covers
-    tween(450, (t) => {
-      coverL.rotation.y = t * 2.1;
-      coverR.rotation.y = -t * 2.1;
-      pages.material.emissiveIntensity = 0.9 + t * 2.2;
-    }, () => {
-      openWithFade(() => {
-        scene.remove(grp);
-        busy = false;
-        if (data.shelfId) openReading(data.shelfId);
-      });
-    }, easeOut);
-  }, easeOut);
+  tween(
+    760,
+    (t) => {
+      grp.position.lerpVectors(from, tableTarget, t);
+      grp.position.y += Math.sin(t * Math.PI) * 1.1;
+      grp.scale.setScalar(0.55 + t * 0.7);
+      grp.rotation.y = t * Math.PI * 1.25;
+    },
+    () => {
+      tween(
+        340,
+        (t) => {
+          coverL.rotation.y = t * 1.85;
+          coverR.rotation.y = -t * 1.85;
+        },
+        () => {
+          scene.remove(grp);
+          busy = false;
+          openReading(data.shelfId, data.entryId || null, data.entryIndex ?? 0);
+        },
+        easeOut
+      );
+    },
+    easeOut
+  );
+}
+
+function sitAndOpenReading(shelfId, entryId) {
+  goToPreset("readingChair");
+  AudioFX.startFire();
+  openReading(shelfId, entryId, 0);
 }
 
 function openWithFade(fn) {
@@ -614,52 +1852,326 @@ function openWithFade(fn) {
   setTimeout(() => {
     fn();
     setTimeout(() => f.classList.remove("on"), 120);
-  }, 480);
+  }, 360);
 }
 
-/* ------------------------------- overlays ---------------------------------- */
+/* ------------------------------- overlays & dock --------------------------- */
 function closeOverlays() {
+  const wasReading = $("#reading").classList.contains("on");
   document.querySelectorAll(".overlay.on").forEach((o) => o.classList.remove("on"));
+  document.body.classList.remove("overlay-open");
   AudioFX.stopFire();
-  fire.running = false;
+  if (wasReading) {
+    goToPreset("hall");
+  }
 }
-$("#readingBack").onclick = () => { AudioFX.page(); closeOverlays(); };
-$("#bbBack").onclick = () => { AudioFX.page(); closeOverlays(); };
-$("#chatClose").onclick = () => { AudioFX.page(); closeOverlays(); };
-window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeOverlays(); });
+$("#readingBack").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+$("#prBack").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+$("#chatClose").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+$("#librarianClose").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+$("#openDeskBtn").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+  goToPreset("desk");
+  openChat();
+};
+$("#openLibrarianBtn").onclick = () => {
+  AudioFX.chime();
+  closeOverlays();
+  openLibrarianChat();
+};
+$("#openSetupBtn").onclick = () => {
+  AudioFX.click();
+  window.LibrarySetup?.open(1);
+};
+$("#jumpToLibrarianBtn").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+  openLibrarianChat();
+};
+$("#jumpToJarvisBtn").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+  goToPreset("desk");
+  openChat();
+};
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeOverlays();
+  if ((e.key === "h" || e.key === "H") && !anyOverlayOpen() && document.activeElement?.tagName !== "INPUT") {
+    toggleDock();
+  }
+});
 
-/* ------------------------------ the shelves -------------------------------- */
-const state = { shelves: [], shelf: null, shelfPage: 1, shelfPages: 1, shelfQuery: "" };
+function toggleDock() {
+  const wrap = $("#dockWrap");
+  const btn = $("#dockToggle");
+  const collapsed = wrap.classList.toggle("collapsed");
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  btn.textContent = collapsed ? "▴ Show Controls" : "▾ Hide Controls";
+}
+$("#dockToggle").onclick = toggleDock;
+document.querySelectorAll(".dock-btn[data-cam]").forEach((btn) => {
+  btn.onclick = () => goToPreset(btn.dataset.cam);
+});
+$("#dockMemories").onclick = () => {
+  AudioFX.chime();
+  sitAndOpenReading("day-books", null);
+};
 
-async function loadShelves() {
+/* ------------------------- STT / TTS VOICE CONTROLS ------------------------ */
+const voiceState = {
+  sttOn: false,
+  ttsOn: false,
+  rec: null,
+  synth: typeof window !== "undefined" ? window.speechSynthesis : null,
+};
+
+function syncVoiceUI() {
+  const sttText = voiceState.sttOn ? "STT · Voice In: ON" : "STT · Voice In: OFF";
+  const ttsText = voiceState.ttsOn ? "TTS · Voice Out: ON" : "TTS · Voice Out: OFF";
+
+  const dStt = $("#deskSttToggle");
+  const dTts = $("#deskTtsToggle");
+  if (dStt) {
+    dStt.setAttribute("aria-pressed", String(voiceState.sttOn));
+    dStt.querySelector("span:last-child").textContent = sttText;
+  }
+  if (dTts) {
+    dTts.setAttribute("aria-pressed", String(voiceState.ttsOn));
+    dTts.querySelector("span:last-child").textContent = ttsText;
+  }
+  const dockStt = $("#dockSttBtn");
+  const dockTts = $("#dockTtsBtn");
+  if (dockStt) {
+    dockStt.setAttribute("aria-pressed", String(voiceState.sttOn));
+    dockStt.textContent = voiceState.sttOn ? "STT On" : "STT Off";
+  }
+  if (dockTts) {
+    dockTts.setAttribute("aria-pressed", String(voiceState.ttsOn));
+    dockTts.textContent = voiceState.ttsOn ? "TTS On" : "TTS Off";
+  }
+
+  // Flip physical 3D crystal toggle switches on Jarvis's Desk!
+  if (voiceSwitches.stt) {
+    const sw = voiceSwitches.stt;
+    sw.pivot.rotation.x = voiceState.sttOn ? 0.42 : -0.42;
+    sw.gemMat.color.setHex(voiceState.sttOn ? 0x4ce09a : 0xd99b43);
+    sw.gemMat.emissive.setHex(voiceState.sttOn ? 0x1d9e64 : 0x8a5216);
+    sw.gemMat.emissiveIntensity = voiceState.sttOn ? 1.8 : 0.55;
+  }
+  if (voiceSwitches.tts) {
+    const sw = voiceSwitches.tts;
+    sw.pivot.rotation.x = voiceState.ttsOn ? 0.42 : -0.42;
+    sw.gemMat.color.setHex(voiceState.ttsOn ? 0x6ac7ff : 0xd99b43);
+    sw.gemMat.emissive.setHex(voiceState.ttsOn ? 0x2277c9 : 0x8a5216);
+    sw.gemMat.emissiveIntensity = voiceState.ttsOn ? 1.8 : 0.55;
+  }
+
+  const banner = $("#voiceBanner");
+  if (banner) {
+    if (voiceState.sttOn || voiceState.ttsOn) {
+      banner.hidden = false;
+      banner.textContent = [
+        voiceState.sttOn ? "Speech-to-Text microphone armed" : "",
+        voiceState.ttsOn ? "Text-to-Speech voice replies enabled" : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    } else {
+      banner.hidden = true;
+    }
+  }
+}
+
+function startListeningOnce() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    const banner = $("#voiceBanner");
+    if (banner) {
+      banner.hidden = false;
+      banner.textContent = "Browser SpeechRecognition is unavailable here — type directly at Jarvis's desk.";
+    }
+    return;
+  }
+  if (voiceState.rec) {
+    try {
+      voiceState.rec.stop();
+    } catch {}
+  }
+  const rec = new SR();
+  rec.lang = "en-US";
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  rec.onresult = (ev) => {
+    const transcript = ev.results?.[0]?.[0]?.transcript?.trim();
+    if (transcript) {
+      if (!$("#chat").classList.contains("on")) openChat();
+      $("#chatInput").value = transcript;
+      $("#chatForm").requestSubmit();
+    }
+  };
+  rec.onerror = () => {
+    // stay quiet on aborted/no-speech
+  };
+  rec.onend = () => {
+    if (voiceState.sttOn && $("#chat").classList.contains("on")) {
+      setTimeout(() => {
+        if (voiceState.sttOn) {
+          try {
+            rec.start();
+          } catch {}
+        }
+      }, 300);
+    }
+  };
+  voiceState.rec = rec;
+  try {
+    rec.start();
+  } catch {}
+}
+
+function toggleSTT() {
+  voiceState.sttOn = !voiceState.sttOn;
+  if (voiceState.sttOn) {
+    startListeningOnce();
+  } else if (voiceState.rec) {
+    try {
+      voiceState.rec.stop();
+    } catch {}
+    voiceState.rec = null;
+  }
+  syncVoiceUI();
+}
+
+function speakText(text) {
+  if (!voiceState.ttsOn || !text) return;
+  if (!voiceState.synth || typeof SpeechSynthesisUtterance === "undefined") return;
+  try {
+    voiceState.synth.cancel();
+    const utt = new SpeechSynthesisUtterance(text.slice(0, 800));
+    utt.rate = 0.96;
+    utt.pitch = 0.95;
+    voiceState.synth.speak(utt);
+  } catch {}
+}
+
+function toggleTTS() {
+  voiceState.ttsOn = !voiceState.ttsOn;
+  if (!voiceState.ttsOn && voiceState.synth) {
+    try {
+      voiceState.synth.cancel();
+    } catch {}
+  } else if (voiceState.ttsOn) {
+    speakText("Jarvis voice output enabled.");
+  }
+  syncVoiceUI();
+}
+
+$("#deskSttToggle").onclick = () => {
+  AudioFX.click();
+  toggleSTT();
+};
+$("#deskTtsToggle").onclick = () => {
+  AudioFX.click();
+  toggleTTS();
+};
+$("#dockSttBtn").onclick = () => {
+  AudioFX.click();
+  toggleSTT();
+};
+$("#dockTtsBtn").onclick = () => {
+  AudioFX.click();
+  toggleTTS();
+};
+$("#chatMicBtn").onclick = () => {
+  AudioFX.click();
+  if (!voiceState.sttOn) toggleSTT();
+  else startListeningOnce();
+};
+syncVoiceUI();
+
+/* ===================== SHELVES & SEATED OPEN BOOK VIEW ==================== */
+const state = {
+  shelves: [],
+  panels: [],
+  memories: [],
+  shelf: null,
+  shelfPage: 1,
+  shelfPages: 1,
+  shelfQuery: "",
+  activeEntries: [],
+  activeEntryIdx: 0,
+  panelId: null,
+  bbEvents: [],
+  bbIndex: 0,
+};
+
+async function loadShelvesAndPopulateBooks() {
   try {
     const d = await getJSON("/api/shelves");
     state.shelves = d.shelves || d || [];
-  } catch (e) { console.warn("shelves", e); }
+    // Prefetch first entries per shelf so every book on the 1F freestanding bookshelves has a real book title!
+    await Promise.all(
+      state.shelves.map(async (sh) => {
+        const slots = shelfBookSlots.get(sh.id);
+        if (!slots || !slots.length) return;
+        try {
+          const ed = await getJSON(`/api/shelves/${sh.id}/entries?limit=24&page=1`);
+          const entries = ed.entries || [];
+          slots.forEach((slot, i) => {
+            if (!entries.length) return;
+            const entry = entries[i % entries.length];
+            slot.mesh.userData.interact.entryId = entry.id;
+            slot.mesh.userData.interact.entryIndex = i % entries.length;
+            slot.mesh.userData.interact.entryTitle = entry.title;
+            slot.mesh.userData.tip = `${entry.title || "Volume"} (${sh.name || sh.label || sh.id})`;
+          });
+        } catch {}
+      })
+    );
+  } catch (e) {
+    console.warn("shelves", e);
+  }
 }
 
 function shelfMeta(id) {
   return state.shelves.find((s) => s.id === id) || { id, name: id };
 }
 
-async function openReading(shelfId, titleOverride) {
+async function openReading(shelfId, targetEntryId = null, targetIdx = 0) {
+  clearHoverTip();
   state.shelf = shelfMeta(shelfId);
-  state.shelfPage = 1; state.shelfQuery = "";
+  state.shelfPage = 1;
+  state.shelfQuery = "";
   $("#shelfSearch").value = "";
-  $("#readingTitle").textContent = titleOverride || state.shelf.name || shelfId;
-  $("#readingDesc").textContent = state.shelf.description || "A chair by the fire, a book in your hands. Click an entry to read its source.";
+  $("#readingShelfLabel").textContent = (state.shelf.name || state.shelf.label || shelfId).toUpperCase();
+  $("#readingTitle").textContent = state.shelf.name || state.shelf.label || shelfId;
+  $("#readingDesc").textContent =
+    state.shelf.description || "Seated in the reading armchair with the fire crackling beside you.";
   $("#reading").classList.add("on");
+  document.body.classList.add("overlay-open");
   AudioFX.startFire();
-  fire.running = true;
-  await loadShelf(shelfId);
+  await loadShelf(shelfId, null, targetEntryId, targetIdx);
 }
 
-async function loadShelf(shelfId, query) {
+async function loadShelf(shelfId, query, targetEntryId = null, targetIdx = 0) {
   if (!shelfId) return;
   state.shelf.id = shelfId;
   state.shelfQuery = query ?? state.shelfQuery;
   const list = $("#readingList");
-  list.innerHTML = `<div class="book-page"><div class="bp-head"><b>Opening the shelf…</b></div></div>`;
+  list.innerHTML = `<div class="ob-toc-item"><b>Opening the shelf…</b></div>`;
   try {
     let d;
     if (state.shelfQuery) {
@@ -668,117 +2180,292 @@ async function loadShelf(shelfId, query) {
       d = await getJSON(`/api/shelves/${shelfId}/entries?limit=20&page=${state.shelfPage}`);
     }
     const entries = d.entries || d.results || (Array.isArray(d) ? d : []);
+    state.activeEntries = entries;
     state.shelfPages = d.pages || Math.max(1, Math.ceil((d.total || entries.length) / 20));
-    $("#pageInfo").textContent = state.shelfQuery ? `${entries.length} match${entries.length === 1 ? "" : "es"}` : `page ${d.page || state.shelfPage} of ${state.shelfPages}`;
-    $("#pagePrev").style.visibility = (!state.shelfQuery && (d.page || 1) > 1) ? "visible" : "hidden";
-    $("#pageNext").style.visibility = (!state.shelfQuery && (d.page || 1) < state.shelfPages) ? "visible" : "hidden";
+    $("#pageInfo").textContent = state.shelfQuery
+      ? `${entries.length} match${entries.length === 1 ? "" : "es"}`
+      : `p. ${d.page || state.shelfPage}/${state.shelfPages}`;
+    $("#pagePrev").style.visibility = !state.shelfQuery && (d.page || 1) > 1 ? "visible" : "hidden";
+    $("#pageNext").style.visibility = !state.shelfQuery && (d.page || 1) < state.shelfPages ? "visible" : "hidden";
+
     list.innerHTML = "";
     if (!entries.length) {
-      list.innerHTML = `<div class="book-page"><div class="bp-head"><b>The shelf is quiet.</b></div><p class="bp-sum">Nothing filed here yet.</p></div>`;
+      list.innerHTML = `<div class="ob-toc-item"><b>No volumes filed here yet.</b></div>`;
+      $("#obActiveTitle").textContent = "Blank Folio";
+      $("#obActiveDate").textContent = "";
+      $("#obActiveMeta").textContent = "";
+      $("#obActiveSummary").textContent = "This shelf has no recorded entries yet.";
+      $("#obActiveBody").textContent = "";
       return;
     }
-    entries.forEach((en) => list.appendChild(bookPage(en, shelfId)));
-  } catch (e) {
-    list.innerHTML = `<div class="book-page"><div class="bp-head"><b>Could not open the shelf.</b></div><p class="bp-sum">${esc(e.message)}</p></div>`;
-  }
-}
 
-function bookPage(en, shelfId) {
-  const el = document.createElement("div");
-  el.className = "book-page";
-  const title = en.title || en.subject || en.id || "Untitled";
-  const when = [en.day || en.date || "", en.time || ""].filter(Boolean).join(" · ");
-  el.innerHTML = `
-    <div class="bp-head"><b>${esc(title)}</b><span>${esc(when)}</span></div>
-    ${en.summary || en.snippet ? `<p class="bp-sum">${esc(en.summary || en.snippet)}</p>` : ""}
-    <div class="bp-tags">
-      ${en.kind ? `<span class="bp-tag">${esc(en.kind)}</span>` : ""}
-      ${en.status ? `<span class="bp-tag">${esc(en.status)}</span>` : ""}
-    </div>
-    <div class="bp-body" hidden></div>`;
-  el.onclick = async () => {
-    AudioFX.page();
-    const body = el.querySelector(".bp-body");
-    if (!body.hidden) { body.hidden = true; return; }
-    body.hidden = false;
-    if (body.dataset.loaded) return;
-    body.textContent = "Fetching from the stacks…";
-    try {
-      const src = en.source || {};
-      const qs = new URLSearchParams();
-      if (src.path) qs.set("path", src.path);
-      if (src.line) qs.set("line", src.line);
-      const d = await getJSON(`/api/shelves/${shelfId}/source?${qs}`);
-      body.textContent = d.content ?? d.text ?? (d.lines ? d.lines.join("\n") : JSON.stringify(d, null, 1));
-      body.dataset.loaded = "1";
-    } catch (e) { body.textContent = `(source unavailable — ${e.message})`; }
-  };
-  return el;
-}
-
-$("#pagePrev").onclick = () => { AudioFX.page(); state.shelfPage = Math.max(1, state.shelfPage - 1); loadShelf(state.shelf.id); };
-$("#pageNext").onclick = () => { AudioFX.page(); state.shelfPage = Math.min(state.shelfPages, state.shelfPage + 1); loadShelf(state.shelf.id); };
-$("#shelfSearchBtn").onclick = () => { state.shelfPage = 1; loadShelf(state.shelf.id, $("#shelfSearch").value.trim()); };
-$("#shelfSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#shelfSearchBtn").click(); });
-
-/* ---------------------------- the blackboard room --------------------------- */
-async function openBlackboardRoom() {
-  $("#blackboard").classList.add("on");
-  $("#bbTitle").textContent = "The House Blackboard";
-  const body = $("#bbBody");
-  body.innerHTML = `<span class="bb-line">The chalk is warm. It is writing itself…</span>`;
-  AudioFX.startFire();
-  fire.running = true;
-  let lines = [];
-  try {
-    const hb = await getJSON("/api/heartbeat");
-    const h = hb.heartbeat || hb;
-    lines.push(`  the house is ${h.alive ? "awake" : "quiet"} · ${h.status || h.state || "well"}`);
-    if (h.note) lines.push(`  note: ${h.note}`);
-    const ent = await getJSON("/api/entries");
-    const entries = (ent.entries || ent || []).slice(0, 3);
-    entries.forEach((en) => lines.push(`  fresh folio: ${en.title || en.id || en}`));
-  } catch (e) {
-    lines.push("  the board is fogged. (" + e.message + ")");
-  }
-  body.innerHTML = lines.map((l) => `<span class="bb-line">${esc(l)}</span>`).join("");
-
-  // shelves of history on the side: recent day-book memories
-  const hist = $("#bbHistory");
-  hist.innerHTML = `<button class="bb-book">Reading the day books…</button>`;
-  try {
-    const d = await getJSON("/api/shelves/day-books/entries?limit=14&page=1");
-    const entries = d.entries || d.results || (Array.isArray(d) ? d : []);
-    hist.innerHTML = "";
-    if (!entries.length) {
-      hist.innerHTML = `<button class="bb-book">The history shelves are bare.</button>`;
+    let chosenIdx = 0;
+    if (targetEntryId) {
+      const found = entries.findIndex((e) => e.id === targetEntryId);
+      if (found >= 0) chosenIdx = found;
+    } else if (targetIdx >= 0) {
+      chosenIdx = targetIdx % entries.length;
     }
-    entries.forEach((en) => {
-      const b = document.createElement("button");
-      b.className = "bb-book";
+
+    entries.forEach((en, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ob-toc-item" + (idx === chosenIdx ? " active" : "");
       const when = [en.day || en.date || "", en.time || ""].filter(Boolean).join(" · ");
-      b.innerHTML = `${esc(en.title || en.subject || en.id || "Untitled")}<small>${esc(when)}</small>`;
-      b.onclick = () => { AudioFX.chime(); openWithFade(() => openReading("day-books", "Shelves of history")); };
-      hist.appendChild(b);
+      btn.innerHTML = `<b>${esc(en.title || en.subject || en.id)}</b>${when ? `<small>${esc(when)}</small>` : ""}`;
+      btn.onclick = () => {
+        AudioFX.page();
+        selectBookInSpread(idx, shelfId);
+      };
+      list.appendChild(btn);
     });
+
+    await selectBookInSpread(chosenIdx, shelfId);
   } catch (e) {
-    hist.innerHTML = `<button class="bb-book">(history unavailable — ${esc(e.message)})</button>`;
+    list.innerHTML = `<div class="ob-toc-item"><b>Could not open shelf</b><small>${esc(e.message)}</small></div>`;
   }
 }
 
-/* ------------------------------- concierge --------------------------------- */
-function openChat() {
+async function selectBookInSpread(idx, shelfId) {
+  state.activeEntryIdx = idx;
+  const en = state.activeEntries[idx];
+  document.querySelectorAll("#readingList .ob-toc-item").forEach((el, i) => el.classList.toggle("active", i === idx));
+  if (!en) return;
+
+  $("#obActiveTitle").textContent = en.title || en.subject || en.id || "Untitled Volume";
+  $("#obActiveDate").textContent = [en.day || en.date || "", en.time || ""].filter(Boolean).join(" · ");
+  $("#obActiveMeta").textContent = [en.kind, en.status, en.citation].filter(Boolean).join(" · ");
+  $("#obActiveSummary").textContent = en.summary || en.snippet || "";
+  const body = $("#obActiveBody");
+  body.textContent = "Turning pages from the stacks…";
+  try {
+    const src = en.source || {};
+    const qs = new URLSearchParams();
+    if (src.path) qs.set("path", src.path);
+    if (src.line) qs.set("line", src.line);
+    const d = await getJSON(`/api/shelves/${shelfId}/source?${qs}`);
+    body.textContent =
+      d.content ?? d.text ?? (d.lines ? d.lines.join("\n") : d.data ? JSON.stringify(d.data, null, 2) : JSON.stringify(d, null, 2));
+  } catch (e) {
+    body.textContent = `(source unavailable — ${e.message})`;
+  }
+}
+
+$("#pagePrev").onclick = () => {
+  AudioFX.page();
+  state.shelfPage = Math.max(1, state.shelfPage - 1);
+  loadShelf(state.shelf.id);
+};
+$("#pageNext").onclick = () => {
+  AudioFX.page();
+  state.shelfPage = Math.min(state.shelfPages, state.shelfPage + 1);
+  loadShelf(state.shelf.id);
+};
+$("#shelfSearchBtn").onclick = () => {
+  state.shelfPage = 1;
+  loadShelf(state.shelf.id, $("#shelfSearch").value.trim());
+};
+$("#shelfSearch").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("#shelfSearchBtn").click();
+});
+
+/* ================= UNIFIED 2F PANEL ROOM (MAGIC BLACKBOARD + MEMORIES) ================= */
+async function loadPanelsAndBuildGallery() {
+  try {
+    const panels = await getJSON("/api/panels");
+    state.panels = Array.isArray(panels) ? panels : [];
+    buildSecondFloorAlternatingBays(state.panels);
+  } catch (e) {
+    console.warn("panels", e);
+  }
+  try {
+    const mem = await getJSON("/api/memory");
+    state.memories = mem.summary || [];
+  } catch {}
+}
+
+async function openPanelRoom(panelId, initialIndex = 0) {
+  clearHoverTip();
+  state.panelId = panelId;
+  const meta = state.panels.find((p) => p.id === panelId) || { id: panelId, name: panelId, description: "" };
+  $("#prTitle").textContent = meta.name || panelId;
+  $("#prDesc").textContent = meta.description || "Panel study room — Magic Blackboard & room memories.";
+  $("#prModelTag").textContent = meta.model_name ? `Model: ${meta.model_name}` : "";
+  $("#panelRoom").classList.add("on");
+  document.body.classList.add("overlay-open");
+
+  $("#bbPrompt").textContent = "Reading this room's history…";
+  $("#bbFrom").textContent = "—";
+  $("#bbTo").textContent = "—";
+  $("#bbTime").textContent = "—";
+  $("#bbMemories").textContent = "—";
+
+  try {
+    const d = await getJSON(`/api/panel/${encodeURIComponent(panelId)}/activity`);
+    state.bbEvents = Array.isArray(d) ? d : d.events || d.items || [];
+    state.bbIndex = Math.min(Math.max(0, initialIndex), Math.max(0, state.bbEvents.length - 1));
+    renderPanelBlackboard(meta);
+    renderPanelHistoryShelf();
+  } catch (e) {
+    state.bbEvents = [];
+    $("#bbPrompt").textContent = `Could not load history: ${e.message}`;
+    $("#bbCount").textContent = "0 / 0";
+  }
+}
+
+function renderPanelBlackboard(meta) {
+  const n = state.bbEvents.length;
+  const ev = state.bbEvents[state.bbIndex];
+  $("#bbCount").textContent = `${n ? state.bbIndex + 1 : 0} / ${n}`;
+  if (!ev) {
+    $("#bbFrom").textContent = "the library";
+    $("#bbPrompt").textContent = "No recorded invocations in this panel room yet.";
+    $("#bbTo").textContent = meta?.capabilities?.length ? `Capabilities: ${meta.capabilities.join(", ")}` : "—";
+    $("#bbTime").textContent = "—";
+  } else {
+    $("#bbFrom").textContent = ev.caller || ev.source || "library";
+    const inp = ev.input ?? ev.prompt ?? "";
+    $("#bbPrompt").textContent = typeof inp === "string" ? inp : JSON.stringify(inp, null, 2);
+    const out = ev.output ?? ev.result ?? ev.status ?? "";
+    $("#bbTo").textContent = typeof out === "string" ? out : JSON.stringify(out, null, 2);
+    $("#bbTime").textContent = `${ev.ts || ev.time || ""} (${ev.status || "ok"}${ev.duration_ms != null ? ` · ${ev.duration_ms}ms` : ""})`;
+  }
+
+  // Filter relevant memories for this panel room + general library context
+  const pidLower = String(state.panelId || "").toLowerCase();
+  const relMemories = state.memories.filter(
+    (m) =>
+      m.content.toLowerCase().includes(pidLower) ||
+      (m.claim_key || "").toLowerCase().includes(pidLower) ||
+      (m.source_ref || "").toLowerCase().includes(pidLower)
+  );
+  const shownMemories = relMemories.length ? relMemories : state.memories.slice(0, 2);
+  const memBox = $("#bbMemories");
+  memBox.innerHTML = shownMemories.length
+    ? shownMemories.map((m) => `<div class="bb-mem-item">${esc(m.content)} <small>(${esc(m.source_ref)})</small></div>`).join("")
+    : `<div class="bb-mem-item">No linked memory nodes yet.</div>`;
+
+  document.querySelectorAll("#prHistory .pr-book-btn").forEach((el, i) => el.classList.toggle("active", i === state.bbIndex));
+}
+
+function renderPanelHistoryShelf() {
+  const rack = $("#prHistory");
+  rack.innerHTML = "";
+  $("#prShelfCount").textContent = `${state.bbEvents.length} volume${state.bbEvents.length === 1 ? "" : "s"}`;
+  if (!state.bbEvents.length) {
+    rack.innerHTML = `<div class="pr-book-btn"><div><b>Shelf is quiet</b><small>No invocations filed yet</small></div></div>`;
+    return;
+  }
+  state.bbEvents.forEach((ev, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pr-book-btn" + (i === state.bbIndex ? " active" : "");
+    const pal = BOOK_PALETTES[i % BOOK_PALETTES.length];
+    b.style.borderLeftColor = pal.foil;
+    const when = String(ev.ts || ev.time || "").slice(0, 16).replace("T", " ");
+    const label = ev.caller ? `${ev.caller} → ${ev.status || "ok"}` : `Record #${i + 1}`;
+    b.innerHTML = `<div><b>${esc(label)}</b><small>${esc(when)}</small></div>`;
+    b.onclick = () => {
+      AudioFX.page();
+      state.bbIndex = i;
+      const meta = state.panels.find((p) => p.id === state.panelId);
+      renderPanelBlackboard(meta);
+    };
+    rack.appendChild(b);
+  });
+}
+
+$("#bbPrev").onclick = () => {
+  if (state.bbIndex < state.bbEvents.length - 1) {
+    AudioFX.page();
+    state.bbIndex++;
+    renderPanelBlackboard(state.panels.find((p) => p.id === state.panelId));
+  }
+};
+$("#bbNext").onclick = () => {
+  if (state.bbIndex > 0) {
+    AudioFX.page();
+    state.bbIndex--;
+    renderPanelBlackboard(state.panels.find((p) => p.id === state.panelId));
+  }
+};
+
+/* ------------------------------- concierge (JARVIS · SMART ROUTER) -------- */
+function updateRouterBar(router, lastDecision) {
+  const bar = $("#jarvisRouterBar");
+  if (!bar || !router) return;
+  const activeId = lastDecision?.model || router.recentDecisions?.[0]?.model || "gemini-4-hydrogen";
+  const slot = (router.models || []).find((m) => m.id === activeId) || router.models?.[0];
+  const tier = lastDecision?.difficulty || router.recentDecisions?.[0]?.difficulty || "standard";
+  const left = slot ? `${slot.remainingDaily}/${slot.rpdLimit} daily left` : "";
+  bar.textContent = `Google Free Smart Router · ${activeId} · ${tier}${left ? ` · ${left}` : ""}`;
+}
+
+function appendChatBubble(log, msg) {
+  const isUser = msg.role === "user";
+  const wrap = document.createElement("div");
+  wrap.className = `con-msg ${isUser ? "you" : "jarvis"}`;
+  const textEl = document.createElement("div");
+  textEl.textContent = msg.text || "";
+  wrap.appendChild(textEl);
+
+  if (!isUser && Array.isArray(msg.toolActions) && msg.toolActions.length) {
+    const toolsBox = document.createElement("div");
+    toolsBox.className = "con-tools";
+    msg.toolActions.forEach((act) => {
+      const item = document.createElement("div");
+      item.className = "con-tool-item" + (act.pendingVerificationId ? " pending" : "");
+      item.textContent = `[${act.panel}] ${act.summary}${act.pendingVerificationId ? " · Awaiting Librarian verification" : ""}`;
+      toolsBox.appendChild(item);
+    });
+    wrap.appendChild(toolsBox);
+  }
+
+  if (!isUser && (msg.model || msg.difficulty)) {
+    const meta = document.createElement("div");
+    meta.className = "con-meta";
+    meta.textContent = [msg.sender || "Jarvis", msg.model, msg.difficulty].filter(Boolean).join(" · ");
+    wrap.appendChild(meta);
+  }
+
+  log.appendChild(wrap);
+  return wrap;
+}
+
+async function openChat() {
+  clearHoverTip();
   $("#chat").classList.add("on");
+  document.body.classList.add("overlay-open");
   const log = $("#chatLog");
-  if (!log.dataset.greeted) {
-    log.dataset.greeted = "1";
-    const m = document.createElement("div");
-    m.className = "con-msg jarvis";
-    m.textContent = "Good evening. Jarvis at the desk — tell me what you need and the Librarian will fetch it.";
-    log.appendChild(m);
+  try {
+    const d = await getJSON("/api/jarvis/chat");
+    updateRouterBar(d.router);
+    log.replaceChildren();
+    const hist = Array.isArray(d.history) ? d.history : [];
+    if (!hist.length) {
+      const name = window.LibrarySetup?.getStatus()?.userName;
+      appendChatBubble(log, {
+        role: "assistant",
+        sender: "Jarvis",
+        text: `${name ? `Welcome back, ${name}. ` : "Good evening. "}I am Jarvis at the center desk with full Library panel access. Ask me to run any panel, inspect shelves, or propose code changes (which The Librarian verifies first).`,
+        model: d.router?.models?.[1]?.id || "gemini-4-hydrogen",
+      });
+    } else {
+      hist.forEach((m) => appendChatBubble(log, m));
+    }
+    log.scrollTop = log.scrollHeight;
+  } catch {
+    if (!log.children.length) {
+      appendChatBubble(log, {
+        role: "assistant",
+        sender: "Jarvis",
+        text: "Good evening. Jarvis here at the center desk.",
+      });
+    }
   }
   $("#chatInput").focus();
 }
+
 $("#chatForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("#chatInput");
@@ -786,156 +2473,328 @@ $("#chatForm").addEventListener("submit", async (e) => {
   if (!text) return;
   input.value = "";
   const log = $("#chatLog");
-  const you = document.createElement("div");
-  you.className = "con-msg you"; you.textContent = text;
-  log.appendChild(you);
-  const wait = document.createElement("div");
-  wait.className = "con-msg jarvis"; wait.textContent = "…the Librarian is thinking.";
-  log.appendChild(wait);
+  appendChatBubble(log, { role: "user", text });
+  const wait = appendChatBubble(log, { role: "assistant", sender: "Jarvis", text: "…routing via Google Free Smart Router." });
   log.scrollTop = log.scrollHeight;
   try {
-    const r = await postJSON("/api/jarvis", { input: text, who: "librarian" });
-    wait.textContent = r.reply || r.response || r.text || r.message || JSON.stringify(r);
+    const r = await postJSON("/api/jarvis/chat", { input: text, voice: voiceState.sttOn || voiceState.ttsOn });
+    if (r.router) updateRouterBar(r.router, r.routerDecision);
+    const reply = r.final_answer || r.reply || r.text || "";
+    wait.remove();
+    appendChatBubble(log, {
+      role: "assistant",
+      sender: "Jarvis",
+      text: reply,
+      model: r.model,
+      difficulty: r.difficulty,
+      toolActions: r.toolActions,
+    });
+    speakText(reply);
+    if (Array.isArray(r.toolActions) && r.toolActions.some((a) => a.pendingVerificationId)) {
+      loadPanelsAndBuildGallery();
+    }
   } catch (err) {
-    wait.textContent = `(the desk crackles — ${err.message})`;
+    wait.firstChild.textContent = `(the desk crackles — ${err.message})`;
   }
   log.scrollTop = log.scrollHeight;
 });
 
-/* ------------------------------ the fireplace ------------------------------- */
-const fire = { running: false, parts: [], ctx: null, canvas: $("#fireCanvas") };
-{
-  const c = fire.canvas;
-  c.width = 900; c.height = 520;
-  fire.ctx = c.getContext("2d");
-}
-function spawnFlame(ctx) {
-  const w = ctx.canvas.width, h = ctx.canvas.height;
-  for (let i = 0; i < 5; i++) {
-    fire.parts.push({
-      x: w / 2 + (Math.random() - 0.5) * 150,
-      y: h - 90 - Math.random() * 20,
-      vx: (Math.random() - 0.5) * 0.6,
-      vy: -(1.2 + Math.random() * 2.2),
-      r: 14 + Math.random() * 26,
-      life: 1,
-      decay: 0.012 + Math.random() * 0.02,
-      ember: Math.random() < 0.12,
-    });
-  }
-}
-function drawFire(dt) {
-  const ctx = fire.ctx;
-  if (!ctx) return;
-  const w = ctx.canvas.width, h = ctx.canvas.height;
-  ctx.clearRect(0, 0, w, h);
-  if (!fire.running) return;
-  // hearth glow
-  const g = ctx.createRadialGradient(w / 2, h - 60, 20, w / 2, h - 60, 320);
-  const fl = 0.75 + Math.sin(performance.now() / 90) * 0.08 + Math.random() * 0.06;
-  g.addColorStop(0, `rgba(255,170,60,${0.5 * fl})`);
-  g.addColorStop(0.5, `rgba(200,80,20,${0.18 * fl})`);
-  g.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  // logs
-  ctx.save();
-  ctx.translate(w / 2, h - 55);
-  for (const [dx, rot, len] of [[-70, 0.28, 150], [60, -0.22, 150], [0, 0.05, 170]]) {
-    ctx.save();
-    ctx.translate(dx, 0); ctx.rotate(rot);
-    const lg = ctx.createLinearGradient(-len / 2, 0, len / 2, 0);
-    lg.addColorStop(0, "#2a1608"); lg.addColorStop(0.5, "#4a2a10"); lg.addColorStop(1, "#241206");
-    ctx.fillStyle = lg;
-    ctx.beginPath();
-    ctx.roundRect(-len / 2, -14, len, 28, 14);
-    ctx.fill();
-    ctx.restore();
-  }
-  ctx.restore();
-  // flames
-  spawnFlame(ctx);
-  ctx.globalCompositeOperation = "lighter";
-  for (let i = fire.parts.length - 1; i >= 0; i--) {
-    const p = fire.parts[i];
-    p.x += p.vx + Math.sin(p.y / 24) * 0.8;
-    p.y += p.vy;
-    p.life -= p.decay;
-    p.r *= 0.985;
-    if (p.life <= 0) { fire.parts.splice(i, 1); continue; }
-    const heat = p.life;
-    const col = p.ember
-      ? `rgba(255,${180 + Math.floor(heat * 60)},80,${heat * 0.9})`
-      : `rgba(255,${Math.floor(90 + heat * 150)},${Math.floor(heat * 90)},${heat * 0.34})`;
-    const fg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-    fg.addColorStop(0, col);
-    fg.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = fg;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalCompositeOperation = "source-over";
-  // random crackle pops
-  if (Math.random() < 0.06) AudioFX.pop();
+/* ------------------------------- THE LIBRARIAN (SEPARATE CHAT & VERIFICATION) */
+async function populateLibrarianModelSelect(activeModel) {
+  const sel = $("#libModelSelect");
+  if (!sel) return;
+  try {
+    const models = await getJSON("/api/models");
+    const list = Array.isArray(models) ? models.filter((m) => !/embed|bge/i.test(m)) : [];
+    if (activeModel && !list.includes(activeModel)) list.unshift(activeModel);
+    sel.innerHTML = list
+      .map((m) => `<option value="${esc(m)}" ${m === activeModel ? "selected" : ""}>${esc(m)}</option>`)
+      .join("");
+  } catch {}
 }
 
-/* ------------------------------- camera drift ------------------------------ */
-const parallax = { x: 0, y: 0 };
+function renderVerificationQueue(items) {
+  const box = $("#libVerifyList");
+  const countEl = $("#libVerifyCount");
+  if (!box) return;
+  const list = Array.isArray(items) ? [...items].reverse() : [];
+  const pendingCount = list.filter((v) => v.status === "pending").length;
+  if (countEl) countEl.textContent = `${pendingCount} pending`;
+  if (!list.length) {
+    box.innerHTML = `<div class="verif-card"><div class="verif-meta">No code or work proposals waiting for Librarian verification.</div></div>`;
+    return;
+  }
+  box.replaceChildren();
+  list.forEach((v) => {
+    const card = document.createElement("div");
+    card.className = `verif-card ${v.status || "pending"}`;
+
+    const top = document.createElement("div");
+    top.className = "verif-top";
+    const titleEl = document.createElement("b");
+    titleEl.textContent = v.title || v.task || v.id;
+    const stateEl = document.createElement("span");
+    stateEl.className = "verif-state";
+    stateEl.textContent = v.status || "pending";
+    top.append(titleEl, stateEl);
+
+    const meta = document.createElement("div");
+    meta.className = "verif-meta";
+    meta.textContent = `${v.kind || "task"} · by ${v.submitted_by || "jarvis"}${v.targetId || v.targetPath ? ` · target: ${v.targetId || v.targetPath}` : ""}`;
+
+    card.append(top, meta);
+    if (v.rationale) {
+      const rat = document.createElement("div");
+      rat.className = "verif-meta";
+      rat.textContent = v.rationale;
+      card.appendChild(rat);
+    }
+    if (v.proposedCode) {
+      const pre = document.createElement("pre");
+      pre.className = "verif-code";
+      pre.textContent = v.proposedCode.slice(0, 800);
+      card.appendChild(pre);
+    }
+
+    if (v.status === "pending") {
+      const acts = document.createElement("div");
+      acts.className = "verif-actions";
+
+      const autoBtn = document.createElement("button");
+      autoBtn.type = "button";
+      autoBtn.className = "brass";
+      autoBtn.textContent = "Librarian Verify";
+      autoBtn.onclick = async () => {
+        autoBtn.disabled = true;
+        autoBtn.textContent = "Reviewing…";
+        try {
+          await postJSON(`/api/verification/${encodeURIComponent(v.id)}/librarian-review`, {});
+          await refreshLibrarianWorkspace();
+          await loadPanelsAndBuildGallery();
+        } catch (err) {
+          autoBtn.textContent = err.message;
+        }
+      };
+
+      const accBtn = document.createElement("button");
+      accBtn.type = "button";
+      accBtn.className = "brass";
+      accBtn.textContent = "Approve & Apply";
+      accBtn.onclick = async () => {
+        accBtn.disabled = true;
+        await postJSON(`/api/verification/${encodeURIComponent(v.id)}/decide`, { verdict: "accepted" });
+        await refreshLibrarianWorkspace();
+        await loadPanelsAndBuildGallery();
+      };
+
+      const rejBtn = document.createElement("button");
+      rejBtn.type = "button";
+      rejBtn.className = "brass";
+      rejBtn.textContent = "Reject";
+      rejBtn.onclick = async () => {
+        rejBtn.disabled = true;
+        await postJSON(`/api/verification/${encodeURIComponent(v.id)}/decide`, { verdict: "rejected" });
+        await refreshLibrarianWorkspace();
+      };
+
+      acts.append(autoBtn, accBtn, rejBtn);
+      card.appendChild(acts);
+    }
+    box.appendChild(card);
+  });
+}
+
+async function refreshLibrarianWorkspace() {
+  const d = await getJSON("/api/librarian/chat");
+  const meta = $("#librarianModelMeta");
+  if (meta) {
+    meta.textContent = `Model: ${d.model} · P920 Endpoint: ${d.p920UnslothUrl || "local"}`;
+  }
+  await populateLibrarianModelSelect(d.model);
+  const log = $("#librarianLog");
+  if (log) {
+    log.replaceChildren();
+    const hist = Array.isArray(d.history) ? d.history : [];
+    if (!hist.length) {
+      appendChatBubble(log, {
+        role: "assistant",
+        sender: "The Librarian",
+        text: `Welcome to the workroom. I run separately from Jarvis on ${d.model}, and I verify every Library code change before it takes effect.`,
+        model: d.model,
+      });
+    } else {
+      hist.forEach((m) => appendChatBubble(log, m));
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+  renderVerificationQueue(d.verifications || []);
+}
+
+async function openLibrarianChat() {
+  clearHoverTip();
+  $("#librarianChat").classList.add("on");
+  document.body.classList.add("overlay-open");
+  try {
+    await refreshLibrarianWorkspace();
+  } catch (err) {
+    const log = $("#librarianLog");
+    if (log) appendChatBubble(log, { role: "assistant", sender: "The Librarian", text: `Workroom notice: ${err.message}` });
+  }
+  $("#librarianInput").focus();
+}
+
+$("#libModelSelect").onchange = async (e) => {
+  const model = e.target.value;
+  if (!model) return;
+  try {
+    await postJSON("/api/chat/model", { model });
+    await refreshLibrarianWorkspace();
+  } catch {}
+};
+
+$("#librarianForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const inp = $("#librarianInput");
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = "";
+  const log = $("#librarianLog");
+  appendChatBubble(log, { role: "user", text });
+  const wait = appendChatBubble(log, { role: "assistant", sender: "The Librarian", text: "…consulting The Librarian's model." });
+  log.scrollTop = log.scrollHeight;
+  try {
+    const r = await postJSON("/api/librarian/chat", { input: text });
+    wait.remove();
+    appendChatBubble(log, {
+      role: "assistant",
+      sender: "The Librarian",
+      text: r.final_answer,
+      model: r.model,
+    });
+    if (Array.isArray(r.verifications)) renderVerificationQueue(r.verifications);
+  } catch (err) {
+    wait.firstChild.textContent = `(workroom error — ${err.message})`;
+  }
+  log.scrollTop = log.scrollHeight;
+});
 
 /* --------------------------------- boot ------------------------------------ */
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
 async function boot() {
-  await loadShelves();
+  if (window.LibrarySetup) {
+    await window.LibrarySetup.init({
+      onComplete: (st) => {
+        if (st?.userName) {
+          $("#groundHealth").textContent = `Welcome, ${st.userName}`;
+        }
+        if ($("#librarianChat")?.classList.contains("on")) {
+          refreshLibrarianWorkspace();
+        }
+      },
+    });
+  }
+  await Promise.all([loadShelvesAndPopulateBooks(), loadPanelsAndBuildGallery()]);
   try {
     const hb = await getJSON("/api/heartbeat");
     const h = hb.heartbeat || hb;
-    $("#groundHealth").textContent = h.alive ? "the house is awake" : "the house is quiet";
-  } catch { $("#groundHealth").textContent = "the house is quiet"; }
-  setTimeout(() => $("#hint").classList.add("gone"), 12000);
+    const uName = window.LibrarySetup?.getStatus()?.userName;
+    $("#groundHealth").textContent = h.alive
+      ? (uName ? `The house is awake · ${uName}` : "The house is awake")
+      : "The house is quiet";
+  } catch {
+    $("#groundHealth").textContent = "The house is quiet";
+  }
 }
 boot();
 
 /* ---------------------------------- loop ----------------------------------- */
+let frameId = 0;
+function afterDraw(cb) {
+  const gl = renderer.getContext();
+  if (!gl || typeof gl.fenceSync !== "function") {
+    frameId = window.setTimeout(cb, 80);
+    return;
+  }
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  const poll = () => {
+    const st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+    if (st === gl.UNSIGNALED) {
+      frameId = window.setTimeout(poll, 5);
+    } else {
+      gl.deleteSync(sync);
+      frameId = window.setTimeout(cb, 80);
+    }
+  };
+  frameId = window.setTimeout(poll, 5);
+}
+
 let last = performance.now();
-function tick(now) {
-  requestAnimationFrame(tick);
+function tick(now = performance.now()) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   runTweens(now);
 
-  // camera: gentle breathing + mouse parallax (no walking, only looking)
+  if (camTransition) {
+    const u = Math.min(1, (now - camTransition.t0) / camTransition.dur);
+    const k = easeOut(u);
+    camera.position.lerpVectors(camTransition.fromPos, camTransition.pos, k);
+    controls.target.lerpVectors(camTransition.fromTarget, camTransition.target, k);
+    if (u >= 1) camTransition = null;
+  }
+  controls.update();
+
   const t = now / 1000;
-  camera.position.x += (CAM_BASE.x + parallax.x * 1.6 - camera.position.x) * 0.04;
-  camera.position.y += (CAM_BASE.y - parallax.y * 0.9 + Math.sin(t * 0.5) * 0.06 - camera.position.y) * 0.04;
-  camera.position.z = CAM_BASE.z;
-  camera.lookAt(CAM_LOOK.x + parallax.x * 0.8, CAM_LOOK.y, CAM_LOOK.z);
 
-  // jarvis hover + halo spin
-  jarvisGrp.position.y = 2.4 + Math.sin(t * 1.3) * 0.12;
-  halo.rotation.z = t * 0.6;
-  halo2.rotation.z = -t * 0.4;
-  orb.material.emissiveIntensity = 1.5 + Math.sin(t * 2.2) * 0.25;
+  // Jarvis floating hover & rotating celestial armillary rings
+  jarvisGrp.position.y = 1.5 + Math.sin(t * 1.4) * 0.08;
+  halo.rotation.z = t * 0.55;
+  halo2.rotation.x = t * 0.42;
+  halo3.rotation.y = -t * 0.35;
+  orb.rotation.y = t * 0.45;
+  orb.material.emissiveIntensity = 1.3 + Math.sin(t * 2.2) * 0.2;
 
-  // chandelier flicker
-  chandelierLights.forEach((l, i) => { l.intensity = 60 + Math.sin(t * 7 + i * 2.1) * 5 + Math.random() * 4; });
+  // 3D Hearth flames flicker & ambient crackle pop when sitting by the fire
+  hearthFlames.forEach((f) => {
+    const pulse = 0.86 + Math.sin(t * 8.5 + f.phase) * 0.22 + Math.cos(t * 13 + f.phase) * 0.1;
+    f.mesh.scale.set(f.baseW * (0.94 + Math.cos(t * 6.5 + f.phase) * 0.1), f.baseH * pulse, 1);
+    f.mesh.position.y = f.baseY + Math.sin(t * 7.2 + f.phase) * 0.06;
+  });
+  if ($("#reading").classList.contains("on") && Math.random() < 0.07) {
+    AudioFX.pop();
+  }
 
-  // dust drift
+  chandelierLights.forEach((l, i) => {
+    l.intensity = 48 + Math.sin(t * 6.5 + i * 2.1) * 4.5 + Math.sin(t * 13 + i) * 1.8;
+  });
+  hearthEmberLights.forEach((l, i) => {
+    l.intensity = 34 + Math.sin(t * 9 + i) * 6.5 + Math.sin(t * 17) * 2.5;
+  });
+  flameSprites.forEach((sp, i) => {
+    const s = 0.58 + Math.sin(t * 9 + i * 1.7) * 0.07;
+    sp.scale.set(s, s, 1);
+  });
+
+  // Dust motes drift
   const pos = dustGeo.attributes.position;
   for (let i = 0; i < DUST_N; i++) {
-    let y = pos.getY(i) + dt * 0.12;
-    if (y > 11) y = 0.2;
+    let y = pos.getY(i) + dt * 0.14;
+    if (y > 12) y = 0.3;
     pos.setY(i, y);
-    pos.setX(i, pos.getX(i) + Math.sin(t * 0.4 + i) * 0.0015);
+    pos.setX(i, pos.getX(i) + Math.sin(t * 0.45 + i) * 0.0018);
   }
   pos.needsUpdate = true;
 
-  drawFire(dt);
   renderer.render(scene, camera);
+
+  if (isSoftwareGl) afterDraw(() => tick());
+  else frameId = requestAnimationFrame(tick);
 }
-requestAnimationFrame(tick);
+
+tick();

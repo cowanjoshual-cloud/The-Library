@@ -15,6 +15,7 @@
     <main>
       <a class="btn ghost" href="/">← Reading Room</a>
       <button class="btn ghost" id="showModels">Model catalog</button>
+      <button class="btn ghost" id="openSetupBtn" onclick="window.LibrarySetup && window.LibrarySetup.open(1)">Setup</button>
       <div class="section-title">Panels</div>
       <div class="list" id="panels"></div>
       <div class="section-title">Add panel</div>
@@ -64,6 +65,7 @@
   <table><thead><tr><th>Model</th><th>Access</th><th>Checks</th><th>Quota</th></tr></thead>
     <tbody id="modelRows"></tbody></table>
 </dialog>
+<script src="/desk/setup.js"></script>
 <script src="/desk/navigation.js"></script>
 <script src="/desk/editor.js"></script>
 <script src="/desk/forms.js"></script>

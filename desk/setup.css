@@ -1,0 +1,264 @@
+/* The Library — First-Run Welcome & LLM Setup Wizard */
+.lib-setup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(ellipse at 50% 35%, rgba(28, 19, 32, 0.94), rgba(8, 6, 12, 0.98));
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.28s;
+}
+.lib-setup-backdrop.on {
+  opacity: 1;
+  visibility: visible;
+}
+.lib-setup-modal {
+  width: min(820px, 95vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(170deg, #1b1322, #110c17);
+  border: 1px solid rgba(201, 162, 77, 0.45);
+  border-radius: 8px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(242, 234, 210, 0.08);
+  color: #f2ead2;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  overflow: hidden;
+}
+.lib-setup-head {
+  padding: 18px 24px;
+  border-bottom: 1px solid rgba(201, 162, 77, 0.28);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.lib-setup-eyebrow {
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: #c9a24d;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.lib-setup-head h2 {
+  margin: 0;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 21px;
+  letter-spacing: 0.06em;
+  color: #f7ecd2;
+}
+.lib-setup-step-meta {
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #d6c39a;
+  white-space: nowrap;
+}
+.lib-setup-body {
+  padding: 22px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.lib-setup-lead {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+  color: #e6dac0;
+}
+.lib-setup-card {
+  background: rgba(10, 8, 16, 0.65);
+  border: 1px solid rgba(201, 162, 77, 0.24);
+  border-radius: 6px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lib-setup-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lib-setup-card-title {
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: #dfc074;
+}
+.lib-setup-card-sub {
+  font-size: 13px;
+  color: #bcae92;
+}
+.lib-setup-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: #e2d4b7;
+}
+.lib-setup-label span {
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  color: #cbb588;
+}
+.lib-setup-input,
+.lib-setup-select {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  border-radius: 4px;
+  border: 1px solid rgba(201, 162, 77, 0.35);
+  background: rgba(9, 7, 14, 0.92);
+  color: #f4ebd6;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+}
+.lib-setup-input:focus-visible,
+.lib-setup-select:focus-visible {
+  outline: 2px solid #c9a24d;
+  outline-offset: 2px;
+}
+.lib-setup-grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.lib-setup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.lib-setup-model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(201, 162, 77, 0.2);
+  border-radius: 4px;
+  background: rgba(25, 18, 32, 0.72);
+}
+.lib-setup-model-row.selected {
+  border-color: #c9a24d;
+  background: rgba(62, 46, 22, 0.45);
+}
+.lib-setup-model-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lib-setup-model-name {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12.5px;
+  color: #f5ebd4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-setup-model-meta {
+  font-size: 12px;
+  color: #bcae92;
+}
+.lib-setup-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(201, 162, 77, 0.16);
+  border-radius: 4px;
+  background: rgba(18, 13, 24, 0.65);
+  font-size: 14px;
+}
+.lib-setup-check-row label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.lib-setup-check-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #c9a24d;
+}
+.lib-setup-endpoints {
+  font-size: 12.5px;
+  color: #cbbfa6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.lib-setup-foot {
+  padding: 14px 24px;
+  border-top: 1px solid rgba(201, 162, 77, 0.25);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: rgba(12, 9, 18, 0.9);
+}
+.lib-setup-foot-right {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-left: auto;
+}
+.lib-setup-btn {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 4px;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid rgba(201, 162, 77, 0.45);
+  background: linear-gradient(180deg, #5a4520, #3a2c14);
+  color: #f4ebd6;
+}
+.lib-setup-btn:hover {
+  border-color: #e2c074;
+  color: #fff;
+}
+.lib-setup-btn.secondary {
+  background: rgba(20, 15, 28, 0.9);
+  border-color: rgba(201, 162, 77, 0.28);
+  color: #dcc9a2;
+}
+.lib-setup-btn.compact {
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 11px;
+}
+.lib-setup-err {
+  font-size: 13px;
+  color: #f1a094;
+  margin: 0;
+}
+.lib-setup-details summary {
+  cursor: pointer;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #dfc074;
+  padding: 4px 0;
+}
+@media (max-width: 700px) {
+  .lib-setup-grid2 {
+    grid-template-columns: 1fr;
+  }
+}

@@ -239,6 +239,9 @@ a { color: inherit; }
 .bubble[data-role="notice"] { background: #493229; border-color: #b9806992; }
 .bubble .byline { display: block; margin-bottom: 4px; color: #edd09e; font: 650 10px/1.2 var(--sans); letter-spacing: .13em; text-transform: uppercase; }
 .bubble p { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.53; }
+.desk-model-meta { margin-top: 4px; font-size: 11px; color: #cbb68f; font-family: ui-monospace, Menlo, monospace; }
+.rr-model-select { margin-left: auto; max-width: 210px; min-height: 36px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: #0f1914; color: #f3e4c7; font: 11.5px ui-monospace, Menlo, monospace; }
+.bubble-tools { margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(217, 172, 104, 0.25); display: flex; flex-direction: column; gap: 4px; font: 11px/1.4 ui-monospace, Menlo, monospace; color: #e5d2ab; }
 .composer { border-top: 1px solid var(--line); padding: 13px 17px 15px; background: #0f1914a0; }
 .composer textarea {
   display: block;
