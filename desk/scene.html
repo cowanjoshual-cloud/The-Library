@@ -29,105 +29,29 @@
 
 <!-- ============================== THE ROOM (everything, one view) ============================== -->
 <section id="ground" class="view on">
-  <div class="room">
-
-    <!-- back wall: bookcase on the ground floor, her office door high in the middle -->
-    <div class="room-back">
-      <div class="arch-window aw-l" aria-hidden="true"></div>
-      <div class="arch-window aw-r" aria-hidden="true"></div>
-      <div class="office-nook">
-        <span class="office-lamp" id="libLamp" title="Speak with the Librarian" role="button" tabindex="0" aria-label="Speak with the Librarian"><i class="glow"></i><i class="bulb"></i></span>
-        <div class="office-door tall" id="officeDoor" title="Enter the Librarian's office" role="button" tabindex="0" aria-label="Enter the Librarian's office">
-          <div class="door-panel left"><i></i><i></i></div>
-          <div class="door-panel right"><i></i><i></i></div>
-          <span class="door-plate">THE LIBRARIAN</span>
-          <span class="door-handle"></span>
-        </div>
-        <div class="office-nook-label">
-          <strong>Her office</strong>
-          <em id="libPresence">…</em>
-        </div>
-      </div>
-      <div class="bookcase" aria-label="The stacks">
-        <div class="bookcase-sign">THE STACKS</div>
-        <div class="bookcase-cols">
-          <div class="bookcase-col" id="shelvesLeft"></div>
-          <div class="bookcase-col" id="shelvesRight"></div>
-        </div>
-      </div>
+  <div class="room room-photo-wrap">
+    <img class="room-photo" src="/desk/library-room.jpg" alt="The Library"/>
+    <div id="hotspots" aria-label="Library hotspots"></div>
+    <div class="desk-toggles room-toggles">
+      <button id="listen" class="toggle" aria-pressed="false" title="Speak to Jarvis (voice in)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></svg><span>Voice in</span></button>
+      <button id="quiet" class="toggle" hidden title="Mute Jarvis (voice out)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm12 0 4 6m0-6-4 6"/></svg><span>Mute</span></button>
+      <span id="heard" class="heard"></span>
     </div>
-
-    <!-- left wall: gallery above (panel doors), stairs and panelling below -->
-    <div class="room-left">
-      <div class="gallery" aria-label="Panels at work, left gallery">
-        <div class="gallery-sign">PANELS AT WORK</div>
-        <div class="door-row" id="doorsLeft"></div>
-        <div class="gallery-rail floor" aria-hidden="true"></div>
-      </div>
-      <svg class="staircase" viewBox="0 0 340 230" aria-hidden="true">
-        <path d="M6 224h44v-26h44v-26h44v-26h44v-26h44v-26h44v-26h44" fill="none" stroke="rgba(150,108,56,.9)" stroke-width="10" stroke-linejoin="round"/>
-        <path d="M6 224h44v-26h44v-26h44v-26h44v-26h44v-26h44v-26h44" fill="none" stroke="rgba(234,205,139,.45)" stroke-width="2.5" stroke-linejoin="round"/>
-        <path d="M330 30V8M286 56V34M242 82V60M198 108v-22M154 134v-22M110 160v-22M66 186v-22" stroke="rgba(234,205,139,.55)" stroke-width="3" stroke-linecap="round"/>
-      </svg>
-      <div class="arch-window wall-win" aria-hidden="true"></div>
+    <!-- hidden shims: scene.js binds these ids; the photo hotspots do the visible work -->
+    <div hidden aria-hidden="true">
+      <div class="bookcase"><div class="bookcase-cols">
+        <div class="bookcase-col" id="shelvesLeft"></div>
+        <div class="bookcase-col" id="shelvesRight"></div>
+      </div></div>
+      <div class="room-left"><div class="gallery"><div class="door-row" id="doorsLeft"></div></div></div>
+      <div class="room-right"><div class="gallery"><div class="door-row" id="doorsRight"></div></div></div>
+      <div class="jarvis-figure" id="jarvisFig"></div>
+      <div class="jarvis-desk" id="jarvisDesk"></div>
+      <span class="office-lamp" id="libLamp"></span>
+      <div class="office-door tall" id="officeDoor"></div>
+      <span id="libPresence"></span>
+      <button id="readingArea"></button>
     </div>
-
-    <!-- right wall: gallery above (panel doors), fireplace and reading chairs below -->
-    <div class="room-right">
-      <div class="gallery" aria-label="Panels at work, right gallery">
-        <div class="gallery-sign">PANELS AT WORK</div>
-        <div class="door-row" id="doorsRight"></div>
-        <div class="gallery-rail floor" aria-hidden="true"></div>
-      </div>
-      <div class="fireplace" aria-hidden="true">
-        <div class="mantel"></div>
-        <div class="firebox"><i class="flame f1"></i><i class="flame f2"></i><i class="flame f3"></i><span class="logs"></span></div>
-      </div>
-      <div class="armchair ac-l" aria-hidden="true"></div>
-      <div class="armchair ac-r" aria-hidden="true"></div>
-      <button class="lectern" id="readingArea" title="Open the reading area">
-        <svg class="lectern-book" viewBox="0 0 120 80" aria-hidden="true">
-          <path d="M12 18c14-7 28-7 42 2v44c-14-9-28-9-42-2Z" fill="none" stroke="currentColor" stroke-width="3"/>
-          <path d="M108 18c-14-7-28-7-42 2v44c14-9 28-9 42-2Z" fill="none" stroke="currentColor" stroke-width="3"/>
-          <path d="M60 20v44" stroke="currentColor" stroke-width="3"/>
-          <path d="M22 30c8-3 16-3 24 1M22 42c8-3 16-3 24 1M98 30c-8-3-16-3-24 1M98 42c-8-3-16-3-24 1" stroke="currentColor" stroke-width="2" opacity=".6"/>
-        </svg>
-        <span class="lectern-plaque">READING AREA</span>
-        <small>Day books, dossiers, conversations — every page cited.</small>
-      </button>
-    </div>
-
-    <!-- floor -->
-    <div class="room-floor" aria-hidden="true"><div class="rug"></div></div>
-
-    <!-- Jarvis at his desk, middle of the ground floor, bookcase behind him -->
-    <div class="concierge-spot">
-      <div class="concierge-glow" aria-hidden="true"></div>
-      <div class="jarvis-figure" id="jarvisFig" title="Speak with Jarvis" role="button" tabindex="0" aria-label="Speak with Jarvis">
-        <svg viewBox="0 0 160 160" aria-hidden="true">
-          <circle cx="80" cy="80" r="75" class="orb-ring"/>
-          <circle cx="80" cy="80" r="64" class="orb-ring thin"/>
-          <circle cx="80" cy="80" r="45" class="orb-core"/>
-          <path class="orb-flame" d="M80 50c7 13 18 21 18 35a18 18 0 1 1-36 0c0-14 11-22 18-35Z"/>
-          <path class="orb-arc" d="M36 60a47 47 0 0 1 9-15M124 60a47 47 0 0 0-9-15"/>
-        </svg>
-      </div>
-      <div class="jarvis-desk" id="jarvisDesk" title="Click to speak with Jarvis" role="button" tabindex="0" aria-label="Speak with Jarvis">
-        <div class="desk-top" aria-hidden="true">
-          <span class="ledger"></span><span class="bell"></span><span class="desk-lamp"><i></i></span>
-        </div>
-        <div class="desk-front">
-          <span class="desk-plaque">JARVIS · CONCIERGE</span>
-        </div>
-      </div>
-      <div class="desk-toggles">
-        <button id="listen" class="toggle" aria-pressed="false" title="Speak to Jarvis (voice in)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></svg><span>Voice in</span></button>
-        <button id="quiet" class="toggle" hidden title="Mute Jarvis (voice out)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm12 0 4 6m0-6-4 6"/></svg><span>Mute</span></button>
-        <span id="heard" class="heard"></span>
-      </div>
-      <p class="concierge-whisper">Tap the medallion — or turn on the voice and simply speak.</p>
-    </div>
-
   </div>
 </section>
 
@@ -279,6 +203,7 @@
 </div>
 
 <script src="/desk/scene.js"></script>
+<script src="/desk/hotspots.js"></script>
 <script src="/desk/live.js"></script>
 <script src="/desk/voice.js"></script>
 </body>

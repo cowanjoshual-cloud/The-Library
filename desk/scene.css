@@ -167,6 +167,25 @@ input,textarea{font-family:inherit;color:var(--cream)}
   border:2px solid rgba(201,162,77,.25);
 }
 
+/* ---------- photo room: real graphics + hotspots over the furniture ---------- */
+.room-photo-wrap{perspective:none;background:#14100c}
+.room-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+#hotspots{position:absolute;inset:0;z-index:5}
+.hotspot{
+  position:absolute;background:transparent;border:none;padding:0;cursor:pointer;
+  transition:background .15s ease, box-shadow .15s ease;
+}
+.hotspot:hover,.hotspot:focus-visible{
+  background:rgba(233,205,139,.13);
+  box-shadow:inset 0 0 0 1.5px rgba(233,205,139,.45), inset 0 0 34px rgba(233,205,139,.14);
+  outline:none;
+}
+.room-toggles{
+  position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:6;
+  background:rgba(16,10,6,.55);padding:6px 12px;border-radius:10px;
+  box-shadow:0 8px 20px rgba(0,0,0,.5);backdrop-filter:blur(3px);
+}
+
 /* bookcase wall (left): floor-to-ceiling carpentry, two bays */
 .bookcase{
   position:absolute;left:5%;right:5%;bottom:3.5%;height:41%;width:auto;
