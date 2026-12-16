@@ -60,6 +60,8 @@ def _trace(panel, action, explanation, output, inputs=None):
 
 
 def respond(desk, text, owner="jarvis", key=None, force=False, emit=None):
+    if text and text.strip() and hasattr(desk, "note_access"):
+        desk.note_access()
     work, text, chat_only = request_mode(text.strip(), force)
     if not text:
         return {"final_answer": "What should the Librarian work on?" if work

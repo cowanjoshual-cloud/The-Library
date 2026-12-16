@@ -5,8 +5,11 @@ from .unsloth import ready
 
 
 def wanted(desk):
-    return (desk.refresh_requested or (os.getenv("LIBRARY_MODEL_AUDIT") == "1" and desk.interval > 0
-            and not desk.pause_file.exists() and desk.lib.catalog.due()))
+    # Never-accessed gate: no autonomous model audits (provider traffic)
+    # until the user has actually used the Library once.
+    accessed = desk.user_accessed() if hasattr(desk, "user_accessed") else True
+    return (accessed and (desk.refresh_requested or (os.getenv("LIBRARY_MODEL_AUDIT") == "1" and desk.interval > 0
+            and not desk.pause_file.exists() and desk.lib.catalog.due())))
 
 
 def run(desk):

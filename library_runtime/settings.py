@@ -74,3 +74,12 @@ def completion_timeout_s() -> float:
 def api_token() -> str:
     """Optional shared-secret for /api routes (empty = no token required)."""
     return os.getenv("LIBRARY_API_TOKEN", "").strip()
+
+
+def allowed_hosts() -> set:
+    """Extra Host values the HTTP layer accepts beyond loopback —
+    ``LIBRARY_ALLOWED_HOSTS`` (comma-separated, e.g. a Tailscale IP/name
+    for reaching the GUI from another of the operator's own machines).
+    Empty by default: loopback only."""
+    raw = os.getenv("LIBRARY_ALLOWED_HOSTS", "")
+    return {part.strip().lower().rstrip(".") for part in raw.split(",") if part.strip()}

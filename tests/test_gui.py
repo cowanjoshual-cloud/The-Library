@@ -72,3 +72,13 @@ def test_reading_room_assets_and_local_boundary():
         assert client.get("/desk/" + path).status_code == 200
     for path in ("/", "/workshop"):
         assert client.get(path, headers={"Host": "external.example"}).status_code == 403
+
+
+def test_allowed_hosts_extend_local_boundary(monkeypatch):
+    """LIBRARY_ALLOWED_HOSTS (e.g. the host's Tailscale IP/name) lets the
+    operator open the GUI from another of their own machines; anything
+    not listed — and loopback-only default — still gets the 403."""
+    monkeypatch.setenv("LIBRARY_ALLOWED_HOSTS", "100.126.80.45, josh-thinkstation-p920.tail595215.ts.net")
+    assert client.get("/", headers={"Host": "100.126.80.45:8765"}).status_code == 200
+    assert client.get("/", headers={"Host": "josh-thinkstation-p920.tail595215.ts.net:8765"}).status_code == 200
+    assert client.get("/", headers={"Host": "external.example"}).status_code == 403

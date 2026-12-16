@@ -66,9 +66,27 @@ def create(lib):
                 return JSONResponse({"error": "library token required"}, status_code=401)
         host = request.headers.get("host", "")
         origin = request.headers.get("origin")
-        if (host.split(":")[0] not in {"localhost", "127.0.0.1", "testserver"} or
+        # Loopback always; LIBRARY_ALLOWED_HOSTS adds operator-chosen names
+        # (e.g. this host's Tailscale IP/name) so the GUI can be opened
+        # from the operator's other machines without an SSH tunnel.
+        allowed = {"localhost", "127.0.0.1", "testserver"} | settings.allowed_hosts()
+        if (host.split(":")[0].lower().rstrip(".") not in allowed or
                 (origin and origin != "http://" + host)):
             return JSONResponse({"error": "Open the local Library desktop."}, 403)
+        # First-access gate: only an actual submission counts (chat/work
+        # POSTs, panel runs, letter writes) — page loads and status polls
+        # from an already-open tab must NOT unlock autonomous idle work.
+        path = request.url.path
+        if request.method == "POST" and (
+                path in ("/api/jarvis", "/api/chat")
+                or path.endswith("/run")
+                or path.startswith("/api/letters")):
+            note = getattr(getattr(request.app.state, "desk", None), "note_access", None)
+            if note:
+                try:
+                    note()
+                except Exception:
+                    pass
         return await call_next(request)
 
     @app.post("/api/jarvis")

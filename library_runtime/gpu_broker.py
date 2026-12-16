@@ -334,8 +334,17 @@ class GpuBroker:
     def attest(self, model=None):
         """Identity attestation for a model load: what Studio says is loaded,
         the chat-template hash, the shard identity, and resident-since."""
-        model = model or self.brain_model()
         studio = _studio("/v1/status") or {}
+        # Follow-loaded: with no pinned brain model, attest whatever Studio
+        # currently has loaded/serving rather than an empty env name — but
+        # never promote a diffusion/generation model to "brain" (explicit
+        # attest(model=...) for a media model still records its identity).
+        _loaded_chat = ([] if studio.get("is_diffusion") else
+                        (studio.get("loaded") or studio.get("serving") or []))
+        model = (model or self.brain_model()
+                 or (_loaded_chat or [""])[0]
+                 or (None if studio.get("is_diffusion") else studio.get("active_model"))
+                 or "")
         listing = _studio("/v1/models") or {}
         row = next((m for m in listing.get("data", []) if m.get("id") == model), {})
         loaded = model in (studio.get("loaded") or [])

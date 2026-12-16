@@ -107,6 +107,45 @@ def test_compatible_model_list_ttl_cache(monkeypatch, tmp_path):
     assert calls["n"] == 2
 
 
+def test_provider_list_prefers_loaded_model_first(monkeypatch, tmp_path):
+    # Follow-loaded: Studio lists every known model with loaded flags;
+    # the resolver's provider default must be the loaded one, wherever
+    # it sits in the registry order, so swapping Studio's loaded model
+    # needs no env change or restart.
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: "http://provider")
+    monkeypatch.setattr(model_defaults, "compatible_api_key", lambda: None)
+
+    def fake_get_json(url, timeout=5, headers=None):
+        return {"data": [
+            {"id": "registry-first", "loaded": False},
+            {"id": "second-row", "status": {"value": "loaded"}},
+            {"id": "third-row"},
+        ]}
+
+    monkeypatch.setattr("library_runtime.http_client.get_json", fake_get_json)
+    assert model_defaults._compatible_model_ids() == [
+        "second-row", "registry-first", "third-row"]
+    assert model_defaults.default_model() == "second-row"
+
+
+def test_generation_model_never_promoted_as_chat_default(monkeypatch, tmp_path):
+    # If Studio loads an image/diffusion model, follow-loaded must not
+    # resolve the Librarian's chat brain to it: generation-task rows sort
+    # after every chat-capable row (loaded or not), though they stay listed.
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: "http://provider")
+    monkeypatch.setattr(model_defaults, "compatible_api_key", lambda: None)
+
+    def fake_get_json(url, timeout=5, headers=None):
+        return {"data": [
+            {"id": "flux-image", "loaded": True, "task": "text-to-image"},
+            {"id": "chat-model", "loaded": False},
+        ]}
+
+    monkeypatch.setattr("library_runtime.http_client.get_json", fake_get_json)
+    assert model_defaults._compatible_model_ids() == ["chat-model", "flux-image"]
+    assert model_defaults.default_model() == "chat-model"
+
+
 def test_assigned_delegates_and_keeps_jarvis_fixed(monkeypatch, tmp_path):
     _no_provider(monkeypatch)
     _config(tmp_path, roles={"coding": "cfg-coding"})

@@ -39,6 +39,14 @@ class Desk:
         base = Path(lib.memory.storage_dir)
         self.store = JobStore(str(base / "jobs.json"))
         self.pause_file = base / "idle.paused"
+        # Fresh-install gate (Josh, 2026-12-15): a Library nobody has ever
+        # accessed must not generate work or memory for itself. The marker
+        # is touched on first real access (any GUI/API request except
+        # /api/health, any chat/work submission — see note_access callers);
+        # until then the idle agenda, mailbox auto-replies, model audits
+        # and heartbeat ledger notes stay silent. Service/network probes
+        # (health checks) deliberately do not count as access.
+        self.access_file = base / "user_accessed"
         self.cv = threading.Condition()
         self.running = None
         self.phase = "Ready"
@@ -83,7 +91,19 @@ class Desk:
             except Exception:
                 traceback.print_exc()
 
+    def user_accessed(self):
+        return self.access_file.exists()
+
+    def note_access(self):
+        """First real access: from now on idle/audits/heartbeat memory may run."""
+        try:
+            self.access_file.touch(exist_ok=True)
+        except OSError:
+            pass
+
     def enqueue(self, text, owner="jarvis", model=None, key=None, *, mailbox_ids=None):
+        if owner != "idle":
+            self.note_access()
         payload = {"text": text, "model": model}
         if mailbox_ids:
             payload["mailbox_ids"] = list(mailbox_ids)
@@ -176,7 +196,7 @@ class Desk:
         for job in pending:
             if job.get("owner") != "idle":
                 return job
-        if self.interval > 0 and not self.pause_file.exists():
+        if self.interval > 0 and not self.pause_file.exists() and self.user_accessed():
             if pending:
                 return pending[0]
             mailbox_job = self._mailbox_reply_job(jobs)

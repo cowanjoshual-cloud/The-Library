@@ -327,6 +327,11 @@ class Heartbeat:
         failure is swallowed — the pulse must never die over a memory write.
         """
         try:
+            # Never-accessed gate: the pulse may log beats, but it must not
+            # write itself into memory before the user has ever used the
+            # Library (fresh-install state stays empty).
+            if hasattr(self.desk, "user_accessed") and not self.desk.user_accessed():
+                return
             ledger = self._ledger()
             if ledger is None:
                 return

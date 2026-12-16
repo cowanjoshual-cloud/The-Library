@@ -85,9 +85,35 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
         from library_runtime.http_client import get_json
         data = get_json(f"{base}/models", timeout=5, headers=headers)
         models = data.get("data", data.get("models", [])) if isinstance(data, dict) else []
-        ids = [str(item.get("id") or item.get("name") or "").strip()
-               for item in models if isinstance(item, dict)]
-        ids = [name for name in ids if name]
+
+        def _is_generation(item):
+            # Non-chat generation models (Studio tags them task=text-to-image
+            # etc.): the Librarian must never resolve to one as its brain,
+            # loaded or not. They stay listed (media panels name them
+            # explicitly) but sort after every chat-capable model.
+            task = str(item.get("task") or "").lower()
+            if any(tag in task for tag in ("text-to-image", "text-to-video",
+                                           "text-to-audio", "diffusion",
+                                           "image-generation", "video-generation",
+                                           "audio-generation", "text-to-speech")):
+                return True
+            return bool(item.get("is_diffusion"))
+
+        rows = [(str(item.get("id") or item.get("name") or "").strip(),
+                 bool(item.get("loaded"))
+                 or str((item.get("status") or {}).get("value") or "").lower() == "loaded",
+                 _is_generation(item))
+                for item in models if isinstance(item, dict)]
+        # Follow-loaded (Josh, 2026-12-15): the Librarian talks to Unsloth
+        # Studio regardless of which (chat) model is loaded there, so a
+        # provider whose list carries loaded flags (Studio's /v1/models
+        # does) sorts the loaded chat model first — swapping the loaded
+        # model in Studio is picked up live with no env change and no
+        # restart. Generation models never jump the queue. Providers
+        # without flags keep their listed order (stable sort).
+        rows = [(name, loaded, gen) for name, loaded, gen in rows if name]
+        rows.sort(key=lambda row: (row[2], not row[1]))
+        ids = [name for name, _loaded, _gen in rows]
     except Exception as exc:
         log.warning("model discovery at %s/models failed: %s", base, exc)
         ids = []
