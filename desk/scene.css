@@ -39,8 +39,9 @@ input,textarea{font-family:inherit;color:var(--cream)}
 /* ---------- backdrop ---------- */
 .backdrop{
   position:fixed;inset:0;z-index:0;pointer-events:none;
+  filter:brightness(1.9) saturate(1.15) contrast(1.02);
   background:
-    linear-gradient(180deg,rgba(10,8,18,.42),rgba(10,8,18,.16) 34%,rgba(10,8,18,.44) 78%,rgba(10,8,18,.74)),
+    linear-gradient(180deg,rgba(10,8,18,.30),rgba(10,8,18,.08) 34%,rgba(10,8,18,.30) 78%,rgba(10,8,18,.55)),
     url("/desk/reading-room.webp") center 30%/cover no-repeat,
     radial-gradient(120% 90% at 50% 10%, #2a1d38 0%, #140d1f 55%, #0a0812 100%);
 }
@@ -123,46 +124,61 @@ input,textarea{font-family:inherit;color:var(--cream)}
 #upper{display:none !important}
 .room{position:relative;height:100%;min-height:0}
 
-/* bookcase wall (left) */
+/* bookcase wall (left): floor-to-ceiling carpentry, two bays */
 .bookcase{
-  position:absolute;left:22px;top:3%;width:302px;max-height:94%;
-  padding:14px 14px 10px;border-radius:6px;
-  background:linear-gradient(170deg,rgba(46,30,18,.88),rgba(30,19,11,.92));
-  border:3px solid #4a3319;box-shadow:0 22px 44px rgba(0,0,0,.65), inset 0 0 40px rgba(0,0,0,.45);
+  position:absolute;left:22px;top:2%;width:302px;height:96%;
+  padding:34px 12px 14px;
+  background:
+    repeating-linear-gradient(90deg,rgba(0,0,0,.16) 0 2px,transparent 2px 38px),
+    linear-gradient(180deg,#54371a,#3d2812 60%,#2f1e0c);
+  border:3px solid #553a1d;border-top:12px solid #63451f;
+  box-shadow:0 24px 48px rgba(0,0,0,.65), inset 0 0 46px rgba(0,0,0,.55);
   overflow-y:auto;scrollbar-width:thin;
 }
+.bookcase::before{ /* crown moulding */
+  content:"";position:absolute;top:0;left:0;right:0;height:10px;
+  background:linear-gradient(180deg,#8a6535,#54381c);box-shadow:0 3px 6px rgba(0,0,0,.6);z-index:2;
+}
 .bookcase-sign,.gallery-sign{
-  font-family:var(--plate);font-size:12px;font-weight:700;letter-spacing:.3em;text-align:center;
+  font-family:var(--plate);font-size:11px;font-weight:700;letter-spacing:.3em;text-align:center;
   color:#2a1a08;background:linear-gradient(180deg,#e3bc67,#a87f34);
-  padding:6px 10px;border-radius:3px;margin-bottom:12px;box-shadow:0 3px 8px rgba(0,0,0,.5);
+  padding:5px 10px;border-radius:3px;box-shadow:0 3px 8px rgba(0,0,0,.5);
 }
-.bookcase-cols{display:flex;gap:12px}
-.bookcase-col{flex:1;min-width:0}
+.bookcase-sign{position:absolute;top:16px;left:50%;transform:translateX(-50%);white-space:nowrap;z-index:2}
+.bookcase-cols{display:flex;gap:0;height:100%}
+.bookcase-col{flex:1;min-width:0;padding:6px 7px 0}
+.bookcase-col + .bookcase-col{border-left:7px solid #4a3319;box-shadow:-2px 0 4px rgba(0,0,0,.5)}
 
-/* shelf cards (JS: .shelf-unit > .spines + .shelf-board + .shelf-plate) */
-.shelf-unit{margin-bottom:10px;cursor:pointer;border-radius:6px}
+/* one shelf bay (JS: .shelf-unit > .spines + .shelf-board + .shelf-plate) */
+.shelf-unit{margin-bottom:22px;cursor:pointer}
 .shelf-unit .spines{
-  display:flex;align-items:flex-end;gap:2px;height:34px;padding:0 10px;
-  border-bottom:3px solid #584327;
+  display:flex;align-items:flex-end;gap:3px;height:58px;padding:0 5px;
+  background:linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,.28) 34%,rgba(0,0,0,.05));
+  box-shadow:inset 0 10px 14px rgba(0,0,0,.55);
 }
-.shelf-unit .spine{flex:1 1 0;min-width:4px;border-radius:2px 2px 0 0;opacity:.9}
-.shelf-unit .shelf-board{height:8px;background:linear-gradient(180deg,#6b522f,#42311c);border-radius:0 0 3px 3px}
+.shelf-unit .spine{flex:1 1 0;min-width:4px;border-radius:2px 2px 0 0;opacity:.95;box-shadow:inset -2px 0 3px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,235,190,.07)}
+.shelf-unit .shelf-board{
+  height:11px;
+  background:linear-gradient(180deg,#96703c,#644622 55%,#3c2a12);
+  border-top:1px solid #b08a4c;box-shadow:0 4px 6px rgba(0,0,0,.55);
+}
 .shelf-unit .shelf-plate{
-  display:flex;justify-content:space-between;align-items:baseline;gap:10px;
-  padding:8px 12px;min-height:44px;
-  background:linear-gradient(180deg,#2e2038,#241831);
-  border:1px solid rgba(201,162,77,.22);border-top:none;border-radius:0 0 6px 6px;
+  display:flex;justify-content:center;align-items:baseline;gap:8px;
+  width:fit-content;max-width:94%;margin:6px auto 0;padding:3px 12px;
+  background:linear-gradient(180deg,#e3bc67,#a87f34);border-radius:2px;
+  box-shadow:0 2px 5px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,240,200,.6);
 }
 .shelf-unit .shelf-plate b{
-  font-family:var(--plate);font-size:15px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--parchment);
+  font-family:var(--plate);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#2a1a08;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.shelf-unit .shelf-plate span{font-family:var(--fell);font-style:italic;font-size:15px;color:var(--brass);white-space:nowrap}
-.shelf-unit:hover .shelf-plate{border-color:var(--brass)}
+.shelf-unit .shelf-plate span{font-family:var(--fell);font-style:italic;font-size:13px;color:#5a431c;white-space:nowrap}
+.shelf-unit:hover .shelf-plate{filter:brightness(1.12)}
 .shelf-unit:hover .spines .spine{opacity:1}
 
 /* Jarvis at his desk, centre of the floor */
 .concierge-spot{
-  position:absolute;left:50%;top:5%;transform:translateX(-50%);
+  position:absolute;left:50%;top:36%;transform:translateX(-50%);
   display:flex;flex-direction:column;align-items:center;gap:10px;width:min(460px,44vw);
   text-align:center;z-index:3;pointer-events:none;
 }
@@ -207,26 +223,31 @@ input,textarea{font-family:inherit;color:var(--cream)}
   padding:9px 20px;background:linear-gradient(180deg,#38264e,#241636);
 }
 
-/* gallery wall: panel doors along the back wall, all visible */
+/* gallery wall: a panelled upper wall across the back, doors set INTO it */
 .gallery{
-  position:absolute;top:3%;right:22px;width:min(500px,36vw);z-index:2;
-  padding:12px 14px 10px;border-radius:6px;
-  background:linear-gradient(180deg,rgba(34,20,12,.72),rgba(24,14,8,.55));
-  border-bottom:6px solid #4a3319;
+  position:absolute;top:12px;left:352px;right:22px;height:256px;z-index:2;
+  display:flex;flex-wrap:nowrap;gap:8px;align-items:stretch;
+  padding:32px 16px 34px;
+  background:
+    repeating-linear-gradient(90deg,rgba(0,0,0,.20) 0 2px,transparent 2px 52px),
+    linear-gradient(180deg,#654627,#4d3620 68%,#3a2814);
+  border:3px solid #553a1d;border-top:11px solid #63451f;
+  box-shadow:0 22px 44px rgba(0,0,0,.6), inset 0 -18px 26px rgba(0,0,0,.45);
 }
-.gallery-sign{margin-bottom:8px}
-.gallery-rail{height:7px;background:linear-gradient(180deg,#6b522f,#42311c);border-radius:3px;margin:2px 0 8px}
-.gallery-rail.floor{margin:8px 0 0}
-.door-row{display:flex;flex-wrap:wrap;gap:7px}
-.door-row .panel-door{flex:0 0 calc(16.666% - 6px);min-width:0}
-.gallery .pd-frame{height:68px}
-.gallery .pd-plate{font-size:9px;padding:3px 6px;top:8px}
-.gallery .pd-shelf{height:16px}
-.gallery .pd-leaf::after{inset:8px 6px}
+.gallery-sign{position:absolute;top:12px;left:16px;margin:0;z-index:3}
+.gallery-rail{display:none}
+.gallery-rail.floor{
+  display:block;position:absolute;left:10px;right:10px;bottom:10px;height:20px;
+  border-top:4px solid #6b522f;
+  background:repeating-linear-gradient(90deg,rgba(107,82,47,.9) 0 5px,transparent 5px 17px);
+  box-shadow:0 3px 5px rgba(0,0,0,.5);
+}
+.door-row{display:contents}
+.panel-door{flex:1 1 0;min-width:0;display:flex;flex-direction:column;cursor:pointer}
 
 /* staircase up the right wall (scenery — the doors are already here) */
 .staircase{
-  position:absolute;right:16px;bottom:2%;width:min(260px,24vw);z-index:1;pointer-events:none;
+  position:absolute;right:200px;top:40%;width:min(250px,22vw);z-index:1;pointer-events:none;
   filter:drop-shadow(0 10px 18px rgba(0,0,0,.6));
 }
 
@@ -294,7 +315,7 @@ input,textarea{font-family:inherit;color:var(--cream)}
 
 /* the Librarian's office door, right wall below the gallery */
 .office-nook{
-  position:absolute;right:22px;top:54%;z-index:3;
+  position:absolute;right:22px;top:42%;z-index:3;
   display:flex;align-items:flex-end;gap:12px;
 }
 .office-nook-label{text-align:left}
@@ -340,24 +361,27 @@ input,textarea{font-family:inherit;color:var(--cream)}
 .door-rack{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;align-content:start}
 .panel-door{cursor:pointer}
 .pd-frame{
-  position:relative;height:150px;border-radius:26px 26px 4px 4px;overflow:hidden;
-  border:2px solid #584327;border-bottom:none;
-  display:flex;background:#33200f;
-  transition:border-color .15s ease, transform .15s ease;
+  position:relative;flex:1 1 auto;min-height:0;overflow:hidden;
+  border:2px solid #6b522f;border-bottom:3px solid #1e1106;
+  box-shadow:inset 0 0 0 3px #241708, inset 0 16px 20px rgba(0,0,0,.5);
+  display:flex;background:#2e1c0e;
+  transition:border-color .15s ease, box-shadow .15s ease;
 }
-.panel-door:hover .pd-frame{border-color:var(--brass);transform:translateY(-2px)}
-.pd-leaf{flex:1;background:linear-gradient(180deg,#4c2f1a,#33200f);position:relative}
-.pd-leaf::after{content:"";position:absolute;inset:14px 10px;border:1px solid rgba(255,214,150,.12);border-radius:2px}
-.pd-leaf + .pd-leaf{border-left:2px solid #1e1106}
+.pd-frame::after{ /* knob */
+  content:"";position:absolute;right:8px;top:56%;width:7px;height:7px;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#f2d98c,#a87f34 70%);box-shadow:0 1px 3px rgba(0,0,0,.7);z-index:2;
+}
+.panel-door:hover .pd-frame{border-color:var(--brass);box-shadow:inset 0 0 0 3px #241708, inset 0 0 26px rgba(217,123,63,.35)}
+.pd-leaf{flex:1;background:linear-gradient(180deg,#54341f,#3a2412 70%,#2e1c0e);position:relative}
+.pd-leaf::after{content:"";position:absolute;inset:12px 7px;border:2px solid rgba(20,11,4,.55);outline:1px solid rgba(255,214,150,.14);border-radius:2px}
+.pd-leaf + .pd-leaf{border-left:3px solid #1e1106}
 .pd-plate{
-  position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:88%;
-  font-family:var(--plate);font-size:11px;font-weight:700;letter-spacing:.1em;text-align:center;
-  color:#2a1a08;background:linear-gradient(180deg,#e3bc67,#a87f34);
-  padding:5px 10px;border-radius:3px;box-shadow:0 2px 6px rgba(0,0,0,.5);
+  flex:0 0 auto;margin-top:6px;height:17px;line-height:17px;padding:0 4px;
+  font-family:var(--plate);font-size:8.5px;font-weight:700;letter-spacing:.04em;text-align:center;
+  color:#2a1a08;background:linear-gradient(180deg,#d8b25e,#9c742f);border-radius:2px;
+  box-shadow:0 2px 4px rgba(0,0,0,.5);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.pd-shelf{display:flex;align-items:flex-end;gap:2px;height:26px;padding:0 8px;border-bottom:3px solid #584327;margin-top:2px}
-.pd-shelf .spine{flex:1 1 0;min-width:4px;border-radius:2px 2px 0 0;opacity:.85}
 
 /* ---------- panel room ---------- */
 .panel-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:18px;align-items:start}
@@ -533,7 +557,7 @@ input,textarea{font-family:inherit;color:var(--cream)}
   .panel-layout{grid-template-columns:1fr}
   .panel-shelf-zone{max-height:420px}
   .bookcase{width:262px}
-  .gallery{width:46vw}
+  .gallery{left:300px;height:232px}
   .lectern{right:26%}
 }
 @media (max-width:900px){
@@ -547,7 +571,9 @@ input,textarea{font-family:inherit;color:var(--cream)}
   .concierge-spot{order:-1}
   .staircase,.rug{display:none}
   .office-nook{justify-content:center}
-  .door-row .panel-door{flex-basis:22%}
+  .gallery{height:auto;flex-wrap:wrap;padding:32px 12px 12px}
+  .gallery .panel-door{flex:0 0 17%}
+  .gallery-rail.floor{display:none}
 }
 @media (max-width:760px){
   .view{padding:14px 12px 20px}

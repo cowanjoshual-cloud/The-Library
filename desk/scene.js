@@ -195,13 +195,8 @@ async function loadPanels() {
           <div class="pd-frame" title="${esc(p.name)} — ${esc(p.description || "")}">
             <div class="pd-leaf"></div><div class="pd-leaf"></div>
           </div>
-          <span class="pd-plate">${esc(p.name || p.id)}</span>
-          <div class="pd-shelf" title="This room's history">${spines(p.id + "h", 7)}</div>`;
+          <span class="pd-plate">${esc(p.name || p.id)}</span>`;
         el.querySelector(".pd-frame").onclick = () => openPanelRoom(p.id);
-        el.querySelector(".pd-shelf").onclick = (ev) => {
-          ev.stopPropagation();
-          openPanelRoom(p.id);
-        };
         rack.appendChild(el);
       });
     };
