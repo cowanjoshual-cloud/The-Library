@@ -4,103 +4,76 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <meta name="color-scheme" content="dark"/>
-<title>The Library</title>
+<title>The Library — a house of living memory</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/desk/scene.css"/>
 </head>
 <body>
+<canvas id="dust" aria-hidden="true"></canvas>
+<div class="vignette" aria-hidden="true"></div>
 
 <!-- ============================== GROUND FLOOR ============================== -->
 <section id="ground" class="view on">
-  <div class="wall back-wall">
-    <div class="windows">
-      <div class="window"><i></i><i></i><i></i></div>
-      <div class="window"><i></i><i></i><i></i></div>
-      <div class="window"><i></i><i></i><i></i></div>
-    </div>
-    <div class="reading-area" id="readingArea" title="The reading area">
-      <svg viewBox="0 0 260 120" aria-hidden="true">
-        <ellipse cx="130" cy="112" rx="120" ry="8" fill="rgba(0,0,0,.35)"/>
-        <rect x="98" y="66" width="64" height="6" rx="2" fill="#3a2a1a"/>
-        <rect x="104" y="72" width="6" height="34" fill="#2e2114"/>
-        <rect x="150" y="72" width="6" height="34" fill="#2e2114"/>
-        <rect x="118" y="52" width="8" height="14" rx="2" fill="#5a4632"/>
-        <circle cx="122" cy="48" r="7" fill="#e9c46a" opacity=".9"/>
-        <circle cx="122" cy="48" r="13" fill="#e9c46a" opacity=".18"/>
-        <path d="M40 78 q0-22 20-22 q20 0 20 22 l0 28 -40 0 Z" fill="#4a2f22"/>
-        <path d="M44 80 q0-16 16-16 q16 0 16 16 l0 20 -32 0 Z" fill="#5d3b2a"/>
-        <path d="M180 78 q0-22 20-22 q20 0 20 22 l0 28 -40 0 Z" fill="#4a2f22"/>
-        <path d="M184 80 q0-16 16-16 q16 0 16 16 l0 20 -32 0 Z" fill="#5d3b2a"/>
-      </svg>
-      <span class="area-plaque">The Reading Area</span>
-    </div>
-  </div>
+  <header class="masthead">
+    <div class="mast-rule"><span>✦</span></div>
+    <h1>The Library</h1>
+    <p>A living house of memory — speak at the desk, wander the stacks,<br/>or climb to the second floor where the work is done.</p>
+  </header>
 
-  <div class="wall side-wall left"><div class="shelf-rack" id="shelvesLeft"></div></div>
-  <div class="wall side-wall right"><div class="shelf-rack" id="shelvesRight"></div></div>
-
-  <div class="floor"></div>
-
-  <div class="concierge-zone">
-    <div class="jarvis-figure" id="jarvisFig" title="Speak with Jarvis">
-      <svg viewBox="0 0 200 190" aria-hidden="true">
-        <ellipse cx="100" cy="184" rx="72" ry="7" fill="rgba(0,0,0,.4)"/>
-        <!-- torso -->
-        <path d="M52 184 L56 118 Q58 96 78 90 L122 90 Q142 96 144 118 L148 184 Z" fill="#241c14"/>
-        <!-- shirt -->
-        <path d="M84 92 L100 128 L116 92 Q108 88 100 88 Q92 88 84 92 Z" fill="#e8e0cf"/>
-        <!-- waistcoat lapels -->
-        <path d="M78 92 L100 130 L92 92 Z" fill="#31261a"/>
-        <path d="M122 92 L100 130 L108 92 Z" fill="#31261a"/>
-        <!-- bow tie -->
-        <path d="M92 96 L100 101 L92 106 Z" fill="#7a2e2e"/>
-        <path d="M108 96 L100 101 L108 106 Z" fill="#7a2e2e"/>
-        <circle cx="100" cy="101" r="2.6" fill="#934040"/>
-        <!-- arms on desk -->
-        <path d="M56 118 Q44 140 50 160 L66 156 Q62 138 70 122 Z" fill="#241c14"/>
-        <path d="M144 118 Q156 140 150 160 L134 156 Q138 138 130 122 Z" fill="#241c14"/>
-        <circle cx="57" cy="161" r="7" fill="#c9a184"/>
-        <circle cx="143" cy="161" r="7" fill="#c9a184"/>
-        <!-- head -->
-        <ellipse cx="100" cy="62" rx="27" ry="30" fill="#c9a184"/>
-        <!-- hair -->
-        <path d="M73 58 Q72 30 100 28 Q128 30 127 58 Q124 44 112 40 Q98 36 86 42 Q76 47 73 58 Z" fill="#2b2119"/>
-        <!-- ears -->
-        <ellipse cx="73" cy="62" rx="4" ry="6" fill="#bd9478"/>
-        <ellipse cx="127" cy="62" rx="4" ry="6" fill="#bd9478"/>
-        <!-- eyes + brows -->
-        <circle cx="90" cy="60" r="2.6" fill="#241c14"/>
-        <circle cx="110" cy="60" r="2.6" fill="#241c14"/>
-        <path d="M85 53 q5-3 10 0" stroke="#2b2119" stroke-width="2" fill="none" stroke-linecap="round"/>
-        <path d="M105 53 q5-3 10 0" stroke="#2b2119" stroke-width="2" fill="none" stroke-linecap="round"/>
-        <!-- nose + smile -->
-        <path d="M100 62 q2 6-1 9" stroke="#b08a6e" stroke-width="2" fill="none" stroke-linecap="round"/>
-        <path d="M92 78 q8 6 16 0" stroke="#8a5a44" stroke-width="2.4" fill="none" stroke-linecap="round"/>
-      </svg>
-    </div>
-    <div class="concierge-desk" id="jarvisDesk" title="The concierge desk — click to speak with Jarvis">
-      <div class="desk-top"></div>
-      <div class="desk-front">
-        <span class="desk-plaque">JARVIS · CONCIERGE</span>
+  <div class="hall">
+    <div class="back-wall">
+      <div class="windows" aria-hidden="true">
+        <div class="window"><i class="moon"></i><i class="bar v"></i><i class="bar h1"></i><i class="bar h2"></i></div>
+        <div class="window"><i class="moon"></i><i class="bar v"></i><i class="bar h1"></i><i class="bar h2"></i></div>
+        <div class="window"><i class="moon"></i><i class="bar v"></i><i class="bar h1"></i><i class="bar h2"></i></div>
       </div>
-      <div class="desk-items">
-        <span class="bell" title="Jarvis"></span>
-        <span class="desk-lamp"><i></i></span>
-        <span class="ledger"></span>
+      <div class="shaft shaft-l" aria-hidden="true"></div>
+      <div class="shaft shaft-r" aria-hidden="true"></div>
+      <div class="reading-area" id="readingArea" title="Open the reading area">
+        <span class="ra-book" aria-hidden="true"><i class="page-l"></i><i class="page-r"></i><i class="spine-line"></i></span>
+        <span class="area-plaque">The Reading Area</span>
+        <span class="ra-hint">open a book</span>
       </div>
     </div>
-    <div class="desk-toggles">
-      <button id="listen" class="toggle" aria-pressed="false" title="Speak to Jarvis (voice in)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></svg><span>Voice in</span></button>
-      <button id="quiet" class="toggle" hidden title="Mute Jarvis (voice out)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm12 0 4 6m0-6-4 6"/></svg><span>Mute</span></button>
-      <span id="heard" class="heard"></span>
+    <div class="floor" aria-hidden="true"></div>
+
+    <div class="stacks left"><div class="shelf-rack" id="shelvesLeft"></div></div>
+    <div class="stacks right"><div class="shelf-rack" id="shelvesRight"></div></div>
+
+    <div class="concierge-zone">
+      <div class="medallion jarvis-figure" id="jarvisFig" title="Speak with Jarvis" role="button" tabindex="0" aria-label="Speak with Jarvis">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <circle cx="100" cy="100" r="96" class="ring ring-outer"/>
+          <circle cx="100" cy="100" r="84" class="ring ring-inner"/>
+          <circle cx="100" cy="100" r="58" class="ring ring-core"/>
+          <path class="sigil" d="M100 52c8 14 20 24 20 40a20 20 0 1 1-40 0c0-16 12-26 20-40Z"/>
+          <path class="sigil-flame" d="M100 74c4 7 10 12 10 19a10 10 0 1 1-20 0c0-7 6-12 10-19Z"/>
+          <path class="arc arc-l" d="M48 78a58 58 0 0 1 10-18M40 100a60 60 0 0 1 4-22"/>
+          <path class="arc arc-r" d="M152 78a58 58 0 0 0-10-18M160 100a60 60 0 0 0-4-22"/>
+          <circle class="spark s1" cx="62" cy="142" r="3"/><circle class="spark s2" cx="138" cy="142" r="3"/>
+          <circle class="spark s3" cx="100" cy="158" r="2.4"/>
+        </svg>
+        <span class="medallion-name">Jarvis</span>
+        <span class="medallion-role">concierge</span>
+      </div>
+      <div class="concierge-desk" id="jarvisDesk" title="The concierge desk — click to speak with Jarvis">
+        <div class="desk-items" aria-hidden="true"><span class="bell"></span><span class="desk-lamp"><i></i></span><span class="ledger"></span></div>
+        <div class="desk-top"></div>
+        <div class="desk-front"><span class="desk-plaque">Jarvis · Concierge</span></div>
+      </div>
+      <div class="desk-toggles">
+        <button id="listen" class="toggle" aria-pressed="false" title="Speak to Jarvis (voice in)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/></svg><span>Voice in</span></button>
+        <button id="quiet" class="toggle" hidden title="Mute Jarvis (voice out)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm13.5 5.5 4-4m0 4-4-4"/></svg><span>Mute</span></button>
+        <span id="heard" class="heard"></span>
+      </div>
     </div>
   </div>
 
   <button class="stairs up" id="goUpper" title="Up to the second floor">
     <svg viewBox="0 0 40 40"><path d="M6 34h7v-7h7v-7h7v-7h7V6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
-    <span>Second floor</span>
+    <span>Second floor</span><small>panels &amp; the Librarian</small>
   </button>
 
   <div class="corner-plaques">
@@ -111,39 +84,40 @@
 
 <!-- ============================== SECOND FLOOR ============================== -->
 <section id="upper" class="view">
-  <div class="wall back-wall upper-back">
-    <div class="gallery-rail"></div>
-    <div class="office-door-zone">
-      <span class="office-lamp" id="libLamp" title="The Librarian's light">
-        <i class="glow"></i><i class="bulb"></i>
-      </span>
-      <div class="office-label">
-        <strong>The Librarian's Office</strong>
-        <em id="libPresence">…</em>
-      </div>
-      <div class="office-door" id="officeDoor" title="Enter the Librarian's office">
-        <div class="door-panel left"><i></i><i></i></div>
-        <div class="door-panel right"><i></i><i></i></div>
-        <span class="door-plate">THE LIBRARIAN</span>
-        <span class="door-handle"></span>
+  <header class="masthead small">
+    <div class="mast-rule"><span>✦</span></div>
+    <h1 class="floor-title">The Second Floor</h1>
+    <p>Every door is a panel. Every panel leaves a mark on the blackboard.</p>
+  </header>
+
+  <div class="hall">
+    <div class="back-wall upper-back">
+      <div class="gallery-rail" aria-hidden="true"></div>
+      <div class="office-door-zone">
+        <span class="office-lamp" id="libLamp" title="The Librarian's light" role="button" tabindex="0" aria-label="Speak with the Librarian">
+          <i class="glow"></i><i class="bulb"></i>
+        </span>
+        <div class="office-label">
+          <strong>The Librarian's Office</strong>
+          <em id="libPresence">…</em>
+        </div>
+        <div class="office-door" id="officeDoor" title="Enter the Librarian's office" role="button" tabindex="0" aria-label="Enter the Librarian's office">
+          <div class="door-panel left"><i></i><i></i><i></i></div>
+          <div class="door-panel right"><i></i><i></i><i></i></div>
+          <span class="door-plate">The Librarian</span>
+          <span class="door-handle"></span>
+        </div>
       </div>
     </div>
+    <div class="floor upper-floor" aria-hidden="true"></div>
+    <div class="stacks left upper-left"><div class="door-rack" id="doorsLeft"></div></div>
+    <div class="stacks right upper-right"><div class="door-rack" id="doorsRight"></div></div>
   </div>
-
-  <div class="wall side-wall left upper-left">
-    <div class="door-rack" id="doorsLeft"></div>
-  </div>
-  <div class="wall side-wall right upper-right">
-    <div class="door-rack" id="doorsRight"></div>
-  </div>
-
-  <div class="floor upper-floor"></div>
 
   <button class="stairs down" id="goGround" title="Down to the main floor">
     <svg viewBox="0 0 40 40"><path d="M6 6h7v7h7v7h7v7h7v7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
-    <span>Main floor</span>
+    <span>Main floor</span><small>the concierge desk</small>
   </button>
-
   <div class="corner-plaques">
     <button class="plaque back-plaque" data-back="ground">← The Library</button>
   </div>
@@ -152,18 +126,19 @@
 <!-- ============================== PANEL ROOM ============================== -->
 <section id="panelRoom" class="view">
   <div class="room-title">
+    <div class="mast-rule"><span>✦</span></div>
     <h2 id="panelRoomTitle">Panel</h2>
     <p id="panelRoomDesc"></p>
   </div>
 
   <div class="blackboard-zone">
     <div class="blackboard" id="blackboard">
-      <div class="bb-frame-top">THE MAGIC BLACKBOARD</div>
+      <div class="bb-frame-top">The Magic Blackboard</div>
       <div class="bb-body">
-        <div class="bb-row"><span class="bb-key">FROM</span><span class="bb-val" id="bbFrom">—</span></div>
-        <div class="bb-row"><span class="bb-key">PROMPT</span><span class="bb-val chalk-pre" id="bbPrompt">—</span></div>
-        <div class="bb-row"><span class="bb-key">TO</span><span class="bb-val" id="bbTo">—</span></div>
-        <div class="bb-row"><span class="bb-key">AT</span><span class="bb-val" id="bbTime">—</span></div>
+        <div class="bb-row"><span class="bb-key">From</span><span class="bb-val" id="bbFrom">—</span></div>
+        <div class="bb-row"><span class="bb-key">Prompt</span><span class="bb-val chalk-pre" id="bbPrompt">—</span></div>
+        <div class="bb-row"><span class="bb-key">To</span><span class="bb-val" id="bbTo">—</span></div>
+        <div class="bb-row"><span class="bb-key">At</span><span class="bb-val" id="bbTime">—</span></div>
       </div>
       <div class="bb-nav">
         <button id="bbPrev" title="Older invocation">‹ older</button>
@@ -187,11 +162,12 @@
 <section id="reading" class="view">
   <div class="reading-head">
     <div>
+      <div class="mast-rule left"><span>✦</span></div>
       <h2 id="readingTitle">Shelf</h2>
       <p id="readingDesc"></p>
     </div>
     <div class="reading-tools">
-      <input id="shelfSearch" placeholder="Search this shelf…"/>
+      <input id="shelfSearch" placeholder="Search this shelf…" aria-label="Search this shelf"/>
       <button id="shelfSearchBtn" class="plaque">Search</button>
     </div>
   </div>
@@ -208,39 +184,39 @@
 
 <!-- ============================== LIBRARIAN'S OFFICE ============================== -->
 <section id="office" class="view">
+  <header class="masthead small">
+    <div class="mast-rule"><span>✦</span></div>
+    <h1 class="floor-title">The Librarian's Office</h1>
+    <p>Work set before her is verified before it is called done.</p>
+  </header>
+
   <div class="office-zone">
     <div class="office-lamp big" id="officeLamp"><i class="glow"></i><i class="bulb"></i></div>
-    <div class="librarian-figure" id="librarianFig" title="Speak with the Librarian">
-      <svg viewBox="0 0 200 190" aria-hidden="true">
-        <ellipse cx="100" cy="184" rx="72" ry="7" fill="rgba(0,0,0,.4)"/>
-        <path d="M50 184 L55 116 Q58 94 80 88 L120 88 Q142 94 145 116 L150 184 Z" fill="#3d2f42"/>
-        <path d="M86 90 L100 120 L114 90 Q107 86 100 86 Q93 86 86 90 Z" fill="#d9cfe0"/>
-        <path d="M80 90 L100 124 L94 90 Z" fill="#4a3a52"/>
-        <path d="M120 90 L100 124 L106 90 Z" fill="#4a3a52"/>
-        <path d="M55 116 Q42 140 50 162 L66 158 Q62 138 70 120 Z" fill="#3d2f42"/>
-        <path d="M145 116 Q158 140 150 162 L134 158 Q138 138 130 120 Z" fill="#3d2f42"/>
-        <!-- open book in hands -->
-        <path d="M78 150 q22-10 44 0 l0 16 q-22-9-44 0 Z" fill="#e8e0cf"/>
-        <path d="M100 143 l0 20" stroke="#b8a888" stroke-width="1.6"/>
-        <circle cx="80" cy="156" r="6.5" fill="#d3a98c"/>
-        <circle cx="120" cy="156" r="6.5" fill="#d3a98c"/>
-        <ellipse cx="100" cy="60" rx="26" ry="29" fill="#d3a98c"/>
-        <path d="M74 56 Q73 28 100 26 Q127 28 126 56 Q122 42 110 38 Q96 34 85 40 Q77 45 74 56 Z" fill="#4a3626"/>
-        <circle cx="100" cy="24" r="10" fill="#4a3626"/>
-        <ellipse cx="74" cy="60" rx="4" ry="6" fill="#c69a7e"/>
-        <ellipse cx="126" cy="60" rx="4" ry="6" fill="#c69a7e"/>
-        <circle cx="90" cy="58" r="2.4" fill="#2c2118"/>
-        <circle cx="110" cy="58" r="2.4" fill="#2c2118"/>
-        <circle cx="90" cy="58" r="6.5" fill="none" stroke="#8a744a" stroke-width="1.6"/>
-        <circle cx="110" cy="58" r="6.5" fill="none" stroke="#8a744a" stroke-width="1.6"/>
-        <path d="M96.5 58 l7 0" stroke="#8a744a" stroke-width="1.6"/>
-        <path d="M100 60 q2 6-1 9" stroke="#b88f72" stroke-width="2" fill="none" stroke-linecap="round"/>
-        <path d="M93 76 q7 4.5 14 0" stroke="#8a5a44" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <div class="medallion librarian-figure" id="librarianFig" title="Speak with the Librarian" role="button" tabindex="0" aria-label="Speak with the Librarian">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r="96" class="ring ring-outer"/>
+        <circle cx="100" cy="100" r="84" class="ring ring-inner"/>
+        <circle cx="100" cy="100" r="58" class="ring ring-core"/>
+        <g class="owl">
+          <path d="M72 62 64 44l16 8M128 62l8-18-16 8"/>
+          <path d="M70 66c0-14 13-22 30-22s30 8 30 22c0 20-12 34-30 38-18-4-30-18-30-38Z"/>
+          <circle cx="87" cy="72" r="9"/><circle cx="113" cy="72" r="9"/>
+          <circle cx="87" cy="72" r="3.4" class="owl-eye"/><circle cx="113" cy="72" r="3.4" class="owl-eye"/>
+          <path d="M96 84l4 6 4-6-4-3Z"/>
+          <path d="M82 102c6 5 12 7 18 7s12-2 18-7M88 118c4 3 8 4 12 4s8-1 12-4"/>
+          <path d="M76 138q24 10 48 0M82 146q18 6 36 0"/>
+        </g>
+        <path class="arc arc-l" d="M48 78a58 58 0 0 1 10-18M40 100a60 60 0 0 1 4-22"/>
+        <path class="arc arc-r" d="M152 78a58 58 0 0 0-10-18M160 100a60 60 0 0 0-4-22"/>
       </svg>
+      <span class="medallion-name">The Librarian</span>
+      <span class="medallion-role">keeper of memory · verifier of work</span>
     </div>
     <div class="office-desk">
-      <span class="desk-plaque">THE LIBRARIAN</span>
-      <button class="office-mail" id="officeMail" title="The mailbox">
+      <div class="desk-items" aria-hidden="true"><span class="ledger"></span><span class="bell"></span></div>
+      <div class="desk-top"></div>
+      <div class="desk-front"><span class="desk-plaque">The Librarian</span></div>
+      <button class="office-mail" id="officeMail" title="The mailbox" aria-label="Open the mailbox">
         <svg viewBox="0 0 24 24"><path d="M3 5h18v14H3V5Zm0 .5 9 7.2 9-7.2"/></svg>
         <span class="mail-badge" id="mailBadge" hidden>0</span>
       </button>
@@ -265,7 +241,7 @@
 </section>
 
 <!-- ============================== CHAT DRAWER (shared) ============================== -->
-<div class="chat-drawer" id="chatDrawer">
+<div class="chat-drawer" id="chatDrawer" role="dialog" aria-label="Conversation">
   <header>
     <span class="chat-who" id="chatWho">Jarvis</span>
     <span class="chat-sub" id="chatSub">concierge</span>
@@ -282,8 +258,8 @@
     <textarea id="chatInput" rows="2" placeholder="Speak…"></textarea>
     <div class="chat-row">
       <div class="chat-voice">
-        <button id="chatMic" class="toggle small" title="Voice in">🎙</button>
-        <button id="chatMute" class="toggle small" title="Mute voice out">🔊</button>
+        <button id="chatMic" class="toggle small" title="Voice in" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/></svg><span>Voice in</span></button>
+        <button id="chatMute" class="toggle small" title="Mute voice out" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm14 4h5m0 0-5 0m5 0-5-5m5 5-5 5" opacity="0"/><path d="M16 9c1.2 1.8 1.2 4.2 0 6M18.5 6.5c2.4 3.4 2.4 7.6 0 11"/></svg><span>Sound on</span></button>
       </div>
       <button id="chatWork" class="plaque" title="Submit as work — the Librarian verifies before it is finished">Assign work</button>
       <button id="chatSend" class="seal">Send</button>

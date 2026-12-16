@@ -474,8 +474,11 @@ new MutationObserver(() => {
   const m = $("#quiet").hasAttribute("hidden") || $("#quiet").classList.contains("muted");
   if (state.muted !== !m) {
     state.muted = !m;
-    $("#chatMute").textContent = state.muted ? "🔇" : "🔊";
+    const lbl = $("#chatMute span");
+    if (lbl) lbl.textContent = state.muted ? "Muted" : "Sound on";
+    $("#chatMute").setAttribute("aria-pressed", String(state.muted));
   }
+  $("#jarvisFig")?.classList.toggle("listening", p);
 }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-pressed", "class", "hidden"] });
 
 /* ------------------------------- stairs ------------------------------------ */
@@ -491,6 +494,40 @@ async function loadHealth() {
 }
 
 /* -------------------------------- boot -------------------------------------- */
+/* drifting dust motes over the hall */
+(function dust() {
+  const cv = $("#dust"); if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let W, H, motes = [];
+  function size() {
+    W = cv.width = innerWidth; H = cv.height = innerHeight;
+    motes = Array.from({ length: Math.min(90, W / 14) }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      r: .6 + Math.random() * 1.8, s: .08 + Math.random() * .35,
+      ph: Math.random() * 6.28, a: .25 + Math.random() * .55,
+    }));
+  }
+  size(); addEventListener("resize", size);
+  (function tick(t) {
+    ctx.clearRect(0, 0, W, H);
+    for (const m of motes) {
+      m.y -= m.s; m.x += Math.sin(t / 2600 + m.ph) * .12;
+      if (m.y < -4) { m.y = H + 4; m.x = Math.random() * W; }
+      ctx.globalAlpha = m.a * (0.7 + 0.3 * Math.sin(t / 900 + m.ph));
+      ctx.fillStyle = "#e8c877";
+      ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, 6.29); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (!reduced) requestAnimationFrame(tick);
+  })(0);
+})();
+/* keyboard activation for medallions / door / lamp (role=button) */
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target?.getAttribute?.("role") === "button") {
+    e.preventDefault(); e.target.click();
+  }
+});
 loadShelves();
 loadHealth();
 pollPresence();
