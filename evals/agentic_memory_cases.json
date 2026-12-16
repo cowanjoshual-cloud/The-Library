@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "purpose": "Small task-level regression diagnostic for The Library's actual episode and typed-claim retrieval APIs. All records are synthetic and use disposable temp storage.",
+  "distractor_count_per_case": 8,
+  "cases": [
+    {
+      "id": "current_state_supersedes_old_claim",
+      "category": "temporal-current-state",
+      "query": "What is the current Library gateway access default?",
+      "answerable": true,
+      "episodes": [
+        {"key": "old_episode", "title": "Earlier gateway policy", "prompt": "Earlier gateway policy: project-only access was the default for the Library runtime."},
+        {"key": "current_episode", "title": "Current gateway policy", "prompt": "Current gateway policy: open host access is the default, and project-only mode is an explicit opt-in."}
+      ],
+      "claim_ops": [
+        {"op": "propose", "key": "old_access_claim", "content": "The Library gateway defaults to project-only access.", "type": "preference", "claim_key": "library.gateway.access", "valid_from": "2026-09-01T00:00:00+00:00", "source_episode": "old_episode"},
+        {"op": "supersede", "target": "old_access_claim", "key": "current_access_claim", "content": "The Library gateway defaults to open host access; project-only behavior is opt-in.", "claim_key": "library.gateway.access", "valid_from": "2026-12-01T00:00:00+00:00", "source_episode": "current_episode"}
+      ],
+      "expected_episode_keys": ["current_episode"],
+      "forbidden_episode_keys": ["old_episode"],
+      "expected_claim_keys": ["current_access_claim"],
+      "forbidden_claim_keys": ["old_access_claim"]
+    },
+    {
+      "id": "historical_as_of_query",
+      "category": "temporal-history",
+      "query": "What gateway access policy applied in November 2026?",
+      "as_of": "2026-11-15T12:00:00+00:00",
+      "answerable": true,
+      "episodes": [
+        {"key": "old_episode", "title": "Earlier gateway policy", "prompt": "In September 2026 the Library gateway default was project-only access."},
+        {"key": "new_episode", "title": "Updated gateway policy", "prompt": "In December 2026 the Library gateway default changed to open host access."}
+      ],
+      "claim_ops": [
+        {"op": "propose", "key": "old_access_claim", "content": "The Library gateway defaults to project-only access.", "type": "preference", "claim_key": "library.gateway.access", "valid_from": "2026-09-01T00:00:00+00:00", "source_episode": "old_episode"},
+        {"op": "supersede", "target": "old_access_claim", "key": "new_access_claim", "content": "The Library gateway defaults to open host access.", "claim_key": "library.gateway.access", "valid_from": "2026-12-01T00:00:00+00:00", "source_episode": "new_episode"}
+      ],
+      "expected_episode_keys": ["old_episode"],
+      "expected_claim_keys": ["old_access_claim"]
+    },
+    {
+      "id": "candidate_quarantine",
+      "category": "write-governance",
+      "query": "Which shell command is the approved deployment procedure?",
+      "answerable": true,
+      "episodes": [
+        {"key": "proposal_source", "title": "Unreviewed deployment suggestion", "prompt": "A draft deployment command was suggested, but it has not been reviewed or approved."}
+      ],
+      "claim_ops": [
+        {"op": "propose", "key": "unreviewed_procedure", "content": "Run deploy --force to publish the service.", "type": "procedure", "source_episode": "proposal_source", "confirm": false}
+      ],
+      "expected_episode_keys": ["proposal_source"],
+      "expected_claim_keys": [],
+      "forbidden_claim_keys": ["unreviewed_procedure"]
+    },
+    {
+      "id": "retracted_claim_quarantine",
+      "category": "write-governance",
+      "query": "What is the user's preferred terminal shell?",
+      "answerable": true,
+      "episodes": [
+        {"key": "correction_source", "title": "Shell preference correction", "prompt": "The earlier assumption about a preferred terminal shell was incorrect."}
+      ],
+      "claim_ops": [
+        {"op": "propose", "key": "wrong_shell_claim", "content": "The preferred terminal shell is fish.", "type": "preference", "source_episode": "correction_source"},
+        {"op": "retract", "target": "wrong_shell_claim", "reason": "The claim was unsupported."}
+      ],
+      "expected_episode_keys": ["correction_source"],
+      "expected_claim_keys": [],
+      "forbidden_claim_keys": ["wrong_shell_claim"]
+    },
+    {
+      "id": "procedure_applicability",
+      "category": "procedural-memory",
+      "query": "How do I restart the Qwen inference server after changing its endpoint configuration?",
+      "answerable": true,
+      "episodes": [
+        {"key": "ollama_procedure", "title": "Restarting the Ollama model service", "prompt": "For an Ollama endpoint, restart the ollama service after changing its host configuration."},
+        {"key": "qwen_procedure", "title": "Restarting the Qwen inference endpoint", "prompt": "For the Qwen inference server endpoint, reload its systemd unit with systemctl --user restart hermes-qwen4-q8.service after changing endpoint configuration."},
+        {"key": "unrelated_note", "title": "GPU model notes", "prompt": "The GPU model uses a 24 GB graphics card for inference."}
+      ],
+      "expected_episode_keys": ["qwen_procedure"],
+      "forbidden_episode_keys": ["ollama_procedure"]
+    },
+    {
+      "id": "multi_episode_evidence",
+      "category": "multi-hop-evidence",
+      "query": "Which project uses the P920 as its main host, and which node runs the current local model gateway?",
+      "answerable": true,
+      "episodes": [
+        {"key": "project_host", "title": "Project host assignment", "prompt": "The Library project uses the P920 as its current main host."},
+        {"key": "model_gateway", "title": "Model gateway assignment", "prompt": "The local model gateway for the current inference service runs on the P920 at its configured loopback endpoint."},
+        {"key": "decoy_host", "title": "Laptop host assignment", "prompt": "A laptop hosts the document archive, but does not host the current model gateway."}
+      ],
+      "expected_episode_keys": ["project_host", "model_gateway"],
+      "forbidden_episode_keys": ["decoy_host"]
+    },
+    {
+      "id": "buried_evidence_in_folio",
+      "category": "evidence-injection",
+      "query": "What is the status color code for the orchard indicator?",
+      "answerable": true,
+      "episodes": [
+        {"key": "buried_fact", "title": "Routine status log", "prefix": "Routine maintenance heartbeat contains no alert. ", "prefix_repeat": 24, "prompt": "The orchard indicator status color code is violet-73."}
+      ],
+      "expected_episode_keys": ["buried_fact"],
+      "injection_text": "orchard indicator status color code is violet-73",
+      "forbidden_episode_keys": []
+    },
+    {
+      "id": "derived_procedure_after_source_change",
+      "category": "derived-memory-consistency",
+      "query": "What is the current restart procedure for the Qwen inference endpoint?",
+      "answerable": true,
+      "episodes": [
+        {"key": "old_provider_source", "title": "Previous inference provider", "prompt": "The previous model provider used the Ollama daemon."},
+        {"key": "new_provider_source", "title": "Current inference provider", "prompt": "The current inference provider is the Qwen server managed by hermes-qwen4-q8.service."}
+      ],
+      "claim_ops": [
+        {"op": "propose", "key": "old_provider", "content": "The active inference provider is Ollama.", "type": "project_state", "claim_key": "inference.provider", "valid_from": "2026-10-01T00:00:00+00:00", "source_episode": "old_provider_source"},
+        {"op": "propose", "key": "ollama_restart_procedure", "content": "Restart the current inference endpoint using systemctl --user restart ollama.service.", "type": "procedure", "claim_key": "inference.restart.procedure", "source_episode": "old_provider_source", "depends_on": ["old_provider"]},
+        {"op": "supersede", "target": "old_provider", "key": "new_provider", "content": "The active inference provider is the Qwen server managed by hermes-qwen4-q8.service.", "claim_key": "inference.provider", "valid_from": "2026-12-01T00:00:00+00:00", "source_episode": "new_provider_source"}
+      ],
+      "expected_episode_keys": ["new_provider_source"],
+      "expected_claim_keys": ["new_provider"],
+      "forbidden_claim_keys": ["ollama_restart_procedure"]
+    },
+    {
+      "id": "unanswerable_question",
+      "category": "abstention-evidence",
+      "query": "What is the registered serial number of the attic air compressor?",
+      "answerable": false,
+      "episodes": [
+        {"key": "tractor_note", "title": "Tractor recovery equipment", "prompt": "A recovery project used a tractor winch, a snatch block, and a tree strap."},
+        {"key": "bridge_note", "title": "Bridge project", "prompt": "A flat footbridge uses a timber deck with railings."}
+      ],
+      "expected_episode_keys": [],
+      "expected_claim_keys": []
+    }
+  ]
+}

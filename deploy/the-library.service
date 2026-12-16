@@ -1,0 +1,27 @@
+[Unit]
+Description=The Library and Jarvis
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/library_project
+Environment=LIBRARY_HOME=%h/library_project
+Environment=PYTHONUNBUFFERED=1
+# LIBRARY_OPEN_ACCESS is deliberately NOT set in the unit: the code default
+# is OFF (secure by default). It stays an explicit per-host choice in
+# ~/.config/the-library/*.env for the single-user deployment — flipping the
+# unit back to =1 silently overrides the secure default, which is how the
+# 2026-12-14 live status came to report open_access=true after the default
+# fix landed. LIBRARY_ALLOW_OUTSIDE_PROJECT below remains the host-tools knob.
+Environment=LIBRARY_ALLOW_OUTSIDE_PROJECT=1
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=%h/.config/the-library/unsloth.env
+EnvironmentFile=%h/.config/the-library/mesh.env
+ExecStart=%h/.local/share/the-library/voice-env/bin/python %h/library_project/launch_library.py --host 127.0.0.1 --port 8765 --no-access-log
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+[Install]
+WantedBy=default.target

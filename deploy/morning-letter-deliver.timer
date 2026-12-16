@@ -1,0 +1,10 @@
+[Unit]
+Description=Dawn delivery of the Library's morning letter
+
+[Timer]
+OnCalendar=*-*-* 05:10:00
+Persistent=true
+AccuracySec=60
+
+[Install]
+WantedBy=timers.target

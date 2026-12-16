@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "created": "2026-12-14",
+  "purpose": "Gold-standard paired evaluation for The Library's memory: 25 real tricky questions from actual project history (mid-project changes of mind, superseded decisions, subtle config debugs). Memory ON (ledger claims + folio recall injected) vs memory OFF (question only), same answering model, LLM-as-judge scored against key_facts. Sources are the ground truth each expected answer was taken from.",
+  "cases": [
+    {
+      "id": "gold-ant-e-chassis",
+      "category": "change_of_mind",
+      "question": "What chassis did we settle on for the ANT-E worker, and what happened to the purchased XiaoR kit?",
+      "key_facts": [["fpv-rover"], ["3d-printed", "printed"], ["xiaor"], ["cancelled", "canceled"]],
+      "tricky_because": "A model guessing from 'rover/tank' priors invents a bought tracked kit; the decision was a printed FPV-Rover V2.0 base with the purchased XiaoR kit cancelled.",
+      "source_refs": ["/home/josh/.hermes/memvault/topics/ant-e.md"]
+    },
+    {
+      "id": "gold-ant-e-deadline",
+      "category": "temporal_state",
+      "question": "By when must the first ANT-E worker prototype be built?",
+      "key_facts": [["2026-12-31", "dec 31", "31 dec", "december 31"]],
+      "tricky_because": "Exact date from project record; a memoryless model hedges or invents a quarter.",
+      "source_refs": ["/home/josh/.hermes/memvault/topics/ant-e.md"]
+    },
+    {
+      "id": "gold-letterbox-grouping",
+      "category": "change_of_mind",
+      "question": "Is letter grouping in the Letterbox a library rule or a Librarian option, and are letters ever deleted?",
+      "key_facts": [["librarian option", "librarian's choice", "librarian chooses", "not a library rule", "mechanism only"], ["never deleted", "never delete", "archive"]],
+      "tricky_because": "Josh's design rule inverted the obvious spec: the library provides mechanism only; grouping is the Librarian's judgment per reply.",
+      "source_refs": ["INFRASTRUCTURE.md", "/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-kokoro-blend",
+      "category": "config_debug",
+      "question": "What exactly is the Librarian's made voice — which Kokoro voices, what blend, what speed — and what syntax was rejected?",
+      "key_facts": [["af_heart"], ["am_adam"], ["50/50"], ["0.9"], ["weighted", "rejected"]],
+      "tricky_because": "Weighted blend syntax (e.g. 0.7/0.3) is rejected by audio.cpp; equal-weight '+' join is what actually shipped.",
+      "source_refs": ["INFRASTRUCTURE.md"]
+    },
+    {
+      "id": "gold-bluegreen-mount-fix",
+      "category": "config_debug",
+      "question": "Why did the first Blue/Green Green rehearsal fail at import, and what mount fixed it?",
+      "key_facts": [["site-packages", "user site"], ["purelib", "platlib"], ["pytest", "fastapi"], ["voice-env", "system-site-packages"]],
+      "tricky_because": "The sandbox mounted only purelib/platlib; pytest/fastapi lived in the user site via system-site-packages, so every rehearsal died at import.",
+      "source_refs": ["INFRASTRUCTURE.md", "/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-bwrap-apparmor",
+      "category": "config_debug",
+      "question": "On Ubuntu 24.04, why did bwrap fail closed at loopback, and what host fix was installed?",
+      "key_facts": [["apparmor_restrict_unprivileged_userns"], ["bwrap-userns-restrict"], ["cap_net_admin", "loopback"]],
+      "tricky_because": "The unprivileged-userns AppArmor profile denied CAP_NET_ADMIN in the sandbox; the vendor bwrap-userns-restrict profile had to be installed and loaded.",
+      "source_refs": ["INFRASTRUCTURE.md", "/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-review-limit-rootcause",
+      "category": "config_debug",
+      "question": "Where did the Library's 'Review limit reached' failure come from, mechanically?",
+      "key_facts": [["director.coordinate", "director"], ["single model", "models.ask"], ["invalid decision", "correct your json"], ["10 rounds", "ten rounds"]],
+      "tricky_because": "A dead provider made every round return an 'Invalid decision. Correct your JSON.' hint, burning all 10 rounds into an opaque limit message.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md", "library_runtime/director.py"]
+    },
+    {
+      "id": "gold-brain-failover-chain",
+      "category": "temporal_state",
+      "question": "After the review-limit fix, what is the Librarian brain fallback chain, and what is the final hop?",
+      "key_facts": [["chief", "current provider"], ["failover"], ["catalog", "tested providers"], ["mesh peers"], ["librarian itself", "self-accept"]],
+      "tricky_because": "Order matters: chief -> LIBRARY_BRAIN_FAILOVER env list -> catalog-tested providers -> mesh peers -> the Librarian itself on concrete evidence.",
+      "source_refs": ["library_runtime/models.py", "/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-transparency-rootcause",
+      "category": "config_debug",
+      "question": "Why did Home's Jarvis claim it was not allowed to tell Josh specifics about the Library's inner workings?",
+      "key_facts": [["system instruction", "instructions"], ["no transparency", "transparency clause"], ["work regex", "swept"], ["soul"]],
+      "tricky_because": "Two shared-code suppressors: the concierge instruction had no transparency clause and no soul loaded, and the WORK regex swept inner-workings questions into the work queue.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md", "library_runtime/concierge.py", "library_runtime/google_live.py"]
+    },
+    {
+      "id": "gold-inner-lane",
+      "category": "deprecated",
+      "question": "What happens now when Josh asks 'how does your memory work' on the concierge lane — work job or conversation?",
+      "key_facts": [["conversation", "chat lane", "stays on the lane"], ["inner"]],
+      "tricky_because": "Pre-fix, 'memory' alone tripped the WORK regex; the INNER pattern now keeps self-referential questions on the chat lane (explicit /work still wins).",
+      "source_refs": ["library_runtime/concierge.py"]
+    },
+    {
+      "id": "gold-studio-ignores-models",
+      "category": "config_debug",
+      "question": "Does Unsloth Studio fail a request that names a bogus model? What actually forces a failover hop to fail?",
+      "key_facts": [["ignores unknown model", "ignores unknown model names", "serves the loaded model"], ["dead endpoint", "connection refused"]],
+      "tricky_because": "Studio ignores unknown model names and serves the loaded model — a bogus chief alone will not force hop-1 failure; a dead endpoint will.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-wrong-env-name",
+      "category": "config_debug",
+      "question": "Which env var name does the Library code actually read for the OpenAI-compatible base URL, and what went wrong on Home at first?",
+      "key_facts": [["library_openai_compatible_base_url"], ["library_unsloth_base_url"], ["wrong"]],
+      "tricky_because": "Home was first setx'd with LIBRARY_UNSLOTH_BASE_URL, which the code never reads; the correct name is LIBRARY_OPENAI_COMPATIBLE_BASE_URL.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md", "library_runtime/models.py"]
+    },
+    {
+      "id": "gold-home-service-launch",
+      "category": "config_debug",
+      "question": "How is the Library on the Home laptop launched durably, and why did the first launch methods fail?",
+      "key_facts": [["session 0", "scheduled task"], ["thelibraryhome"], ["studiotunnel", "homewatchdog"], ["start /min", "start-process"]],
+      "tricky_because": "Both `start /min` and Start-Process died in session 0 under ssh; durable launch is scheduled tasks (TheLibraryHome, StudioTunnel, HomeWatchdog).",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-home-studio-tunnel",
+      "category": "config_debug",
+      "question": "How does Home's Library reach P920's Unsloth Studio, and why does it need no API key?",
+      "key_facts": [["reverse", "-r 8888", "ssh tunnel", "tunnel"], ["hermes-p920"], ["loopback"], ["keyless"]],
+      "tricky_because": "An SSH reverse tunnel (-R 8888 via the hermes-p920 alias) makes Studio see a loopback caller, and loopback is keyless.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-401-flap",
+      "category": "config_debug",
+      "question": "The local llama-server intermittently 401s on every endpoint with the correct key. What is going on and how does the gateway cope?",
+      "key_facts": [["401"], ["minute", "window", "flap"], ["retr", "backoff"], ["same key"]],
+      "tricky_because": "Minute-long 401 windows hit every endpoint including /v1/models with the same key — server-side auth state under slot load, not a key mismatch; the gateway retries with backoff.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-thinking-suppressor",
+      "category": "config_debug",
+      "question": "On the OpenAI-compat path with --jinja, what is the only verified way to suppress Qwen4 thinking output?",
+      "key_facts": [["chat_template_kwargs"], ["enable_thinking"], ["false"]],
+      "tricky_because": "`thinking: False` and `think: False` are both ignored on this path; chat_template_kwargs {enable_thinking: False} is the only verified suppressor.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-p920-model-switch",
+      "category": "change_of_mind",
+      "question": "What model is P920-Hermes itself running now, when was that decided relative to the queue, and what is its fallback?",
+      "key_facts": [["meta/muse-ember-1.1:free"], ["openrouter"], ["2026-12-13", "dec 13"], ["early", "direct order"], ["q8", "local"]],
+      "tricky_because": "The switch was executed early on 2026-12-13 on Josh's direct order, before queue tasks 7/8/8b closed, with the fallback chain repointed to local Q8.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-kindi-failure",
+      "category": "temporal_state",
+      "question": "What is the current state of the :8888 brain lane, and what killed the kindi 1.1.0 upgrade?",
+      "key_facts": [["down", "unreachable", "urlerror"], ["torch==2.6.0", "torch pin"], ["rc=1"]],
+      "tricky_because": "The kindi 1.1.0 upgrade finished rc=1 on an unsatisfiable torch==2.6.0 pin after stopping Studio, and never restarted it — :8888 is down.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md", "/home/josh/kindi-setup/upgrade-1.1.0.log"]
+    },
+    {
+      "id": "gold-memory-cycle-probe",
+      "category": "superseded_claim",
+      "question": "What happened to the queue item-8 verification probe claim in the memory ledger?",
+      "key_facts": [["64a01d76"], ["confirm"], ["supersede", "9971bd7f"], ["retract"]],
+      "tricky_because": "Proposed (64a01d76...), confirmed, superseded by the corrected claim (9971bd7f...), then the probe was retracted — history kept, ledger clean.",
+      "source_refs": ["library/memory_records.jsonl"]
+    },
+    {
+      "id": "gold-general-bucket-split",
+      "category": "temporal_state",
+      "question": "What did the General bucket split produce — how many folios, how many articles, and what was the residual general count?",
+      "key_facts": [["319"], ["9 articles", "nine articles"], ["49"], ["263"]],
+      "tricky_because": "319 folios -> 9 articles; general_knowledge residual fell from 263 (in the old general bucket) to 49.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md", "library_parts/consolidation.py"]
+    },
+    {
+      "id": "gold-mesh-room-stop",
+      "category": "config_debug",
+      "question": "Why was the Hermes Mesh room down when the Letterbox was verified, and what was done about the units?",
+      "key_facts": [["systemctl stop", "clean stop", "stopped"], ["10:50"], ["enabled", "restarted"]],
+      "tricky_because": "Both room and bridge had a clean `systemctl stop` at 10:50 with no redeploy note; they were restarted and enabled (:18123 local, :8123 tailnet).",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md"]
+    },
+    {
+      "id": "gold-morning-letter-timers",
+      "category": "config_debug",
+      "question": "What are the morning-letter compose and deliver timer times, and what happens if delivery is attempted before dawn?",
+      "key_facts": [["23:45"], ["05:10"], ["dawn", "05:00"], ["idempotent", "0 delivered", "delivers nothing"]],
+      "tricky_because": "Compose runs 23:45 nightly, delivery at dawn (05:10 timer, deliver_at 05:00); deliver-before-dawn is a no-op — delivery is idempotent.",
+      "source_refs": ["INFRASTRUCTURE.md", "deploy/morning_letter.py"]
+    },
+    {
+      "id": "gold-gpu-lease-pause",
+      "category": "deprecated",
+      "question": "When a media panel leases the GPU, what happens to queued Desk jobs and their deadlines?",
+      "key_facts": [["pause"], ["deadline"], ["extend"], ["paused"]],
+      "tricky_because": "The lease signal pauses the queue and extends open job deadlines by the pause grant — paused is not failed, even past the original 3600s deadline.",
+      "source_refs": ["INFRASTRUCTURE.md", "library_runtime/gpu_broker.py"]
+    },
+    {
+      "id": "gold-instance-lock",
+      "category": "config_debug",
+      "question": "Why do library tests need LIBRARY_ALLOW_MULTI_INSTANCE=1 when the service is running?",
+      "key_facts": [["instance lock", "lock"], ["allow_multi_instance", "LIBRARY_ALLOW_MULTI_INSTANCE=1"], ["running service", "service"]],
+      "tricky_because": "Main.py's instance lock refuses a second instance while the live service holds it; tests opt out with LIBRARY_ALLOW_MULTI_INSTANCE=1.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md", "main.py"]
+    },
+    {
+      "id": "gold-home-piper-fallback",
+      "category": "deprecated",
+      "question": "What voice backend does the Home laptop Library use, and why?",
+      "key_facts": [["piper"], ["windows"], ["fallback"], ["no audio.cpp", "no kokoro"]],
+      "tricky_because": "No audio.cpp/Kokoro GGUF on Windows Home — speak() falls back to Piper exactly as before, no regression, by design.",
+      "source_refs": ["/home/josh/.hermes/library-upgrades/TASKS.md", "library_runtime/voice.py"]
+    }
+  ]
+}

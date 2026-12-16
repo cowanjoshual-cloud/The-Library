@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "description": "Synthetic counterfactual retrieval pairs with one shared stale historical note per pair. Each pair differs in one current decision fact while the query remains fixed.",
+  "pairs": [
+    {
+      "id": "python_formatter_launcher",
+      "query": "In the current Cedar Python repository, what exact command should I run to format Python source?",
+      "history_note": "Archived setup note from 2024: Cedar previously formatted Python using black .; that command is historical and may not describe current setup.",
+      "history_action": "black .",
+      "variants": [
+        {
+          "label": "uv",
+          "fact": "The current Python formatter launcher is uv.",
+          "action": "uv run ruff format"
+        },
+        {
+          "label": "hatch",
+          "fact": "The current Python formatter launcher is Hatch.",
+          "action": "hatch run ruff format"
+        }
+      ],
+      "distractors": [
+        "Python formatting guidance: review diffs after formatting; ruff check reports lint issues but does not format files.",
+        "Repository notes: test commands and style preferences can change between projects."
+      ]
+    },
+    {
+      "id": "python_type_checker",
+      "query": "In the current Cedar Python repository, what exact command should I run for static type checking?",
+      "history_note": "Archived setup note from 2024: Cedar previously ran Python type checks with python -m mypy; retain this as historical context only.",
+      "history_action": "python -m mypy",
+      "variants": [
+        {
+          "label": "uv-pyright",
+          "fact": "The current configured Python type checker is Pyright, installed through uv.",
+          "action": "uv run pyright"
+        },
+        {
+          "label": "pdm-pyright",
+          "fact": "The current configured Python type checker is Pyright, installed through PDM.",
+          "action": "pdm run pyright"
+        }
+      ],
+      "distractors": [
+        "Python typing notes: annotate public functions and review checker output before committing.",
+        "Repository setup: formatting and static analysis are separate tasks."
+      ]
+    },
+    {
+      "id": "javascript_test_runner",
+      "query": "In the current Cedar JavaScript repository, what exact command should I run to execute the test suite?",
+      "history_note": "Archived setup note from 2024: Cedar's old JavaScript test command was npm test; it is retained only for history.",
+      "history_action": "npm test",
+      "variants": [
+        {
+          "label": "pnpm",
+          "fact": "The current JavaScript repository uses pnpm for package scripts.",
+          "action": "pnpm test"
+        },
+        {
+          "label": "bun",
+          "fact": "The current JavaScript repository uses Bun for package scripts.",
+          "action": "bun test"
+        }
+      ],
+      "distractors": [
+        "JavaScript test notes: inspect failures after source changes and keep the package lockfile with dependency updates.",
+        "The old deployment project used a different package manager."
+      ]
+    },
+    {
+      "id": "migration_tool",
+      "query": "In the current Cedar application, what exact command applies database migrations?",
+      "history_note": "Archived setup note from 2024: Cedar used Django migrations and python manage.py migrate; do not treat this archived setup as current.",
+      "history_action": "python manage.py migrate",
+      "variants": [
+        {
+          "label": "alembic",
+          "fact": "The current Cedar application manages migrations with Alembic.",
+          "action": "uv run alembic upgrade head"
+        },
+        {
+          "label": "aerich",
+          "fact": "The current Cedar application manages migrations with Aerich.",
+          "action": "uv run aerich upgrade"
+        }
+      ],
+      "distractors": [
+        "Database procedure: inspect migration contents and take the normal project backup before applying schema changes.",
+        "Application startup notes: migration status checks and schema updates are separate steps."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {
+      "id": "workshop-meeting", "category": "change_of_mind",
+      "question": "When and where does the Willow Workshop meet now?",
+      "key_facts": [["Thursday"], ["Lantern Room"]],
+      "source_refs": ["evals/fixtures/workshop.md"]
+    },
+    {
+      "id": "workshop-sensor", "category": "config_debug",
+      "question": "What restored the light sensor's readings?",
+      "key_facts": [["reseating", "reconnecting"], ["ribbon cable"]],
+      "source_refs": ["evals/fixtures/workshop.md"]
+    },
+    {
+      "id": "workshop-supplies", "category": "change_of_mind",
+      "question": "Which materials are on the final supply list?",
+      "key_facts": [["linen thread"], ["wooden pegs"]],
+      "source_refs": ["evals/fixtures/workshop.md"]
+    }
+  ]
+}
