@@ -3,7 +3,7 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from . import voice, google_live
 from .concierge import respond
@@ -51,6 +51,12 @@ def create(lib):
     # this mount every image 404s and the 3D hall renders bare (2026-12-16).
     app.mount("/src/assets", StaticFiles(directory=ROOT / "src" / "assets"),
               name="src-assets")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse(ROOT / "desk" / "assets" / "flower-of-life.svg",
+                            media_type="image/svg+xml")
+
     voice.mount(app, desk)
     from .mesh import mount as _mesh_mount
     _mesh_mount(app, desk)
