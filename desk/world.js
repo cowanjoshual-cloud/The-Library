@@ -1723,6 +1723,8 @@ function clear2FBays() {
   while (ellsGroup.children.length) {
     ellsGroup.remove(ellsGroup.children[0]);
   }
+  // F1: Clear stored door mesh refs since doors are rebuilt
+  state.panelDoorMeshes.clear();
 }
 
 function makePanelRoomDoor(side, z, panel) {
@@ -1756,7 +1758,21 @@ function makePanelRoomDoor(side, z, panel) {
   plate.position.set(0, 4.28, 0.14);
   grp.add(plate);
 
+  // F1: State indicator dot — small glowing sphere next to the plate
+  const stateDotGeo = new THREE.SphereGeometry(0.06, 12, 12);
+  const stateDotMat = new THREE.MeshBasicMaterial({
+    color: 0x5fbf7f, // idle green
+    transparent: true,
+    opacity: 0.9,
+  });
+  const stateDot = new THREE.Mesh(stateDotGeo, stateDotMat);
+  stateDot.position.set(1.0, 4.28, 0.18); // to the right of the plate
+  grp.add(stateDot);
+
   ellsGroup.add(grp);
+
+  // F1: Store refs for live state updates
+  state.panelDoorMeshes.set(panel.id, { door, plate, stateDot, grp });
 
   const data = { kind: "panelRoom", panelId: panel.id, panelName: panel.name || panel.id, side, z };
   const tip = `Enter ${panel.name || panel.id} Room (Magic Blackboard & History)`;
@@ -2511,6 +2527,8 @@ const state = {
   panelId: null,
   bbEvents: [],
   bbIndex: 0,
+  livePanelState: {},   // F1: live state from _state.json per panel
+  panelDoorMeshes: new Map(), // F1: panelId -> { door, plate, stateDot }
 };
 
 async function loadShelvesAndPopulateBooks() {
@@ -2751,33 +2769,99 @@ async function openPanelRoom(panelId, initialIndex = 0) {
   try {
     const d = await getJSON(`/api/panel/${encodeURIComponent(panelId)}/activity`);
     state.bbEvents = Array.isArray(d) ? d : d.events || d.items || [];
+    // Live state from _state.json
+    state.livePanelState = d.live || {};
     state.bbIndex = Math.min(Math.max(0, initialIndex), Math.max(0, state.bbEvents.length - 1));
     renderPanelBlackboard(meta);
     renderPanelHistoryShelf();
+    updateDoorStateDots(); // F1: update door plates with live state
   } catch (e) {
     state.bbEvents = [];
+    state.livePanelState = {};
     $("#bbPrompt").textContent = `Could not load history: ${e.message}`;
     $("#bbCount").textContent = "0 / 0";
   }
+}
+
+// F1: Update 2F balcony door state indicators (3D dot color)
+function updateDoorStateDots() {
+  // Door state dots are stored in state.panelDoorMeshes Map
+  if (!state.panelDoorMeshes) return;
+  state.panelDoorMeshes.forEach((meshes, pid) => {
+    const live = state.livePanelState[pid] || {};
+    const status = live.status || "idle";
+    const dot = meshes.stateDot;
+    if (dot && dot.material) {
+      if (status === "running") {
+        dot.material.color.setHex(0xe9a13b); // amber — working
+        dot.material.opacity = 1.0;
+      } else if (status === "error") {
+        dot.material.color.setHex(0xbf3f3f); // red — failed
+        dot.material.opacity = 1.0;
+      } else if (status === "success") {
+        dot.material.color.setHex(0x5fbf7f); // green — last run ok
+        dot.material.opacity = 0.7;
+      } else {
+        dot.material.color.setHex(0x5fbf7f); // idle green
+        dot.material.opacity = 0.5;
+      }
+    }
+  });
 }
 
 function renderPanelBlackboard(meta) {
   const n = state.bbEvents.length;
   const ev = state.bbEvents[state.bbIndex];
   $("#bbCount").textContent = `${n ? state.bbIndex + 1 : 0} / ${n}`;
+
+  // F1: Live state badge in the panel room header
+  const live = state.livePanelState[state.panelId] || {};
+  const liveBadge = $("#prLiveBadge");
+  if (liveBadge) {
+    const status = live.status || "idle";
+    const updated = live.updated || "";
+    liveBadge.textContent = `${status.toUpperCase()}${updated ? ` · ${updated.slice(11, 19)}` : ""}`;
+    liveBadge.className = "pr-live-badge " + (status === "running" ? "running" : status === "error" ? "error" : "idle");
+    liveBadge.hidden = false;
+  }
+
   if (!ev) {
     $("#bbFrom").textContent = "the library";
     $("#bbPrompt").textContent = "No recorded invocations in this panel room yet.";
     $("#bbTo").textContent = meta?.capabilities?.length ? `Capabilities: ${meta.capabilities.join(", ")}` : "—";
     $("#bbTime").textContent = "—";
-  } else {
-    $("#bbFrom").textContent = ev.caller || ev.source || "library";
-    const inp = ev.input ?? ev.prompt ?? "";
-    $("#bbPrompt").textContent = typeof inp === "string" ? inp : JSON.stringify(inp, null, 2);
-    const out = ev.output ?? ev.result ?? ev.status ?? "";
-    $("#bbTo").textContent = typeof out === "string" ? out : JSON.stringify(out, null, 2);
-    $("#bbTime").textContent = `${ev.ts || ev.time || ""} (${ev.status || "ok"}${ev.duration_ms != null ? ` · ${ev.duration_ms}ms` : ""})`;
+    $("#bbTo").classList.remove("expanded");
+    return;
   }
+
+  $("#bbFrom").textContent = ev.caller || ev.source || "library";
+  const inp = ev.input ?? ev.prompt ?? "";
+  $("#bbPrompt").textContent = typeof inp === "string" ? inp : JSON.stringify(inp, null, 2);
+  const out = ev.output ?? ev.result ?? ev.status ?? "";
+  const outText = typeof out === "string" ? out : JSON.stringify(out, null, 2);
+
+  // F1: Expandable/collapsible output with copy button
+  const toEl = $("#bbTo");
+  toEl.dataset.full = outText;
+  toEl.dataset.short = outText.length > 300 ? outText.slice(0, 300) + "…" : outText;
+  toEl.textContent = toEl.dataset.short;
+  toEl.classList.remove("expanded");
+
+  // Add/ensure expand toggle button
+  let expandBtn = $("#bbExpandBtn");
+  if (!expandBtn) {
+    expandBtn = document.createElement("button");
+    expandBtn.id = "bbExpandBtn";
+    expandBtn.type = "button";
+    expandBtn.className = "bb-expand-btn";
+    expandBtn.textContent = "Expand";
+    expandBtn.onclick = () => toggleOutputExpand(toEl, expandBtn);
+    toEl.parentNode.insertBefore(expandBtn, toEl.nextSibling);
+  }
+  expandBtn.textContent = "Expand";
+  expandBtn.hidden = outText.length <= 300;
+
+  $("#bbTime").textContent = `${ev.ts || ev.time || ""} (${ev.status || "ok"}${ev.duration_ms != null ? ` · ${ev.duration_ms}ms` : ""})`;
 
   // Filter relevant memories for this panel room + general library context
   const pidLower = String(state.panelId || "").toLowerCase();
@@ -2794,6 +2878,26 @@ function renderPanelBlackboard(meta) {
     : `<div class="bb-mem-item">No linked memory nodes yet.</div>`;
 
   document.querySelectorAll("#prHistory .pr-book-btn").forEach((el, i) => el.classList.toggle("active", i === state.bbIndex));
+}
+
+function toggleOutputExpand(el, btn) {
+  if (el.classList.toggle("expanded")) {
+    el.textContent = el.dataset.full;
+    btn.textContent = "Collapse";
+  } else {
+    el.textContent = el.dataset.short;
+    btn.textContent = "Expand";
+  }
+  // Copy on double-click
+  if (el.classList.contains("expanded")) {
+    el.ondblclick = () => {
+      navigator.clipboard.writeText(el.dataset.full).then(() => {
+        const old = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Collapse"; }, 1200);
+      });
+    };
+  }
 }
 
 function renderPanelHistoryShelf() {

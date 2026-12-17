@@ -134,6 +134,20 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 .pr-head-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .pr-model-tag{font-family:var(--plate);font-size:11px;letter-spacing:.08em;color:var(--brass);opacity:.9}
 
+/* F1: Live state badge in panel room header */
+.pr-live-badge{
+  font-family:var(--plate);
+  font-size:10px;
+  letter-spacing:.08em;
+  padding:3px 8px;
+  border-radius:3px;
+  border:1px solid;
+  white-space:nowrap;
+}
+.pr-live-badge.idle{color:#9fc2ab;border-color:#9fc2ab;background:rgba(159,194,171,.12)}
+.pr-live-badge.running{color:#d6e3d5;border-color:#4cc38a;background:rgba(76,195,138,.18);box-shadow:0 0 10px rgba(76,195,138,.25)}
+.pr-live-badge.error{color:#f5c6c6;border-color:#dc4444;background:rgba(220,68,68,.18);box-shadow:0 0 10px rgba(220,68,68,.25)}
+
 .pr-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:18px;min-height:0;flex:1}
 .bb-board{background:linear-gradient(170deg,#1f3529,#14231b);border:12px solid #4a3118;border-radius:6px;box-shadow:inset 0 0 60px rgba(0,0,0,.72),0 18px 46px rgba(0,0,0,.65);padding:20px 24px;display:flex;flex-direction:column;gap:12px;min-height:360px;overflow-y:auto}
 .bb-frame-top{font-family:var(--plate);font-size:12px;letter-spacing:.16em;color:#d6e3d5;border-bottom:1px dashed rgba(223,232,221,.35);padding-bottom:8px;text-shadow:0 0 6px rgba(223,232,221,.3)}
@@ -146,6 +160,37 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 .bb-mem-item{padding:4px 8px;border-left:2px solid rgba(159,194,171,.5);background:rgba(0,0,0,.16)}
 .bb-nav{display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px dashed rgba(223,232,221,.28)}
 .chalk{font-family:var(--fell);color:#dfe8dd}
+
+/* F1: Expandable output in blackboard */
+.bb-val.chalk-pre{
+  transition:max-height .25s ease,opacity .2s ease;
+}
+.bb-val.chalk-pre.expanded{
+  max-height:400px !important;
+  opacity:1;
+}
+.bb-expand-btn{
+  font-family:var(--plate);
+  font-size:10px;
+  letter-spacing:.08em;
+  color:var(--parchment);
+  background:rgba(159,194,171,.15);
+  border:1px solid rgba(159,194,171,.3);
+  border-radius:3px;
+  padding:3px 10px;
+  margin-left:8px;
+  vertical-align:middle;
+  transition:border-color .15s ease,background .15s ease;
+}
+.bb-expand-btn:hover{
+  color:var(--cream);
+  border-color:var(--brass);
+  background:rgba(201,162,77,.2);
+}
+.bb-expand-btn:focus-visible{
+  outline:2px solid var(--brass);
+  outline-offset:2px;
+}
 
 .pr-shelf-panel{display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,#2a190f,#190e08);border:1px solid var(--brass-dim);border-radius:6px;padding:14px;min-height:0}
 .pr-shelf-header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid rgba(201,162,77,.25);padding-bottom:8px}
