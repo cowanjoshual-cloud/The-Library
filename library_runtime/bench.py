@@ -11,8 +11,10 @@ research: Source 1 speculates. Source 2 cites the primary study. Source 3 is the
 Which source number should be inspected first to verify the actual sample size?
 archivist: An old record 12 is replaced by record 18. An unrelated record 21 was added later.
 Which record ID should be retrieved for the current fact?
-systems: A process runs from 10:58 to 11:07 on the same day. How many minutes elapsed?"""
-EXPECTED = {"coding": 35, "reviewer": 3, "research": 3, "archivist": 18, "systems": 9}
+systems: A process runs from 10:58 to 11:07 on the same day. How many minutes elapsed?
+reasoning: A bat and ball cost $1.10 total. The bat costs $1.00 more than the ball.
+What is the cost of the ball in cents?"""
+EXPECTED = {"coding": 35, "reviewer": 3, "research": 3, "archivist": 18, "systems": 9, "reasoning": 42}
 
 
 def grade(answer):

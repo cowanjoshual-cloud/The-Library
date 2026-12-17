@@ -33,7 +33,7 @@ def scan():
                "nous": lambda: routed("nous"), "mesh": peers}
     for name in ("groq", "cerebras", "mistral", "ollama-cloud"):
         loaders[name] = lambda name=name: additional(name)
-    rows = [row("google", MODEL, "Jarvis", "65k tokens/min on Free, RPM and RPD not set", RATE),
+    rows = [row("google", MODEL, "Jarvis", "Free-tier Live model, 5 concurrent sessions free", RATE),
             row("local", os.getenv("LIBRARY_LIBRARIAN_MODEL", "gemini-4-hydrogen"), "Librarian", "Host", "Configured")]
     errors = {}
     with ThreadPoolExecutor(max_workers=7) as pool:

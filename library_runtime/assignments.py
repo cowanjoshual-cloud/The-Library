@@ -18,10 +18,21 @@ def shortlist(rows, role=None):
     return sorted(candidates, key=lambda pair: (-len(pair[1]["passes"]), pair[1]["ms"]))[:16]
 
 
+DEFAULTS = {"code": "gemini-4-hydrogen", "reasoning": "gemini-4-hydrogen"}
+
+
+def defaults():
+    """Standing routing defaults (Josh, 2026-12-17): the everyday lane is the
+    free Google tier; the stronger Google model is reserved for coding and
+    deep-reasoning roles. The Librarian may override these per catalog
+    assignment; these are the floor the router falls back to."""
+    return dict(DEFAULTS)
+
+
 def assign(lib, rows):
     options = shortlist(rows)
     if not options:
-        return {}, "No qualified candidates"
+        return defaults(), "No qualified candidates; using standing free-tier defaults"
     offered = {str(i): {"id": k, "passed": r["passes"], "latency_ms": r["ms"],
                         "remaining": r.get("remaining", "unknown"), "quota": r["limits"]}
                for i, (k, r) in enumerate(options, 1)}
@@ -32,7 +43,7 @@ def assign(lib, rows):
               '"reason":"one short sentence"}. Use model numbers, not names. Tests are small screening '
               "checks, not proof. Jarvis and Librarian are fixed. Options: " + json.dumps(offered))
     decision = ask(lib, assigned("librarian"), prompt, 350)
-    picked = {}
+    picked = defaults()  # standing free-tier floor; catalog picks override it
     for role in EXPECTED:
         selected = offered.get(str(decision.get(role)))
         if selected and role in selected["passed"]:

@@ -17,6 +17,15 @@ class Completion:
         temperature = params.get("temperature", 0.0)
         num_predict = int(params.get("num_predict", 300))
 
+        # Smart routing (Josh, 2026-12-17): a resolved model id that looks like
+        # a Google model (gemini-*/gemma-*) runs on Google's generateContent
+        # API with the project key, instead of the local OpenAI-compatible or
+        # Ollama provider. The free tier is the everyday lane; the stronger
+        # Google models are used only for the roles configured to them (code,
+        # reasoning). Everything else stays local.
+        if model and model.startswith(("gemini-", "gemma-")):
+            return self._do_google_completion(model, prompt, temperature, num_predict, params)
+
         try:
             if compatible_base:
                 if not model:
@@ -102,3 +111,29 @@ class Completion:
         except Exception as exc:
             provider = "OpenAI-compatible" if compatible_base_url() else "Ollama"
             return {"error": f"{provider} completion failed: {exc}", "fallback": False}
+
+    def _do_google_completion(self, model, prompt, temperature, num_predict, params):
+        """Google generateContent lane: the free-tier everyday API for the
+        Library, with the stronger Google models reserved for the roles
+        configured to them. Credentials stay in the host provider file."""
+        from library_runtime.provider_http import GOOGLE, key, request
+        token = key("google")
+        if not token:
+            return {"error": "Google completion needs GEMINI_API_KEY in the provider file.",
+                    "fallback": False}
+        body = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": temperature, "maxOutputTokens": num_predict},
+        }
+        if params.get("json"):
+            body["generationConfig"]["responseMimeType"] = "application/json"
+        try:
+            out = request(GOOGLE + "/models/" + model + ":generateContent", "google", body)
+            parts = out["candidates"][0]["content"]["parts"]
+            answer = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+            if not answer:
+                return {"error": "Google returned no final content.", "fallback": False}
+            return {"status": "success", "provider": "google", "model": model,
+                    "response": answer}
+        except Exception as exc:
+            return {"error": f"Google completion failed: {exc}", "fallback": False}

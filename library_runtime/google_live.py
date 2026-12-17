@@ -1,12 +1,26 @@
 """Only Jarvis conversations use this Live session. Credentials stay on the host."""
 import contextlib
 import json
+import os
 import socket
 import time
 from pathlib import Path
 from .credentials import secret
 
-MODEL = "gemini-4-live"
+# Jarvis runs the free-tier Live model (Josh, 2026-12-17): gemini-live-1 is
+# "Available on both the Free and Paid tiers" with Free-of-charge input and
+# output and BidiGenerateContent support — the lower tier, basically unlimited.
+# gemini-4-live is the paid-tier model and is no longer the default.
+DEFAULT_MODEL = "gemini-live-1"
+
+
+def jarvis_model():
+    """The Live model Jarvis uses. LIBRARY_JARVIS_MODEL overrides it (an
+    operator choice, honoured verbatim); otherwise the free-tier default."""
+    return os.getenv("LIBRARY_JARVIS_MODEL", "").strip() or DEFAULT_MODEL
+
+
+MODEL = jarvis_model()
 URL = ("wss://generativelanguage.googleapis.com/ws/"
        "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
 INSTRUCTIONS = """You are Jarvis, the Library concierge — the voice of The Library. The

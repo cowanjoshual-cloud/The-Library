@@ -4,6 +4,7 @@ from .models import ask
 
 ROLES = {
     "coding": "Edit and test code or propose a live appearance change.",
+    "reasoning": "Work through deep multi-step problems: math, logic, architecture and design decisions.",
     "research": "Find original sources and verify claims against their actual contents.",
     "systems": "Inspect or operate the host directly with shell, files, Python or web.",
     "archivist": "Recall sources, organize pages, consolidate knowledge and test retrieval.",

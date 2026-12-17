@@ -5,8 +5,8 @@
     "router": null,
     "optimizer": null,
     "synthesis": null,
-    "reasoning": null,
-    "code": null
+    "reasoning": "gemini-4-hydrogen",
+    "code": "gemini-4-hydrogen"
   },
   "panels": {},
   "chat_model": null

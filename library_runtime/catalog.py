@@ -29,6 +29,11 @@ class Catalog:
             data = deepcopy(self.data)
         data["assignments"] = {k: m for k, m in data["assignments"].items()
                                if eligible(data["models"].get(m, {}), k) and data["checked"] > time.time()-7200}
+        # Standing free-tier floor: code and reasoning keep the good Google
+        # model even when no tested catalog candidate exists for them.
+        from .assignments import DEFAULTS
+        for role, model in DEFAULTS.items():
+            data["assignments"].setdefault(role, model)
         return data
 
     def save(self):
@@ -63,6 +68,11 @@ class Catalog:
             self.spend(models, row)
             count += 1
         picked = {r: k for r, k in old["assignments"].items() if eligible(models.get(k, {}), r)}
+        # Standing free-tier floor (Josh, 2026-12-17): code and reasoning keep
+        # the good Google model unless the Librarian assigns a tested candidate.
+        from .assignments import DEFAULTS
+        for role, model in DEFAULTS.items():
+            picked.setdefault(role, model)
         reason = old["reason"]
         redo = count or not picked or picked != old["assignments"] or old.get("deferred") or any(
             (r.get("remaining", 1) <= 0) != (old["models"].get(k, {}).get("remaining", 1) <= 0)

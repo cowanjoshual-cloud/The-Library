@@ -19,9 +19,11 @@ def provider():
 def assigned(role):
     """The model for a role — delegates to the single resolver in
     model_defaults (panel/role env/librarian env/config/provider).
-    Jarvis stays on the Google Live model; it is not role-configurable."""
+    Jarvis stays on the Google Live model (free tier by default); it is not
+    role-configurable through model_defaults."""
     if role == "jarvis":
-        return MODEL
+        from .google_live import jarvis_model
+        return jarvis_model()
     from model_defaults import resolve_model
     return resolve_model(role)
 
