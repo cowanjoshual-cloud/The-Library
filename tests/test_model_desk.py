@@ -24,7 +24,10 @@ def fake(tmp_path):
 def test_fixed_roles(monkeypatch):
     monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL", "local-Qwen")
     monkeypatch.setenv("LIBRARY_JARVIS_MODEL", "old")
-    assert models.assigned("jarvis") == google_live.MODEL
+    # R0 (2026-12-17): LIBRARY_JARVIS_MODEL overrides the Jarvis model.
+    assert models.assigned("jarvis") == "old"
+    monkeypatch.delenv("LIBRARY_JARVIS_MODEL")
+    assert models.assigned("jarvis") == google_live.DEFAULT_MODEL
     assert models.assigned("librarian") == "local-Qwen"
 
 
@@ -83,17 +86,26 @@ def test_google_pricing_fails_closed():
 def test_scores_and_invalid_assignment(monkeypatch):
     answer = dict(bench.EXPECTED,coding=10)
     res = bench.measure({},lambda *_:json.dumps(answer))
-    assert len(res["passes"]) == 4 and "coding" not in res["passes"]
+    # EXPECTED has six roles; coding=10 is the one wrong answer → 5 passes.
+    assert len(res["passes"]) == 5 and "coding" not in res["passes"]
     monkeypatch.setattr(assignments,"ask",lambda *a:{"coding":1,"reviewer":1,"research":500,"jarvis":1})
     monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL","Qwen")
-    assert assignments.assign(None,{"test":candidate(passes=res["passes"])})[0] == {"reviewer":"test"}
+    # R1/R2: the standing Nvidia floor stays in the result; only reviewer's
+    # pick is overridden by the (invalid-coding) decision.
+    assert assignments.assign(None,{"test":candidate(passes=res["passes"])})[0] == {
+        "coding": assignments.DEFAULTS["coding"],
+        "reasoning": assignments.DEFAULTS["reasoning"],
+        "reviewer": "test"}
 
 
 def test_failed_source_is_stale_and_not_routable(monkeypatch,tmp_path):
     lib=fake(tmp_path)
     monkeypatch.setattr(catalog,"scan",lambda:({},{"openrouter":"timeout"}))
     state=lib.catalog.audit()
-    assert state["models"]["a"]["state"]=="stale" and state["assignments"]=={}
+    assert state["models"]["a"]["state"]=="stale"
+    # R1/R2: with no qualified candidates the standing Nvidia floor remains.
+    assert state["assignments"]=={"coding":assignments.DEFAULTS["coding"],
+                                 "reasoning":assignments.DEFAULTS["reasoning"]}
     assert catalog.Catalog(lib).snapshot()["errors"]=={"openrouter":"timeout"}
 
 
@@ -106,7 +118,10 @@ def test_quota_failure_invalidates_and_charges_shared_counter(monkeypatch,tmp_pa
         lib.catalog.consult("coding","a","public")
     state=lib.catalog.snapshot()
     assert state["models"]["b"]["remaining"]==1
-    assert not state["assignments"] and state["models"]["a"]["retry"] > time.time()
+    # R1/R2: the invalidated coding assignment falls back to the standing floor.
+    assert state["assignments"]=={"coding":assignments.DEFAULTS["coding"],
+                                 "reasoning":assignments.DEFAULTS["reasoning"]}
+    assert state["models"]["a"]["retry"] > time.time()
     assert "public" not in lib.catalog.path.read_text()
 
 

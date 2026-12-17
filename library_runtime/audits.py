@@ -8,8 +8,20 @@ def wanted(desk):
     # Never-accessed gate: no autonomous model audits (provider traffic)
     # until the user has actually used the Library once.
     accessed = desk.user_accessed() if hasattr(desk, "user_accessed") else True
-    return (accessed and (desk.refresh_requested or (os.getenv("LIBRARY_MODEL_AUDIT") == "1" and desk.interval > 0
-            and not desk.pause_file.exists() and desk.lib.catalog.due())))
+    if not accessed:
+        return False
+    if desk.refresh_requested:
+        return True
+    if os.getenv("LIBRARY_MODEL_AUDIT") != "1" or desk.interval <= 0:
+        return False
+    catalog = desk.lib.catalog
+    # R2 (Josh, 2026-12-17): the model check fires at least once daily even
+    # while idle work is paused, and library errors pull it sooner via
+    # Catalog.note_error(). The catalog's own `next` floor keeps a failing
+    # provider from spinning the worker between attempts.
+    if catalog.daily_due():
+        return True
+    return not desk.pause_file.exists() and catalog.due()
 
 
 def run(desk):

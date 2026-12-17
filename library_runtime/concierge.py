@@ -106,6 +106,18 @@ def _trace(panel, action, explanation, output, inputs=None):
             "input_data": inputs or {}, "output_data": output}
 
 
+def _note_model_error(desk, reason):
+    """R2 error trigger: a degraded answer wakes the Librarian's model
+    check, so the Library re-checks which models are actually available
+    within ~2 minutes instead of waiting for the daily floor. Never fatal."""
+    try:
+        catalog = getattr(getattr(desk, "lib", None), "catalog", None)
+        if catalog is not None:
+            catalog.note_error(reason)
+    except Exception:
+        pass
+
+
 def _remember(desk, owner, question, answer, degraded=False):
     """File a real conversation into the ledger as a folio.
 
@@ -166,6 +178,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 answer = local_reply(desk, system, prompt)
             degraded = not answer
             if degraded:
+                _note_model_error(desk, "librarian chat degraded")
                 answer = ("I couldn't reach my model just now, so I can't "
                           "answer this moment — try me again shortly.")
             HISTORY["librarian"].extend(("User: " + text[:400],
@@ -230,6 +243,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
         if not answer or answer.startswith("I couldn't generate"):
             # Google Live unreachable (dead key/quota/connection): Jarvis
             # still answers, from the Library's own local model.
+            _note_model_error(desk, "jarvis voice lane unreachable")
             from .google_live import system_instruction
             local = local_reply(desk, system_instruction(),
                                 (prior + "\n" if prior else "") + "User: " + text)

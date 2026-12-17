@@ -24,12 +24,22 @@ async function showCatalog(){
     ? new Set(chosen).size+' selected models across '+providers.size+' provider route'+(providers.size===1?'':'s')
     : 'Local execution while assignments are pending or unavailable.')
   if(Object.keys(snapshot.errors).length)appendText(summary,'p','Discovery errors · '+JSON.stringify(snapshot.errors))
+  const rotation=snapshot.rotation
+  if(rotation&&Object.keys(rotation.models||{}).length){
+    const entries=Object.entries(rotation.models)
+    const free=entries.filter(([,m])=>m.state==='candidate').length
+    const assigned=Object.entries(rotation.assigned||{})
+    appendText(summary,'p','Nvidia rotation family · '+free+' of '+entries.length+' free-route members'+
+      (assigned.length?' · assigned: '+assigned.map(([r,t])=>r+' → '+rotation.models[t].model).join(', ')
+                      :' · none assigned yet'))
+  }
   for(const [id,m] of Object.entries(snapshot.models).sort()){
     const tr=document.createElement('tr')
     body.appendChild(tr)
     const label=appendText(tr,'td',m.provider)
     appendText(label,'div',m.model,'catalogModel')
     const state=appendText(tr,'td',m.error||m.state)
+    if(m.rotating)appendText(state,'div','rotation family')
     if(m.retry>Date.now()/1000)appendText(state,'div','Retry after '+time(m.retry))
     const detail=appendText(tr,'td',m.tested?m.passes.length+'/5 · '+m.ms+' ms':'—')
     if(m.tested){

@@ -27,14 +27,54 @@ class Catalog:
     def snapshot(self):
         with self.lock:
             data = deepcopy(self.data)
+        # Assignment freshness follows the daily model-check cadence (R2):
+        # catalog assignments stay visible for 24h after a check, not 2h.
         data["assignments"] = {k: m for k, m in data["assignments"].items()
-                               if eligible(data["models"].get(m, {}), k) and data["checked"] > time.time()-7200}
-        # Standing free-tier floor: code and reasoning keep the good Google
-        # model even when no tested catalog candidate exists for them.
+                               if eligible(data["models"].get(m, {}), k) and data["checked"] > time.time()-86400}
+        # Standing free-tier floor: code and reasoning keep the good Nvidia
+        # rotation models even when no tested catalog candidate exists for
+        # them. Values are stored as catalog tokens (provider/model) so
+        # consult() and the catalog UI can resolve them; a bare id falls
+        # back to itself when no row carries that model.
         from .assignments import DEFAULTS
+        tokens = {r.get("model"): token for token, r in data["models"].items()
+                  if isinstance(r.get("model"), str)}
         for role, model in DEFAULTS.items():
-            data["assignments"].setdefault(role, model)
+            data["assignments"].setdefault(role, tokens.get(model, model))
+        # R2 visibility: Josh's Nvidia rotation family and its live state,
+        # so the operator can read what the Librarian is rotating across.
+        rotation = {token: {"model": r.get("model"), "state": r.get("state"),
+                            "tested": r.get("tested"), "passes": r.get("passes", []),
+                            "remaining": r.get("remaining"), "uses": r.get("uses", 0),
+                            "last_used": r.get("last_used"), "error": r.get("error", ""),
+                            "position": r.get("rotation_position")}
+                    for token, r in data["models"].items() if r.get("rotating")}
+        data["rotation"] = {"models": rotation,
+                            "assigned": {role: token for role, token in data["assignments"].items()
+                                         if token in rotation}}
         return data
+
+    def daily_due(self):
+        """R2 floor (Josh, 2026-12-17): a model check is due at least once
+        every 24h even while idle work is paused, and library errors pull it
+        sooner via note_error(). The `next` floor keeps a failing provider
+        from spinning the worker between attempts."""
+        with self.lock:
+            return (time.time() - self.data.get("checked", 0) >= 86400
+                    and time.time() >= self.data["next"])
+
+    def note_error(self, reason):
+        """R2 error trigger: a library error (degraded chat, provider
+        failure) pulls the next model check forward so the Librarian
+        re-checks what is actually available within ~2 minutes. Never fatal."""
+        try:
+            with self.lock:
+                self.data.setdefault("errors", {})["operator"] = str(reason)[:200]
+                self.data["next"] = min(self.data.get("next") or int(time.time()),
+                                        int(time.time()) + 120)
+                self.save()
+        except Exception:
+            pass
 
     def save(self):
         temp = self.path.with_suffix(".tmp")
@@ -69,10 +109,11 @@ class Catalog:
             count += 1
         picked = {r: k for r, k in old["assignments"].items() if eligible(models.get(k, {}), r)}
         # Standing free-tier floor (Josh, 2026-12-17): code and reasoning keep
-        # the good Google model unless the Librarian assigns a tested candidate.
-        from .assignments import DEFAULTS
-        for role, model in DEFAULTS.items():
-            picked.setdefault(role, model)
+        # the Nvidia rotation defaults unless the Librarian assigns a tested
+        # candidate. Stored as catalog tokens so consult() can resolve them.
+        from .assignments import standing_floor
+        for role, token in standing_floor(models).items():
+            picked.setdefault(role, token)
         reason = old["reason"]
         redo = count or not picked or picked != old["assignments"] or old.get("deferred") or any(
             (r.get("remaining", 1) <= 0) != (old["models"].get(k, {}).get("remaining", 1) <= 0)
