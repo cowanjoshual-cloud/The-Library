@@ -694,18 +694,33 @@ def make_shelf_router(root: str) -> APIRouter:
     @router.get("/api/shelves/{shelf_id}/entries")
     def shelf_entries_route(shelf_id: str,
                             page: int = Query(1, ge=1),
-                            limit: int = Query(25, ge=1, le=200)):
+                            limit: int = Query(25, ge=1, le=200),
+                            day: str = Query("", description="Filter entries by day (YYYY-MM-DD)")):
         d = SHELF_BY_ID.get(shelf_id)
         if d is None:
             return JSONResponse({"error": f"unknown shelf: {shelf_id}"}, 404)
         entries = shelf_entries(root, shelf_id)
+        if day:
+            entries = [e for e in entries if e.get("day") == day]
         total = len(entries)
         pages = max(1, -(-total // limit))
         start = (page - 1) * limit
         return {"shelf": _shelf_json(d, _shelf_count(d, entries)),
                 "total": total, "source_total": _shelf_count(d, entries),
                 "page": page, "pages": pages, "limit": limit,
+                "day": day or None,
                 "entries": entries[start:start + limit]}
+
+    @router.get("/api/shelves/{shelf_id}/days")
+    def shelf_days(shelf_id: str):
+        """Return sorted unique days (YYYY-MM-DD) that have entries on this shelf."""
+        d = SHELF_BY_ID.get(shelf_id)
+        if d is None:
+            return JSONResponse({"error": f"unknown shelf: {shelf_id}"}, 404)
+        entries = shelf_entries(root, shelf_id)
+        day_set = {e.get("day") for e in entries if e.get("day")}
+        days = sorted(day_set, reverse=True)
+        return {"shelf": shelf_id, "days": days}
 
     @router.get("/api/shelves/{shelf_id}/search")
     def shelf_search(shelf_id: str, q: str = "",

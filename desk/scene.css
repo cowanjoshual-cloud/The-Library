@@ -595,6 +595,12 @@ input,textarea{font-family:inherit;color:var(--cream)}
 .bp-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .bp-tag{font-family:var(--plate);font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;
   padding:4px 9px;border:1px solid #a98d54;border-radius:10px;color:#5f4a20}
+.bp-crosslink{
+  margin-top:10px;padding-top:10px;border-top:1px dashed #a98d54;
+}
+.bp-crosslink .plaque{
+  font-size:11px;padding:5px 12px;
+}
 .bp-body{display:none;margin-top:14px;padding-top:14px;border-top:1px dashed #a98d54;
   font-size:17px;line-height:1.6;white-space:pre-wrap}
 .book-page.open .bp-body{display:block}

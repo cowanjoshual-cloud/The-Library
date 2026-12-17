@@ -121,11 +121,20 @@ async function loadShelf(shelfId, query) {
   const list = $("#readingList");
   list.innerHTML = `<div class="book-page"><div class="bp-head"><b>Opening the shelf…</b></div></div>`;
   try {
+    // Load available days for jump-to-day dropdown
+    loadShelfDays(shelfId);
     let d;
+    const dayFilter = $("#shelfDayFilter").value;
+    const params = new URLSearchParams();
     if (state.shelfQuery) {
-      d = await getJSON(`/api/shelves/${shelfId}/search?q=${encodeURIComponent(state.shelfQuery)}&limit=20`);
+      params.set("q", state.shelfQuery);
+      params.set("limit", "20");
+      d = await getJSON(`/api/shelves/${shelfId}/search?${params}`);
     } else {
-      d = await getJSON(`/api/shelves/${shelfId}/entries?limit=20&page=${state.shelfPage}`);
+      params.set("limit", "20");
+      params.set("page", String(state.shelfPage));
+      if (dayFilter) params.set("day", dayFilter);
+      d = await getJSON(`/api/shelves/${shelfId}/entries?${params}`);
     }
     const entries = d.entries || d.results || (Array.isArray(d) ? d : []);
     state.shelfPages = d.pages || Math.max(1, Math.ceil((d.total || entries.length) / 20));
@@ -142,11 +151,38 @@ async function loadShelf(shelfId, query) {
     list.innerHTML = `<div class="book-page"><div class="bp-head"><b>Could not open the shelf.</b></div><p class="bp-sum">${esc(e.message)}</p></div>`;
   }
 }
+
+async function loadShelfDays(shelfId) {
+  try {
+    const d = await getJSON(`/api/shelves/${shelfId}/days`);
+    const select = $("#shelfDayJump");
+    const currentValue = select.value;
+    select.innerHTML = `<option value="">Jump to day…</option>`;
+    d.days.forEach((day) => {
+      const opt = document.createElement("option");
+      opt.value = day;
+      opt.textContent = day;
+      select.appendChild(opt);
+    });
+    if (currentValue && d.days.includes(currentValue)) {
+      select.value = currentValue;
+    }
+  } catch (e) { console.warn("shelf days", e); }
+}
 function bookPage(en, shelfId) {
   const el = document.createElement("div");
   el.className = "book-page";
   const title = en.title || en.subject || en.id || "Untitled";
   const when = [en.day || en.date || "", en.time || ""].filter(Boolean).join(" · ");
+  let extraHtml = "";
+  // F2: Dossier cross-links to day books
+  if (en.kind === "dossier" && en.day) {
+    extraHtml += `<div class="bp-crosslink"><a class="plaque" data-day="${esc(en.day)}" data-shelf="day-books" title="Open day book for ${esc(en.day)}">📖 Open Day Book → ${esc(en.day)}</a></div>`;
+  }
+  // F2: Open on blackboard for panel traces
+  if (en.kind === "panel-trace" && en.id) {
+    extraHtml += `<div class="bp-crosslink"><button class="plaque" data-panel="${esc(en.id)}" title="Open this panel's blackboard">⚙ Open on Blackboard</button></div>`;
+  }
   el.innerHTML = `
     <div class="bp-head"><b>${esc(title)}</b><span>${esc(when)}</span></div>
     ${en.summary || en.snippet ? `<p class="bp-sum">${esc(en.summary || en.snippet)}</p>` : ""}
@@ -155,8 +191,26 @@ function bookPage(en, shelfId) {
       ${en.status ? `<span class="bp-tag">${esc(en.status)}</span>` : ""}
       ${en.citation ? `<span class="bp-tag">${esc(en.citation)}</span>` : ""}
     </div>
+    ${extraHtml}
     <div class="bp-body" hidden></div>`;
-  el.onclick = async () => {
+  el.onclick = async (ev) => {
+    // Handle crosslink clicks separately
+    const target = ev.target.closest("a[data-day], button[data-panel]");
+    if (target) {
+      ev.stopPropagation();
+      if (target.matches("a[data-day]")) {
+        const day = target.dataset.day;
+        const shelf = target.dataset.shelf;
+        state.shelfPage = 1;
+        loadShelf(shelf, "");
+        // Set the day filter after loadShelf starts
+        setTimeout(() => { $("#shelfDayFilter").value = day; loadShelf(shelf); }, 0);
+      } else if (target.matches("button[data-panel]")) {
+        const panel = target.dataset.panel;
+        openPanelRoom(panel);
+      }
+      return;
+    }
     const body = el.querySelector(".bp-body");
     if (!body.hidden) { body.hidden = true; el.classList.remove("open"); return; }
     el.classList.add("open");
@@ -179,6 +233,12 @@ $("#pagePrev").onclick = () => { state.shelfPage = Math.max(1, state.shelfPage -
 $("#pageNext").onclick = () => { state.shelfPage = Math.min(state.shelfPages, state.shelfPage + 1); loadShelf(); };
 $("#shelfSearchBtn").onclick = () => { state.shelfPage = 1; loadShelf(state.shelf?.id, $("#shelfSearch").value.trim()); };
 $("#shelfSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#shelfSearchBtn").click(); });
+$("#shelfDayFilter").addEventListener("change", () => { state.shelfPage = 1; loadShelf(state.shelf?.id); });
+$("#shelfDayJump").addEventListener("change", () => {
+  const day = $("#shelfDayJump").value;
+  if (day) { $("#shelfDayFilter").value = day; state.shelfPage = 1; loadShelf(state.shelf?.id); }
+  else { $("#shelfDayFilter").value = ""; state.shelfPage = 1; loadShelf(state.shelf?.id); }
+});
 $("#readingArea").onclick = () => openShelf(state.shelves.find((s) => s.id === "conversations") || state.shelves[0]);
 
 /* ------------------------------- panels ----------------------------------- */
