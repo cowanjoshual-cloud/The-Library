@@ -112,10 +112,8 @@ writes, and upgrades that compound.
 
 ### Functionality
 - [x] **F1 — Panel rooms feel real.** Panel room shows live panel state (running/idle/error badge with timestamp), last run duration, caller; blackboard TO row expands/collapses to full output with a copy-on-double-click button; 2F balcony door plates have glowing state dots (green idle, bright green running, red error) driven by real /api/panel/{id}/activity live state. **Classic view (scene.js) now mirrors all features.** (Shipped in L-18/19 / 6118d4c + f1dfda1.)
-- [ ] **F2 — Reading area upgrades.** Date filter, jump-to-day navigation,
-  dossier cross-links inside entries, "open on blackboard" for panel entries.
-- [ ] **F3 — Office letters → folios.** Unread letters open as folio pages;
-  replying to a letter files the reply as a folio on main (two-way letters).
+- [x] **F2 — Reading area upgrades.** Date filter, jump-to-day navigation, dossier cross-links inside entries, "open on blackboard" for panel entries. (Shipped in L-20 / 94c50ea.)
+- [ ] **F3 — Office letters → folios.** Unread letters open as folio pages; replying to a letter files the reply as a folio on main (two-way letters).
 - [ ] **F4 — Chat drawer persistence.** Conversation survives reload (stored
   per target: jarvis/librarian), with a "filed as folio #L…" indicator.
 - [ ] **F5 — Global search.** One search box (press `/` in the scene) across
@@ -177,6 +175,8 @@ Deferred (deliberate, with reasons):
   A11/F-work so diffs stay reviewable.
 
 ## Log
+
+- 2026-12-17 08:45 — F2 reading area upgrades — shipped (94c50ea): date filter (?day= param on /api/shelves/{id}/entries), /api/shelves/{id}/days endpoint for jump-to-day dropdown, dossier entries gain "Open Day Book → YYYY-MM-DD" crosslinks to day-books shelf, panel-trace entries gain "Open on Blackboard" button opening the panel room. All live at :8765, health ok. Next: F3 office letters → folios or M2 door animation.
 
 - 2026-12-17 03:30 — Make it real, not just green (Josh: "that's the shitty
   version… running the 400 test for the 5000 time is not progress"). Three
