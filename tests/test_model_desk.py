@@ -88,14 +88,17 @@ def test_scores_and_invalid_assignment(monkeypatch):
     res = bench.measure({},lambda *_:json.dumps(answer))
     # EXPECTED has six roles; coding=10 is the one wrong answer → 5 passes.
     assert len(res["passes"]) == 5 and "coding" not in res["passes"]
-    monkeypatch.setattr(assignments,"ask",lambda *a:{"coding":1,"reviewer":1,"research":500,"jarvis":1})
+
+    # Converged lane map (2026-12-17): triage is a hardcoded router — the
+    # Librarian no longer picks models, so assign() must never call the model.
+    def no_ask(*a):
+        raise AssertionError("hardcoded router must not call the model")
+    monkeypatch.setattr(assignments,"ask",no_ask)
     monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL","Qwen")
-    # R1/R2: the standing Nvidia floor stays in the result; only reviewer's
-    # pick is overridden by the (invalid-coding) decision.
+    # The standing floor is the result; no Librarian decision overrides it.
     assert assignments.assign(None,{"test":candidate(passes=res["passes"])})[0] == {
         "coding": assignments.DEFAULTS["coding"],
-        "reasoning": assignments.DEFAULTS["reasoning"],
-        "reviewer": "test"}
+        "reasoning": assignments.DEFAULTS["reasoning"]}
 
 
 def test_failed_source_is_stale_and_not_routable(monkeypatch,tmp_path):

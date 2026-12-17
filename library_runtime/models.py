@@ -82,10 +82,13 @@ def _peer_targets(lib):
 
 
 def brain_chain(lib, chief):
-    """Ordered hops for the Librarian's own voice (design rule, Josh,
-    2026-12-13): current model -> env-listed alternates -> catalog-tested
-    providers -> mesh peers. The final hop — the Librarian itself reviewing
-    on concrete evidence — lives in the director, which holds the evidence.
+    """Ordered hops for the Librarian's own voice (router-owned, Josh +
+    Mercury, 2026-12-17): the chief model, then the operator-set
+    LIBRARY_BRAIN_FAILOVER alternates. Catalog-tested providers and mesh
+    peers were self-evacuation surfaces — the Librarian could evacuate
+    itself to anything in its own catalog or on the mesh. The chain is now
+    a hardcoded list; auto-evict on the local lane is owned by the Desk
+    (bounded wait on a transient reload, then dispatch into this chain).
     Every hop is explicit and recorded; nothing swaps silently."""
     chain, seen = [], set()
 
@@ -99,10 +102,6 @@ def brain_chain(lib, chief):
     for name in os.getenv("LIBRARY_BRAIN_FAILOVER", "").split(","):
         if name.strip():
             add(("gateway", name.strip()))
-    for row in _eligible_rows(lib):
-        add(("provider", row))
-    for peer in _peer_targets(lib):
-        add(("peer", peer))
     return chain
 
 

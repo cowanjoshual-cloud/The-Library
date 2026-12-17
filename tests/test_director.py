@@ -91,6 +91,14 @@ def test_idle_work_is_persistent_and_yields_to_user(desk):
     # the mailbox trigger (operator patch 2026-12-14) doesn't enqueue a
     # jarvis reply job ahead of the idle agenda this test measures.
     _letters.archive(ids=[l["id"] for l in _letters.all_letters()])
+    # A11 (2026-12-17): agenda() stays silent on an empty ledger, so seed
+    # real operator material for the idle initiative to earn its folio.
+    import time as _time
+    desk.lib.memory.nodes.extend([
+        {"content": "Operator is building food-forest robotics (ant-e).", "timestamp": _time.time()},
+        {"content": "Operator lives in Flatonia, TX and runs local LLMs.", "timestamp": _time.time()},
+        {"content": "Operator tracks OpenRouter free-tier model availability.", "timestamp": _time.time()},
+    ])
     desk.interval=10
     desk.pause(True)
     desk.next_idle=0
@@ -150,11 +158,15 @@ def test_brain_chain_exhausted_lists_every_hop(monkeypatch):
     assert exc.value.attempts == [{"hop": "gateway:lead", "error": "connection refused"}]
 
 
-def test_brain_chain_covers_provider_and_peer_hops(monkeypatch):
+def test_brain_chain_is_router_owned(monkeypatch):
+    """Converged lane map (Josh + Mercury, 2026-12-17): the Librarian no
+    longer self-evacuates to catalog-tested providers or mesh peers — those
+    were self-move surfaces. The chain is the chief model plus the
+    operator-set LIBRARY_BRAIN_FAILOVER alternates only; auto-evict on the
+    local lane is owned by the Desk (bounded wait, then dispatch into this
+    chain)."""
     import time as _t
     import types
-    import library_runtime.provider_http as ph
-    import library_runtime.mesh as mesh
     row = {"provider": "groq", "model": "groq-test", "state": "candidate",
            "tested": _t.time(), "retry": 0, "remaining": 5,
            "passes": ["a", "b", "c"], "ms": 100}
@@ -167,32 +179,14 @@ def test_brain_chain_covers_provider_and_peer_hops(monkeypatch):
     seen = []
 
     def fake_ask(lib, model, prompt, limit=500, structured=True):
-        seen.append("gateway:" + model)
+        seen.append("gateway:" + str(model))
         raise RuntimeError("down")
 
-    def ok_generate(r, prompt, limits, length=1800):
-        seen.append("provider:" + r["model"])
-        return '{"decision": "blocked", "report": "provider hop"}'
-
-    def bad_generate(r, prompt, limits, length=1800):
-        seen.append("provider:" + r["model"])
-        raise RuntimeError("quota")
-
-    def fake_delegate(target, task, timeout=300):
-        seen.append("peer:" + target)
-        return {"result": '{"decision": "blocked", "report": "peer hop"}'}
-
     monkeypatch.setattr(models, "ask", fake_ask)
-    monkeypatch.setattr(mesh, "delegate", fake_delegate)
-    monkeypatch.setattr(ph, "generate", ok_generate)
-    out = models.ask_brain(cat, "lead", "decide")
-    assert seen == ["gateway:lead", "gateway:backup", "provider:groq-test"]
-    assert out["report"] == "provider hop"
-    assert [a["hop"] for a in out["_failover"]] == ["gateway:lead", "gateway:backup"]
-    monkeypatch.setattr(ph, "generate", bad_generate)
-    out2 = models.ask_brain(cat, "lead", "decide")
-    assert seen[-1] == "peer:ChatGPT-Work"
-    assert out2["report"] == "peer hop"
+    with pytest.raises(models.BrainChainExhausted) as exc:
+        models.ask_brain(cat, "lead", "decide")
+    assert seen == ["gateway:lead", "gateway:backup"]
+    assert [a["hop"] for a in exc.value.attempts] == ["gateway:lead", "gateway:backup"]
 
 
 def test_director_self_accepts_when_brain_dies(desk, monkeypatch):

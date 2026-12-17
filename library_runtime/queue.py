@@ -55,6 +55,7 @@ class Desk:
         self.interval = _env_float("LIBRARY_IDLE_SECONDS", 300)
         self.next_idle = time.time() + self.interval
         self.provider = "Starting"
+        self._unavailable_since = None  # router-owned bounded wait (2026-12-17)
         self.mesh = "Off"
         self.thread = None
         self.broker = gpu_broker.get()
@@ -270,9 +271,29 @@ class Desk:
             if self.stopping:
                 return False
             if not available:
-                self.phase = self.provider
-                self.cv.wait(6)
-                return True
+                # Router-owned bounded wait (converged lane map, 2026-12-17):
+                # a transient Studio reload pauses at most 60s for on-demand
+                # work and 120s for background (idle) work, then the queue
+                # dispatches anyway and ask_brain's hardcoded chain evicts to
+                # the cloud (LIBRARY_BRAIN_FAILOVER). Media leases are handled
+                # above (wait + deadline extend); P0 voice never queues behind
+                # Studio — it runs on the Google lane, not here.
+                if self._unavailable_since is None:
+                    self._unavailable_since = time.time()
+                pending = self.select()
+                if pending is None:
+                    self.phase = provider
+                    self.cv.wait(6)
+                    return True
+                bound = 120.0 if pending.get("owner") == "idle" else 60.0
+                waited = time.time() - self._unavailable_since
+                if waited < bound:
+                    self.phase = "%s (bounded wait %ds)" % (provider, int(bound - waited))
+                    self.cv.wait(6)
+                    return True
+                self.phase = "Studio down past bound — evicting via failover chain"
+            else:
+                self._unavailable_since = None
             job = self.select()
             if not job:
                 return True

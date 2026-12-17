@@ -65,28 +65,20 @@ def _rotation_floor(rows):
 
 
 def assign(lib, rows):
+    """Hardcoded router (converged lane map, Josh + Mercury, 2026-12-17).
+
+    The Librarian no longer picks models for panels — the old prompt offered
+    "use 0 for your own local model", a self-move surface that could land
+    panel work on the Librarian's own lane. Triage is queue+router code with
+    zero model access: the standing floor and the tested rotation candidates
+    are applied mechanically here. Tested candidates stay visible for the
+    catalog UI; the router never asks the Librarian's brain."""
     options = shortlist(rows)
-    if not options:
-        return _rotation_floor(rows), "No qualified candidates; using standing free-tier defaults"
-    offered = {str(i): {"id": k, "passed": r["passes"], "latency_ms": r["ms"],
-                        "remaining": r.get("remaining", "unknown"), "quota": r["limits"],
-                        "rotating": bool(r.get("rotating"))}
-               for i, (k, r) in enumerate(options, 1)}
-    prompt = ("You are the Librarian. Select the best tested model for each of the five specialist panels. "
-              "Choose only a model that passed that role. Prefer full scores, spare quota, speed and diverse "
-              "providers for independent reviews. Models marked rotating are Josh's Nvidia rotation family: "
-              "prefer a rotating model with spare free quota and rotate across the family instead of spending "
-              "one model's limit. Use 0 for your own local model when needed. "
-              'Return only JSON {"coding":1,"research":1,"reviewer":1,"systems":1,"archivist":1,'
-              '"reason":"one short sentence"}. Use model numbers, not names. Tests are small screening '
-              "checks, not proof. Jarvis and Librarian are fixed. Options: " + json.dumps(offered))
-    decision = ask(lib, assigned("librarian"), prompt, 350)
-    picked = _rotation_floor(rows)  # standing free-tier floor; catalog picks override it
-    for role in EXPECTED:
-        selected = offered.get(str(decision.get(role)))
-        if selected and role in selected["passed"]:
-            picked[role] = selected["id"]
-    return picked, str(decision.get("reason", ""))[:260]
+    picked = _rotation_floor(rows)
+    reason = ("Hardcoded router floor; the Librarian does not pick models."
+              + (" %d tested candidates remain visible for panels." % len(options)
+                 if options else " No qualified candidates; standing defaults."))
+    return picked, reason
 
 
 def invitation(snapshot):
