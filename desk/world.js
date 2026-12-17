@@ -974,8 +974,7 @@ for (const [rx, ry, rScale] of [
   scene.add(beam);
 }
 scene.add(roseGrp);
-candle(0, 13.8, -(HALL_L / 2 - 2.6), 0xffcb82, 24, 28);
-registerCandleFlicker(hearthEmberLights[hearthEmberLights.length - 1]);
+registerCandleFlicker(candle(0, 13.8, -(HALL_L / 2 - 2.6), 0xffcb82, 24, 28));
 
 /* --------------- TRUE TWO-STORY WRAPAROUND BALCONY & COLONNADE ------------ */
 function makeFlutedColumn(x, z) {
