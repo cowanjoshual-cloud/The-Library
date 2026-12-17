@@ -111,9 +111,7 @@ writes, and upgrades that compound.
   state drifted while the library was down. (Shipped in L-18 / bc803f6.)
 
 ### Functionality
-- [ ] **F1 — Panel rooms feel real.** Room shows panel state (running/idle/
-  last_error), last run duration, caller; blackboard TO row expands to full
-  output with a copy button; door plate shows live state dot.
+- [x] **F1 — Panel rooms feel real.** Panel room shows live panel state (running/idle/error badge with timestamp), last run duration, caller; blackboard TO row expands/collapses to full output with a copy-on-double-click button; 2F balcony door plates have glowing state dots (green idle, bright green running, red error) driven by real /api/panel/{id}/activity live state. (Shipped in L-19 / 6118d4c.)
 - [ ] **F2 — Reading area upgrades.** Date filter, jump-to-day navigation,
   dossier cross-links inside entries, "open on blackboard" for panel entries.
 - [ ] **F3 — Office letters → folios.** Unread letters open as folio pages;
@@ -424,3 +422,4 @@ Deferred (deliberate, with reasons):
 - 2026-12-17 07:35 — A9 heartbeat observability in the scene — shipped (85ccd3c): pulse ledger added to the Librarian's office showing current state, last beat time, pulse interval, beat count, memory writes, state transition timeline, and interval sparkline (last 8 beats). Live at :8765, health ok, API verified: /api/heartbeat, /api/jarvis/chat, /api/shelves/conversations/entries, /api/panel/voice/run, /api/jarvis/status all pass. Next: A10 restart-aware pulse continuity or F1 panel rooms feel real.
 - 2026-12-17 08:15 — M1 atmosphere pass + A9 living pulse orb — shipped (2a24fcb): dust motes (600, per-mote velocity), multi-octave candle flicker (desk, chandeliers, hearth), fireplace ember pulse (3.2Hz), rain on tall windows (procedural canvas, activates near rear wall), heartbeat pulse orb in Librarian's Office (breathing core + shell + halo ring + 16-particle burst, synced to /api/heartbeat: phase/idle/managing/deep, interval, beat timing, polls 2s). All live at :8765, health ok. Next: A10 restart-aware pulse continuity or F1 panel rooms feel real.
 - 2026-12-17 08:45 — A10 restart-aware pulse continuity — shipped (bc803f6): heartbeat reads last pulse-state claim from ledger on start; if state drifted while library was down (e.g. was tending, now idle), first beat records the transition. Verified: ledger has pulse-state claims (last: tending→idle Dec 16), restart with different state would fire transition. All live at :8765, health ok. Next: F1 panel rooms feel real.
+- 2026-12-17 09:15 — F1 panel rooms feel real — shipped (6118d4c): live state badge in panel room header (running/idle/error + timestamp), expandable TO output with copy-on-double-click, 2F balcony door state dots (green/red) synced to real /api/panel/{id}/activity live state. All live at :8765, health ok. Next: F2 reading area upgrades or M2 door animation.
