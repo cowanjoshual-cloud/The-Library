@@ -33,6 +33,14 @@ log = logging.getLogger(__name__)
 
 _cache: dict = {}
 _cache_at: dict = {}
+# Discovery resilience (2026-12-17): Studio's /v1/models measures 8-15s under
+# load on this host (measured: 14.6s, 9.2s, then 0.08s warm), so two 12s
+# attempts burned ~25s per resolution and emptied the catalog. Two guards:
+# a failure backoff (stop retrying for a window) and stale-while-error (serve
+# the last good catalog instead of nothing while the provider is sick).
+_STALE_WINDOW_S = float(os.getenv("LIBRARY_MODEL_STALE_S", "600"))
+_FAILURE_BACKOFF_S = float(os.getenv("LIBRARY_MODEL_DISCOVERY_BACKOFF_S", "60"))
+_last_failure_at: dict = {}
 # Single source of truth for model roles/panels/chat model: config/models.json
 from library_runtime.local_config import config_path
 from library_runtime import settings as _settings
@@ -56,6 +64,16 @@ def _cache_put(key: str, value) -> None:
     _cache_at[key] = time.time()
 
 
+def _stale_list(key: str) -> List[str]:
+    """Last good catalog, if it is still inside the stale window."""
+    if key not in _cache:
+        return []
+    at = _cache_at.get(key)
+    if at is not None and (time.time() - at) > _STALE_WINDOW_S:
+        return []
+    return list(_cache[key])
+
+
 def compatible_base_url() -> Optional[str]:
     """Return an explicitly configured OpenAI-compatible API base URL."""
     from library_runtime.models import provider
@@ -77,6 +95,14 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
     cache_key = f"compatible_models:{base}"
     if not refresh and _cache_fresh(cache_key, _settings.model_list_ttl_s()):
         return list(_cache[cache_key])
+    # Failure backoff: after a failed discovery, stay quiet for the window and
+    # serve the last good catalog rather than paying 2x12s per caller again.
+    failed_at = _last_failure_at.get(cache_key, 0.0)
+    if failed_at and not refresh and (time.time() - failed_at) < _FAILURE_BACKOFF_S:
+        stale = _stale_list(cache_key)
+        if stale:
+            return stale
+        return []
     headers = {}
     key = compatible_api_key()
     if key:
@@ -133,7 +159,16 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
     # cache it, so the next call retries instead of serving stale empties.
     if ids:
         _cache_put(cache_key, ids)
-    return list(ids)
+        _last_failure_at.pop(cache_key, None)
+        return list(ids)
+    _last_failure_at[cache_key] = time.time()
+    stale = _stale_list(cache_key)
+    if stale:
+        age = int(time.time() - (_cache_at.get(cache_key) or time.time()))
+        log.warning("model discovery failed; serving the last good catalog "
+                    "(%d models, %ds old) instead of empty", len(stale), age)
+        return stale
+    return []
 
 
 def _ollama_models(refresh: bool = False) -> List[str]:

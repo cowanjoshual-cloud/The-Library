@@ -13,12 +13,25 @@ A11 (2026-12-17): idle initiative must EARN its folio:
 - Low-value beats → TRACES shelf (not folios): self-referential review/measure/look
 - Agenda returns "" when ledger has no real material → queue.select stays silent
 """
-from datetime import date
+from datetime import date, datetime
+import logging
 import os
 import time
 
+log = logging.getLogger(__name__)
+
 # A11: Rate limit — minimum seconds between successful idle folios
 _IDLE_RATE_LIMIT_S = float(os.getenv("LIBRARY_IDLE_RATE_LIMIT_S", "3600"))  # 1 hour
+
+# Failure memory (2026-12-17): a topic that keeps failing must cool down instead
+# of being re-picked every interval. agenda() used to retry the SAME topic on
+# failure forever — jobs.json on 2026-12-17 held 55 idle jobs, 38 failed, and
+# the same three tasks re-queued 5-7x each ("Look for a new agent memory paper"
+# x7, "Review memory organization" x6). After _TOPIC_FAIL_LIMIT failures a topic
+# is suppressed for _TOPIC_BACKOFF_BASE_S, doubling per further failure, capped.
+_TOPIC_BACKOFF_BASE_S = float(os.getenv("LIBRARY_IDLE_TOPIC_BACKOFF_S", "7200"))
+_TOPIC_BACKOFF_CAP_S = float(os.getenv("LIBRARY_IDLE_TOPIC_BACKOFF_CAP_S", "43200"))
+_TOPIC_FAIL_LIMIT = max(1, int(os.getenv("LIBRARY_IDLE_TOPIC_FAIL_LIMIT", "2")))
 
 # A11: Quality gate — topics that produce CONCRETE DELIVERABLES pass; others go to TRACES
 CONCRETE_TOPICS = (
@@ -81,22 +94,89 @@ def _real_material(lib):
     return out
 
 
+def _node_epoch(node):
+    """Epoch of a memory node. Nodes carry `created_at` (ISO string), never
+    `timestamp` — reading `timestamp` alone returned 0 for every node and so
+    silently disabled the A11 rate limit (found 2026-12-17: 113 entries filed
+    in one day, ~52 of them idle initiative)."""
+    ts = node.get("timestamp")
+    if isinstance(ts, (int, float)):
+        return float(ts)
+    created = node.get("created_at")
+    if isinstance(created, str) and created:
+        try:
+            return datetime.fromisoformat(created).timestamp()
+        except ValueError:
+            return 0.0
+    return 0.0
+
+
+def _job_epoch(job):
+    for key in ("updated", "created"):
+        value = job.get(key)
+        if isinstance(value, (int, float)):
+            return float(value)
+    return 0.0
+
+
 def _last_idle_folio_time(lib):
-    """Return epoch of most recent successful idle folio, or 0 if none."""
+    """Return epoch of most recent idle folio node, or 0 if none."""
     try:
         nodes = lib.memory.nodes
     except AttributeError:
         return 0.0
     latest = 0.0
     for n in nodes:
-        content = str(n.get("content", ""))
-        if "Idle initiative" in content:
-            # Check if it was a successful completion (has result fields)
-            # The ledger stores completed idle folios with their metadata
-            ts = n.get("timestamp", 0)
-            if isinstance(ts, (int, float)) and ts > latest:
-                latest = ts
+        if "Idle initiative" in str(n.get("content", "")):
+            latest = max(latest, _node_epoch(n))
     return latest
+
+
+def _last_idle_activity(lib, previous):
+    """Newest idle folio OR idle job outcome — whichever is later.
+
+    Job outcomes are the reliable signal (the memory graph only holds folios
+    that were filed), so a failed job also starts the rate-limit clock: a task
+    that just failed must not be retried minutes later."""
+    latest = _last_idle_folio_time(lib)
+    for job in previous or []:
+        latest = max(latest, _job_epoch(job))
+    return latest
+
+
+def _topic_index(text):
+    head = str(text)[:220]
+    for i, (topic_text, _concrete) in enumerate(CONCRETE_TOPICS):
+        if topic_text[:40] in head:
+            return i
+    return None
+
+
+def _topic_stats(idle_history):
+    """Per-topic attempt/failure counts and last-seen epochs."""
+    stats = [{"attempts": 0, "failures": 0, "last_attempt": 0.0,
+              "last_failure": 0.0} for _ in CONCRETE_TOPICS]
+    for job in idle_history or []:
+        idx = _topic_index((job.get("payload") or {}).get("text", ""))
+        if idx is None:
+            continue
+        stat = stats[idx]
+        stat["attempts"] += 1
+        stamp = _job_epoch(job)
+        stat["last_attempt"] = max(stat["last_attempt"], stamp)
+        if job.get("status") == "failed":
+            stat["failures"] += 1
+            stat["last_failure"] = max(stat["last_failure"], stamp)
+    return stats
+
+
+def _cooling_until(stat):
+    """Epoch a failed topic stays suppressed, or 0 when it is eligible."""
+    if stat["failures"] < _TOPIC_FAIL_LIMIT:
+        return 0.0
+    over = stat["failures"] - _TOPIC_FAIL_LIMIT + 1
+    return stat["last_failure"] + min(_TOPIC_BACKOFF_CAP_S,
+                                      _TOPIC_BACKOFF_BASE_S * (2 ** (over - 1)))
 
 
 def agenda(lib, previous):
@@ -109,8 +189,8 @@ def agenda(lib, previous):
 
     This makes queue.select stay silent instead of manufacturing housekeeping.
     """
-    # A11: Rate limit — silence if last idle folio was too recent
-    last_idle = _last_idle_folio_time(lib)
+    # A11: Rate limit — silence if an idle folio or idle job outcome is too recent
+    last_idle = _last_idle_activity(lib, previous)
     if last_idle and (time.time() - last_idle) < _IDLE_RATE_LIMIT_S:
         return ""
 
@@ -128,17 +208,18 @@ def agenda(lib, previous):
     recent = [str(j.get("result", {}).get("final_answer", ""))[:180]
               for j in previous[-3:] if isinstance(j.get("result"), dict)]
     pages = [m[:150] for m in material[-4:]]
-    topic_idx = len(idle_history) % len(CONCRETE_TOPICS)
-    if idle_history:
-        prior = idle_history[-1]
-        prev_task = str((prior.get("payload") or {}).get("text", ""))
-        last_index = next((i for i, (text, _) in enumerate(CONCRETE_TOPICS) if text[:40] in prev_task[:220]), None)
-        if last_index is not None:
-            prev_prev = idle_history[-2] if len(idle_history) > 1 else {}
-            prev_prev_task = str((prev_prev.get("payload") or {}).get("text", ""))
-            repeated = CONCRETE_TOPICS[last_index][0][:40] in prev_prev_task[:220]
-            retry = prior.get("status") == "failed" and not repeated
-            topic_idx = (last_index + int(not retry)) % len(CONCRETE_TOPICS)
+
+    # Failure memory + least-recently-attempted selection. Never-attempted
+    # topics lead (every topic gets tried once first); a topic that just ran,
+    # or just failed, sorts last — so the same task cannot repeat back to back.
+    # Topics past _TOPIC_FAIL_LIMIT failures are suppressed until they cool down.
+    now = time.time()
+    stats = _topic_stats(idle_history)
+    eligible = [i for i, stat in enumerate(stats) if now >= _cooling_until(stat)]
+    if not eligible:
+        log.info("idle initiative: all topics cooling down after failures — staying silent")
+        return ""
+    topic_idx = min(eligible, key=lambda i: stats[i]["last_attempt"])
 
     topic_text, is_concrete = CONCRETE_TOPICS[topic_idx]
     if not is_concrete:

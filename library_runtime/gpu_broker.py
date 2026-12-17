@@ -60,6 +60,29 @@ def _studio(path, timeout=3):
         return None
 
 
+# /v1/models measures 8-15s on this host while Studio is busy (2026-12-17:
+# 14.6s, 9.2s, then 0.08s warm), and attest()/status() both paid for it on
+# every call. One TTL-cached listing serves repeat callers; the fast endpoints
+# (/v1/status, /api/inference/status — ~0.02s measured) carry the loaded
+# model's identity, so the slow catalog is only fetched when a DIFFERENT model
+# must be attested.
+_LISTING_TTL_S = float(os.getenv("LIBRARY_GPU_LISTING_TTL_S", "120"))
+_listing_cache = {"at": 0.0, "data": None}
+
+
+def _model_listing():
+    """Cached Studio /v1/models listing (never raises; {} when unreachable)."""
+    now = time.time()
+    cached = _listing_cache["data"]
+    if cached is not None and (now - _listing_cache["at"]) < _LISTING_TTL_S:
+        return cached
+    listing = _studio("/v1/models", timeout=10) or {}
+    if listing:
+        _listing_cache["data"] = listing
+        _listing_cache["at"] = now
+    return listing
+
+
 def _gguf_files(model):
     """Shard GGUF files for a model id from the HF cache (mmproj excluded).
     Only the NEWEST snapshot directory counts — stale snapshots of the same
@@ -345,10 +368,16 @@ class GpuBroker:
                  or (_loaded_chat or [""])[0]
                  or (None if studio.get("is_diffusion") else studio.get("active_model"))
                  or "")
-        # 10s, not the 3s default: /v1/models measures ~5.5s on this host
-        # (2026-12-17), so the default timeout failed every attest() call.
-        listing = _studio("/v1/models", timeout=10) or {}
-        row = next((m for m in listing.get("data", []) if m.get("id") == model), {})
+        # The loaded model's identity comes from the fast /v1/status snapshot
+        # already read above (~0.02s); /v1/models (8-15s under load, 2026-12-17)
+        # is only fetched for a model that is not the loaded one.
+        known = list(studio.get("loaded") or studio.get("serving") or [])
+        if model and model in known:
+            row = {"quant": studio.get("gguf_variant"),
+                   "context_length": studio.get("context_length")}
+        else:
+            row = next((m for m in _model_listing().get("data", [])
+                        if m.get("id") == model), {})
         loaded = model in (studio.get("loaded") or [])
         template = studio.get("chat_template") or ""
         now = time.time()
@@ -404,7 +433,7 @@ class GpuBroker:
         """Broker state + a live Studio snapshot (degrades to unreachable)."""
         brief = self.brief()
         studio = _studio("/v1/status")
-        listing = _studio("/v1/models", timeout=10)  # see attest(): ~5.5s measured
+        listing = _model_listing()  # TTL-cached: /v1/models is 8-15s under load
         active = _studio("/api/inference/active-generations", timeout=2)
         with self.lock:
             return {

@@ -144,6 +144,12 @@ writes, and upgrades that compound.
 - [ ] **M6 — Scene sounds (toggle).** Optional: fire crackle, page turn, chalk
   squeak, door creak — all behind one sound toggle on each desk.
 
+### Reliability (2026-12-17, Josh-directed: "the loops and fails")
+- [x] **X1 — Idle initiative failure memory + backoff.** Two bugs made the desk spin. (a) The A11 rate limit was dead: memory nodes carry `created_at` (ISO string) but `_last_idle_folio_time()` read `timestamp`, which never exists → always 0 → never rate-limited. (b) `agenda()` retried the SAME topic on failure forever. Result: 55 idle jobs, 38 failed, three tasks re-queued 5-7x each, a new idle job every ~4-5 minutes. Fixed: the rate limit reads `created_at` and job outcomes (a failure starts the clock too); per-topic attempt/failure stats; a topic past `LIBRARY_IDLE_TOPIC_FAIL_LIMIT` (2) failures is suppressed 2h, doubling per further failure to a 12h cap; selection takes the least-recently-attempted eligible topic, so a just-failed task cannot repeat and every topic gets tried once first; all topics cooling → silence, logged.
+- [x] **X2 — Model discovery resilience.** Studio's `/v1/models` measures 8-15s under load on this host (measured 14.6s, 9.2s, then 0.08s warm), and every resolution paid two 12s attempts then emptied the catalog. Fixed: failure backoff (`LIBRARY_MODEL_DISCOVERY_BACKOFF_S`, 60s) and stale-while-error (`LIBRARY_MODEL_STALE_S`, 600s — serve the last good catalog instead of nothing while the provider is sick). `gpu_broker.attest()` now takes the loaded model's identity from the fast `/v1/status` snapshot (~0.02s measured) and only fetches the slow catalog for a different model, TTL-cached 120s.
+- [ ] **X3 — Deployment drift.** `~/library_project` runs 11 commits behind main with 33 uncommitted modified files (the runtime copy is edited in place), and `library_parts/panel_model_check.py` (R2) exists only in the repo. Make deploy a clean checkout of main.
+- [ ] **X4 — Heartbeat hysteresis.** 6 state transitions in 40 minutes (idle→tending→idle→deep→tending), each filing a pulse claim. Require 2-3 consecutive beats before declaring a state change.
+
 ## Code upgrades (2026-12-15, Josh-directed: "do all of these")
 
 Done in L-09…L-14 (see Log): unified model resolver + TTL cache +
@@ -181,6 +187,8 @@ Deferred (deliberate, with reasons):
   A11/F-work so diffs stay reviewable.
 
 ## Log
+
+- 2026-12-17 15:30 — X1+X2 shipped: idle failure memory + the dead rate limit fixed, discovery backoff/stale-serving, attest moved off the slow catalog. Verified live: health ok, homepage + `/desk/world.js` 200, real chat round-trip answered by the local model and filed as a readable folio (`entry_20261217_152420_roundtrip_check_…`), zero discovery failures since restart, and no new idle job for 12 minutes where the old code filed one every ~4-5 min. Next: X3 deployment drift, then X4 heartbeat hysteresis.
 
 - 2026-12-17 13:36 — fleet routing mandate (R3) encoded + P920 cutover executed: Hermes primary → OpenRouter z-ai/glm-5.3:free with NIM fallback (live round-trip verified; fallback check --live ready); laptop .env seeded with all five keys + config flipped to OpenRouter primary (app restart pending); cron unpinned + resumed so the GPU lane stays exclusive to the Librarian.
 
