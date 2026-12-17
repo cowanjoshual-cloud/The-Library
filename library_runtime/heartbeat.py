@@ -322,9 +322,11 @@ class Heartbeat:
 
         A state transition supersedes the previous pulse-state claim (exactly
         one active claim always tells the library's current pulse); every
-        ``mem_every`` beats a pulse note is filed as an observation. Both are
-        evidence-linked to the beat's line in ``heartbeat.jsonl``. A ledger
-        failure is swallowed — the pulse must never die over a memory write.
+        ``mem_every`` beats a pulse note is filed as an observation — except
+        while idle, which is gated so the library never narrates its own
+        resting (Josh, 2026-12-17). Both are evidence-linked to the beat's
+        line in ``heartbeat.jsonl``. A ledger failure is swallowed — the
+        pulse must never die over a memory write.
         """
         try:
             # Never-accessed gate: the pulse may log beats, but it must not
@@ -360,7 +362,11 @@ class Heartbeat:
                     ledger.confirm(rec["id"])
                     write = {"kind": "transition", "memory_id": rec["id"],
                              "superseded": None}
-            elif self.beat_count and self.beat_count % self.mem_every == 0:
+            # Josh, 2026-12-17: an idle pulse note is the library narrating
+            # its own resting — skip it. Transitions and notes for real
+            # activity (tending/deep) still file.
+            elif (self.beat_count and self.beat_count % self.mem_every == 0
+                  and record["state"] != "idle"):
                 sig = record.get("signals") or {}
                 content = (
                     f"Pulse note #{record['beat']}: the library is {record['state']} "

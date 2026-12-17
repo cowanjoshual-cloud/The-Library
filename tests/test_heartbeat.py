@@ -203,14 +203,19 @@ def test_pulse_note_every_n_beats(tmp_path, monkeypatch):
     hb.beat()
     hb.beat()
     assert ledger.list() == []  # beats 1-2: nothing filed
-    hb.beat()  # beat 3: a pulse note
-    active = ledger.list(status="active")
-    assert len(active) == 1
-    rec = active[0]
-    assert "pulse-note" in rec["tags"]
-    assert rec["claim_key"] is None  # notes stand alone, no conflict key
-    assert "Pulse note #3" in rec["content"]
-    assert "the library is idle" in rec["content"]
+    hb.beat()  # beat 3: idle — gated (Josh 2026-12-17: no self-narrated resting)
+    assert ledger.list() == []
+    hb.desk.running = "job-9"
+    hb.desk.phase = "Deep consolidation pass"
+    hb.beat()  # beat 4: idle -> deep — a transition claim, not a note
+    assert ledger.list(status="active")[0]["claim_key"] == PULSE_CLAIM_KEY
+    hb.beat()  # beat 5: deep, 5 % 3 != 0 — nothing filed
+    hb.beat()  # beat 6: deep, 6 % 3 == 0 — a pulse note (real activity)
+    notes = [r for r in ledger.list(status="active") if r.get("claim_key") is None]
+    assert len(notes) == 1
+    assert "pulse-note" in notes[0]["tags"]
+    assert "Pulse note #6" in notes[0]["content"]
+    assert "the library is deep" in notes[0]["content"]
     assert hb.status()["memory_writes"][-1]["kind"] == "note"
 
 
