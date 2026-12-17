@@ -81,43 +81,58 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
     key = compatible_api_key()
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    try:
-        from library_runtime.http_client import get_json
-        data = get_json(f"{base}/models", timeout=5, headers=headers)
-        models = data.get("data", data.get("models", [])) if isinstance(data, dict) else []
+    ids: List[str] = []
+    # Two attempts: Studio is often briefly busy (model swap, background
+    # download) and a single 5-second hiccup must not empty the catalog
+    # for the whole cache TTL — that emptiness is what made every chat
+    # answer "I couldn't reach my model" for up to a minute (2026-12-16).
+    for attempt in (1, 2):
+        try:
+            from library_runtime.http_client import get_json
+            # 8s, not 5: measured Studio stalls under download-worker load
+            # run ~6s (2026-12-16); a 5s timeout fails on stalls that the
+            # next attempt would have absorbed.
+            data = get_json(f"{base}/models", timeout=8, headers=headers)
+            models = data.get("data", data.get("models", [])) if isinstance(data, dict) else []
 
-        def _is_generation(item):
-            # Non-chat generation models (Studio tags them task=text-to-image
-            # etc.): the Librarian must never resolve to one as its brain,
-            # loaded or not. They stay listed (media panels name them
-            # explicitly) but sort after every chat-capable model.
-            task = str(item.get("task") or "").lower()
-            if any(tag in task for tag in ("text-to-image", "text-to-video",
-                                           "text-to-audio", "diffusion",
-                                           "image-generation", "video-generation",
-                                           "audio-generation", "text-to-speech")):
-                return True
-            return bool(item.get("is_diffusion"))
+            def _is_generation(item):
+                # Non-chat generation models (Studio tags them task=text-to-image
+                # etc.): the Librarian must never resolve to one as its brain,
+                # loaded or not. They stay listed (media panels name them
+                # explicitly) but sort after every chat-capable model.
+                task = str(item.get("task") or "").lower()
+                if any(tag in task for tag in ("text-to-image", "text-to-video",
+                                               "text-to-audio", "diffusion",
+                                               "image-generation", "video-generation",
+                                               "audio-generation", "text-to-speech")):
+                    return True
+                return bool(item.get("is_diffusion"))
 
-        rows = [(str(item.get("id") or item.get("name") or "").strip(),
-                 bool(item.get("loaded"))
-                 or str((item.get("status") or {}).get("value") or "").lower() == "loaded",
-                 _is_generation(item))
-                for item in models if isinstance(item, dict)]
-        # Follow-loaded (Josh, 2026-12-15): the Librarian talks to Unsloth
-        # Studio regardless of which (chat) model is loaded there, so a
-        # provider whose list carries loaded flags (Studio's /v1/models
-        # does) sorts the loaded chat model first — swapping the loaded
-        # model in Studio is picked up live with no env change and no
-        # restart. Generation models never jump the queue. Providers
-        # without flags keep their listed order (stable sort).
-        rows = [(name, loaded, gen) for name, loaded, gen in rows if name]
-        rows.sort(key=lambda row: (row[2], not row[1]))
-        ids = [name for name, _loaded, _gen in rows]
-    except Exception as exc:
-        log.warning("model discovery at %s/models failed: %s", base, exc)
-        ids = []
-    _cache_put(cache_key, ids)
+            rows = [(str(item.get("id") or item.get("name") or "").strip(),
+                     bool(item.get("loaded"))
+                     or str((item.get("status") or {}).get("value") or "").lower() == "loaded",
+                     _is_generation(item))
+                    for item in models if isinstance(item, dict)]
+            # Follow-loaded (Josh, 2026-12-15): the Librarian talks to Unsloth
+            # Studio regardless of which (chat) model is loaded there, so a
+            # provider whose list carries loaded flags (Studio's /v1/models
+            # does) sorts the loaded chat model first — swapping the loaded
+            # model in Studio is picked up live with no env change and no
+            # restart. Generation models never jump the queue. Providers
+            # without flags keep their listed order (stable sort).
+            rows = [(name, loaded, gen) for name, loaded, gen in rows if name]
+            rows.sort(key=lambda row: (row[2], not row[1]))
+            ids = [name for name, _loaded, _gen in rows]
+            break
+        except Exception as exc:
+            log.warning("model discovery at %s/models failed (attempt %d/2): %s",
+                        base, attempt, exc)
+            if attempt == 1:
+                time.sleep(1.0)
+    # An empty catalog means "discovery failed", not "no models": don't
+    # cache it, so the next call retries instead of serving stale empties.
+    if ids:
+        _cache_put(cache_key, ids)
     return list(ids)
 
 

@@ -1,6 +1,7 @@
 """Jarvis answers directly unless the user explicitly assigns Librarian work."""
 import re
 import threading
+import time
 from collections import defaultdict, deque
 from .google_live import chat
 
@@ -116,17 +117,32 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             return {"final_answer": "What have you brought me?"}
         with LOCK:
             prior = "\n".join(HISTORY["librarian"])
-            answer = local_reply(desk, _librarian_system(),
-                                 (prior + "\n" if prior else "") + "User: " + text)
+            prompt = (prior + "\n" if prior else "") + "User: " + text
+            system = _librarian_system()
+            answer = local_reply(desk, system, prompt)
             if not answer:
+                # Studio is often briefly busy (model swap, background
+                # download); one retry before degrading so a momentary
+                # hiccup never decides she is unreachable.
+                time.sleep(1.0)
+                answer = local_reply(desk, system, prompt)
+            degraded = not answer
+            if degraded:
                 answer = ("I couldn't reach my model just now, so I can't "
                           "answer this moment — try me again shortly.")
             HISTORY["librarian"].extend(("User: " + text[:400],
                                          "Librarian: " + answer[:400]))
+        # Honesty rule: the trace must not claim a real answer when the
+        # model never produced one — a fallback reported as "answered
+        # directly (local model)" is the library lying to itself.
+        explanation = ("The local model did not answer after two tries; the "
+                       "Librarian's fallback was recorded as degraded."
+                       if degraded else
+                       "The Librarian answered directly in her office chat (local model).")
         return {"final_answer": answer,
-                "panel_trace": [_trace("librarian", "chat",
-                                       "The Librarian answered directly in her office chat (local model).",
-                                       {"answer": answer[:400]}, {"input": text})]}
+                "panel_trace": [_trace("librarian", "chat", explanation,
+                                       {"answer": answer[:400],
+                                        "degraded": degraded}, {"input": text})]}
     work, text, chat_only = request_mode(text.strip(), force)
     if not text:
         return {"final_answer": "What should the Librarian work on?" if work

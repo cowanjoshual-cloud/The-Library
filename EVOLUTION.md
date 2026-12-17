@@ -22,7 +22,11 @@ writes, and upgrades that compound.
 5. Edit in repository. Deploy = copy changed files to
    `~/library_project` (runtime copy the service runs), then
    `systemctl --user restart the-library.service`, then verify:
-   - `curl -s http://127.0.0.1:8765/ | grep -c scene` ≥ 1
+   - `curl -s http://127.0.0.1:8765/ | grep -c 'The Library'` ≥ 1 and
+     `curl -s -o /dev/null -w '%{http_code}'
+     http://127.0.0.1:8765/desk/world.js` = 200 (the 3D hall scene lives
+     in world.js since the three.js rebuild; the old `grep -c scene`
+     homepage check went stale 2026-12-16)
    - `curl -s http://127.0.0.1:8765/api/health` (or /api/shelves) responds
    - browser-walk the changed view if it's GUI (`browser_exec`, session `lib`).
 6. **Never leave the library down.** If a deploy breaks: `git checkout` the
@@ -188,6 +192,20 @@ Deferred (deliberate, with reasons):
 
 ## Log
 
+- 2026-12-16 20:50 — Chat honesty + discovery resilience (Josh: "everything
+  seems like a shitty fake version"): root-caused the "I couldn't reach my
+  model" fallback — Unsloth Studio stalls ~6s under its background download
+  workers; discovery used a 5s timeout, cached the empty catalog for the
+  full 60s TTL, and the panel trace still claimed "answered directly
+  (local model)" on a canned fallback. Fixes: discovery retries once and
+  uses an 8s timeout; an empty catalog is no longer cached (so the next
+  call re-discovers instead of serving stale empties); the Librarian chat
+  lane retries once before degrading and its trace now reports `degraded`
+  truthfully. Also repaired the stale EVOLUTION.md homepage verification
+  (`grep -c scene` → title + world.js 200; the 3D scene moved into
+  world.js in the three.js rebuild). New tests: test_concierge_honesty.py
+  (3). Suite 389 passed / 1 skipped. Deployed; live smoke: real chat
+  answers, setup discovery returns the loaded model first.
 - 2026-12-15 15:19 — Code upgrades L-09…L-14 (Josh-directed audit,
   service left down for his model test): unified model resolver
   (panel > role env > librarian env > config > provider default,
