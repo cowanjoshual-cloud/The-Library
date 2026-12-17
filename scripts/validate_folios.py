@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-FOLIOS_DIR = Path("~/library_project/library/folios")
+FOLIOS_DIR = Path(os.path.expanduser("~/library_project/library/folios"))
 REQUIRED_KEYS = {"domain", "compiled_date"}
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---", re.DOTALL)
 
@@ -64,29 +64,22 @@ def main() -> int:
 
     passed = 0
     failed = 0
-    failures: list[tuple[str, str]] = []
+    failures: list[str] = []
 
-    for fpath in md_files:
-        ok, reason = validate_file(fpath)
+    for f in md_files:
+        ok, reason = validate_file(f)
         if ok:
             passed += 1
         else:
             failed += 1
-            failures.append((fpath.name, reason))
+            failures.append(f"{f.name}: {reason}")
 
-    print(f"Folio Validation Summary")
-    print(f"========================")
-    print(f"Directory: {FOLIOS_DIR}")
-    print(f"Total files: {len(md_files)}")
-    print(f"Passed: {passed}")
-    print(f"Failed: {failed}")
-
+    print(f"Validated {len(md_files)} folio files: {passed} passed, {failed} failed.")
     if failures:
-        print(f"\nFailed files:")
-        for name, reason in failures:
-            print(f"  FAIL: {name} — {reason}")
-
-    return 0 if failed == 0 else 1
+        for line in failures:
+            print(f"  FAIL: {line}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

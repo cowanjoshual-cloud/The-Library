@@ -50,6 +50,7 @@ const state = {
   bbIndex: 0,
   bbEvents: [],
   livePanelState: {},   // F1: live state from _state.json per panel
+  doorOpening: false,   // M2: one physical door transition at a time
   returnTo: "ground",   // where "back" goes from the reading area
   chatTarget: "jarvis", // jarvis | librarian
   mic: false,
@@ -257,7 +258,7 @@ async function loadPanels() {
             <div class="pd-leaf"></div><div class="pd-leaf"></div>
           </div>
           <span class="pd-plate">${esc(p.name || p.id)}</span>`;
-        el.querySelector(".pd-frame").onclick = () => openPanelRoom(p.id);
+        el.querySelector(".pd-frame").onclick = () => openPanelRoom(p.id, { door: el });
         rack.appendChild(el);
       });
     };
@@ -267,14 +268,38 @@ async function loadPanels() {
 }
 
 /* ----------------------------- panel room --------------------------------- */
-function openPanelRoom(pid) {
+function openPanelRoom(pid, transition = {}) {
+  if (state.doorOpening) return;
   state.panel = pid;
   state.bbIndex = 0;
   const meta = state.panels.find((p) => p.id === pid);
   state.panelMeta = meta;
   $("#panelRoomTitle").textContent = meta?.name || pid;
   $("#panelRoomDesc").textContent = meta?.description || "";
-  go("panelRoom");
+
+  const door = transition.door;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!door || reduced) {
+    go("panelRoom");
+    return;
+  }
+
+  state.doorOpening = true;
+  door.dataset.motion = "opening";
+  door.classList.add("opening");
+  document.body.classList.add("door-walking");
+  window.setTimeout(() => {
+    go("panelRoom");
+    state.doorOpening = false;
+    document.body.classList.remove("door-walking");
+    door.dataset.motion = "open";
+    // Reset the physical door after the room has arrived so returning to the
+    // hall reveals a gentle close rather than a snapped-back leaf.
+    window.setTimeout(() => {
+      door.classList.remove("opening");
+      door.dataset.motion = "closed";
+    }, 450);
+  }, 720);
 }
 async function loadBlackboard() {
   $("#bbPrompt").textContent = "…";

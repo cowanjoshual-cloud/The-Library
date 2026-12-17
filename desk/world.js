@@ -386,13 +386,14 @@ function candle(x, y, z, color = 0xffb35c, intensity = 16, dist = 24) {
   // Store original intensity for flicker
   l.userData = { baseIntensity: intensity, phase: Math.random() * Math.PI * 2 };
   scene.add(l);
+  registerCandleFlicker(l);
   return l;
 }
 
 /* --- CANDLE FLICKER ARRAY (M1: atmosphere) --- */
 const candleLights = [];
 function registerCandleFlicker(light) {
-  candleLights.push(light);
+  if (light && !candleLights.includes(light)) candleLights.push(light);
 }
 
 /* ---------------------------- texture loading ----------------------------- */
@@ -1589,6 +1590,24 @@ markInteract(cloakMesh, { kind: "jarvis" }, "Speak with Jarvis");
 scene.add(deskGrp);
 
 /* ==================== 1F FREESTANDING CARVED BOOKSHELVES ==================== */
+// The room is architecture; the registry decides which stacks and volumes exist.
+// Nothing is placed on a shelf merely to make it look full.
+const stacksGroup = new THREE.Group();
+stacksGroup.name = "Real Library stacks and folios";
+scene.add(stacksGroup);
+
+function forgetInteractables(predicate) {
+  for (let i = interactables.length - 1; i >= 0; i--) {
+    if (predicate(interactables[i].userData.interact)) interactables.splice(i, 1);
+  }
+}
+
+function distributeAcross(total, bins) {
+  return Array.from({ length: bins }, (_, i) =>
+    Math.floor((total * (i + 1)) / bins) - Math.floor((total * i) / bins)
+  );
+}
+
 function makeShelfUnit(x, z, opts = {}) {
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
@@ -1629,45 +1648,11 @@ function makeShelfUnit(x, z, opts = {}) {
     addPart(new THREE.BoxGeometry(W - 0.24, 0.028, D + 0.03), matBrass, 0, y + 0.02, 0, grp);
   }
 
-  // Sculpted clickable books on both faces
-  const shelfId = opts.shelfId || "conversations";
-  const shelfLabel = opts.name || shelfId;
-  if (!shelfBookSlots.has(shelfId)) shelfBookSlots.set(shelfId, []);
-  const slots = shelfBookSlots.get(shelfId);
-
-  const rnd = seeded(`unit${x}${z}`);
-  const rows = [1.0, 1.9, 2.8];
-  let bookCounter = 0;
-  rows.forEach((y) => {
-    for (const face of [-1, 1]) {
-      let bx = -(W / 2) + 0.28;
-      while (bx < W / 2 - 0.3) {
-        if (Math.abs(bx) < 0.16) {
-          bx += 0.22;
-          continue;
-        }
-        const bw = 0.09 + rnd() * 0.08;
-        const bh = 0.48 + rnd() * 0.26;
-        const bd = D * (0.38 + rnd() * 0.06);
-        const idx = Math.floor(rnd() * bookSpineMats.length);
-        const bk = makeBookMesh(bw, bh, bd, idx);
-        bk.position.set(bx + bw / 2, y + bh / 2, face * (D * 0.24));
-        if (face < 0) bk.rotation.y = Math.PI;
-        bk.rotation.z = (rnd() - 0.5) * 0.075;
-        grp.add(bk);
-
-        const defaultTip = `${shelfLabel} · Volume ${++bookCounter}`;
-        markInteract(
-          bk,
-          { kind: "book", shelfId, entryIndex: bookCounter - 1, entryId: null, entryTitle: null },
-          defaultTip
-        );
-        slots.push({ mesh: bk, shelfLabel });
-
-        bx += bw + 0.015 + (rnd() < 0.14 ? 0.12 : 0);
-      }
-    }
-  });
+  // Volumes are added later, after this real shelf's entries arrive.
+  const shelfId = opts.shelfId;
+  grp.userData.shelfId = shelfId;
+  grp.userData.shelfLabel = opts.name || shelfId;
+  grp.userData.bookDepth = D;
 
   // Wrought-iron & brass lantern sconce on aisle end
   const sconceSide = x < 0 ? 1 : -1;
@@ -1699,26 +1684,87 @@ function makeShelfUnit(x, z, opts = {}) {
     }
     addPart(new THREE.CylinderGeometry(0.04, 0.06, 0.28, 10), matBrass, 0, H + 0.34, 0, grp);
   }
-  scene.add(grp);
+  stacksGroup.add(grp);
   return grp;
 }
 
-// All eight data-bound 1F bookcases now stand behind Jarvis (z < 15.2),
-// forming two receding aisles that preserve the central hearth/office sightline.
-makeShelfUnit(-4.6, 9.0, { shelfId: "day-books", name: "Memories" });
-makeShelfUnit(4.6, 9.0, { shelfId: "conversations", name: "Conversations" });
-makeShelfUnit(-4.6, 1.8, { shelfId: "dossiers", name: "Dossiers" });
-makeShelfUnit(4.6, 1.8, { shelfId: "study", name: "Study" });
-makeShelfUnit(-4.6, -5.4, { shelfId: "mailroom", name: "Mailroom" });
-makeShelfUnit(4.6, -5.4, { shelfId: "projects", name: "Projects" });
-makeShelfUnit(-4.6, -12.6, { shelfId: "ledger", name: "Ledger" });
-makeShelfUnit(4.6, -12.6, { shelfId: "traces", name: "Traces" });
+function populateShelfVolumes(grp, shelf, volumes) {
+  const shelfId = shelf.id;
+  const shelfLabel = shelf.label || shelf.name || shelfId;
+  const slots = [];
+  shelfBookSlots.set(shelfId, slots);
+  const rows = [1.0, 1.9, 2.8];
+  const bayCounts = distributeAcross(volumes.length, 6);
+  let offset = 0;
+
+  // Three shelves on each face. Sparse collections stay sparse: every visible
+  // spine below is bound to exactly one API entry, never a repeated stand-in.
+  for (const face of [1, -1]) {
+    rows.forEach((y, rowIndex) => {
+      const count = bayCounts[(face === 1 ? 0 : 3) + rowIndex];
+      const bay = volumes.slice(offset, offset + count);
+      offset += count;
+      if (!count) return;
+
+      const usableWidth = 3.38;
+      const bw = Math.max(0.055, Math.min(0.18, (usableWidth / count) * 0.74));
+      const gap = Math.min(0.026, bw * 0.18);
+      let bx = -(count * bw + (count - 1) * gap) / 2;
+      bay.forEach((volume) => {
+        const { entry, page, index } = volume;
+        const rnd = seeded(`${shelfId}:${entry.id}`);
+        const bh = 0.5 + rnd() * 0.24;
+        const bd = grp.userData.bookDepth * (0.38 + rnd() * 0.06);
+        const bk = makeBookMesh(bw, bh, bd, Math.floor(rnd() * bookSpineMats.length));
+        bk.position.set(bx + bw / 2, y + bh / 2, face * (grp.userData.bookDepth * 0.24));
+        if (face < 0) bk.rotation.y = Math.PI;
+        bk.rotation.z = (rnd() - 0.5) * 0.055;
+        bk.name = folioTitle(entry);
+        grp.add(bk);
+
+        const title = folioTitle(entry);
+        const when = folioDate(entry);
+        markInteract(
+          bk,
+          { kind: "book", shelfId, entryIndex: index, entryPage: page, entryId: entry.id, entryTitle: title },
+          `${title}${when ? ` · ${when}` : ""} — ${shelfLabel}`
+        );
+        slots.push({ mesh: bk, entry, shelfLabel });
+        bx += bw + gap;
+      });
+    });
+  }
+}
+
+function buildFirstFloorStacks(bundles) {
+  forgetInteractables((data) => data && (data.kind === "book" || data.kind === "shelf"));
+  while (stacksGroup.children.length) stacksGroup.remove(stacksGroup.children[0]);
+  shelfBookSlots.clear();
+
+  const rows = Math.ceil(bundles.length / 2);
+  const zStep = rows > 1 ? Math.min(7.2, 28.8 / (rows - 1)) : 0;
+  bundles.forEach((bundle, i) => {
+    const side = i % 2 === 0 ? -1 : 1;
+    const row = Math.floor(i / 2);
+    const shelf = bundle.shelf;
+    const grp = makeShelfUnit(side * 4.6, 9.0 - row * zStep, {
+      shelfId: shelf.id,
+      name: shelf.label || shelf.name || shelf.id,
+    });
+    populateShelfVolumes(grp, shelf, bundle.volumes);
+  });
+
+  // Read-only scene evidence for native browser verification and accessibility.
+  stage.dataset.realShelves = String(bundles.length);
+  stage.dataset.realVolumes = String(bundles.reduce((sum, b) => sum + b.volumes.length, 0));
+}
 
 /* ========== 2F BALCONY SIDES: ALTERNATING PANEL ROOMS & BUILT-IN HISTORY BOOKSHELVES ========== */
 const ellsGroup = new THREE.Group();
 scene.add(ellsGroup);
 
 function clear2FBays() {
+  forgetInteractables((data) => data && data.kind === "panelRoom");
   while (ellsGroup.children.length) {
     ellsGroup.remove(ellsGroup.children[0]);
   }
@@ -1733,18 +1779,44 @@ function makePanelRoomDoor(side, z, panel) {
   grp.position.set(x, GALLERY_Y, z);
   grp.rotation.y = rotY;
 
-  addPart(new THREE.BoxGeometry(2.1, 3.15, 0.24), matWalnut, 0, 1.58, -0.04, grp);
+  // An actual open doorway: side pilasters and a lintel around a warm, dark
+  // recess, rather than a solid block behind the leaf.
+  addPart(new THREE.BoxGeometry(0.22, 3.15, 0.24), matWalnut, -0.94, 1.58, -0.04, grp);
+  addPart(new THREE.BoxGeometry(0.22, 3.15, 0.24), matWalnut, 0.94, 1.58, -0.04, grp);
+  addPart(new THREE.BoxGeometry(2.1, 0.24, 0.24), matWalnut, 0, 3.03, -0.04, grp);
+  const recessMat = new THREE.MeshStandardMaterial({
+    color: 0x0d0907,
+    emissive: 0x3d1f0d,
+    emissiveIntensity: 0.32,
+    roughness: 1,
+  });
+  addPart(new THREE.BoxGeometry(1.68, 2.9, 0.06), recessMat, 0, 1.45, -0.16, grp);
+  const thresholdGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: TEX_GLOW_SPRITE,
+    color: 0xe8a04d,
+    transparent: true,
+    opacity: 0.1,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  }));
+  thresholdGlow.position.set(0, 1.45, -0.08);
+  thresholdGlow.scale.set(1.5, 2.5, 1);
+  grp.add(thresholdGlow);
+
   const archTop = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.15, 10, 24, Math.PI), matMahogany);
   archTop.position.set(0, 2.95, 0.04);
   grp.add(archTop);
 
+  // Hinge the complete leaf, recessed panels and hardware as one object.
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(-0.83, 0, 0.1);
+  grp.add(doorPivot);
   const doorMat = new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.56, metalness: 0.08 });
-  const door = addPart(new THREE.BoxGeometry(1.66, 2.9, 0.14), doorMat, 0, 1.45, 0.1, grp);
-  addPart(new THREE.BoxGeometry(1.16, 0.9, 0.04), matWalnut, 0, 2.1, 0.17, grp);
-  addPart(new THREE.BoxGeometry(1.16, 0.8, 0.04), matWalnut, 0, 0.8, 0.17, grp);
-
-  addPart(new THREE.SphereGeometry(0.08, 12, 12), matBrass, 0.6, 1.4, 0.23, grp);
-  addPart(new THREE.BoxGeometry(0.09, 0.25, 0.03), matBrass, 0.6, 1.35, 0.18, grp);
+  const door = addPart(new THREE.BoxGeometry(1.66, 2.9, 0.14), doorMat, 0.83, 1.45, 0, doorPivot);
+  addPart(new THREE.BoxGeometry(1.16, 0.9, 0.04), matWalnut, 0.83, 2.1, 0.07, doorPivot);
+  addPart(new THREE.BoxGeometry(1.16, 0.8, 0.04), matWalnut, 0.83, 0.8, 0.07, doorPivot);
+  addPart(new THREE.SphereGeometry(0.08, 12, 12), matBrass, 1.43, 1.4, 0.13, doorPivot);
+  addPart(new THREE.BoxGeometry(0.09, 0.25, 0.03), matBrass, 1.43, 1.35, 0.08, doorPivot);
 
   const plate = new THREE.Mesh(
     new THREE.PlaneGeometry(1.85, 0.42),
@@ -1770,8 +1842,8 @@ function makePanelRoomDoor(side, z, panel) {
 
   ellsGroup.add(grp);
 
-  // F1: Store refs for live state updates
-  state.panelDoorMeshes.set(panel.id, { door, plate, stateDot, grp });
+  // F1/M2: live state refs plus the physical hinge and threshold light.
+  state.panelDoorMeshes.set(panel.id, { door, doorPivot, thresholdGlow, plate, stateDot, grp });
 
   const data = { kind: "panelRoom", panelId: panel.id, panelName: panel.name || panel.id, side, z };
   const tip = `Enter ${panel.name || panel.id} Room (Magic Blackboard & History)`;
@@ -1800,31 +1872,44 @@ function makeRoomHistoryBuiltIn(side, z, panel) {
   plate.position.set(0, 3.84, 0.12);
   grp.add(plate);
 
-  if (!panelBookSlots.has(panel.id)) panelBookSlots.set(panel.id, []);
-  const slots = panelBookSlots.get(panel.id);
+  const events = Array.isArray(panel.historyEvents) ? panel.historyEvents : [];
+  const slots = [];
+  panelBookSlots.set(panel.id, slots);
+  const shelfRows = [0.48, 1.32, 2.16, 2.98];
+  const rowCounts = distributeAcross(events.length, shelfRows.length);
+  let eventOffset = 0;
 
-  const rnd = seeded(`bi_${panel.id}_${side}_${z}`);
-  let idxBook = 0;
-  for (const y of [0.48, 1.32, 2.16, 2.98]) {
+  shelfRows.forEach((y, rowIndex) => {
     addPart(new THREE.BoxGeometry(1.8, 0.06, 0.46), matOak, 0, y - 0.04, 0.04, grp);
-    let bx = -0.8;
-    while (bx < 0.74) {
-      const bw = 0.09 + rnd() * 0.075;
-      const bh = 0.42 + rnd() * 0.2;
+    const count = rowCounts[rowIndex];
+    const rowEvents = events.slice(eventOffset, eventOffset + count);
+    eventOffset += count;
+    if (!count) return;
+
+    const bw = Math.max(0.06, Math.min(0.16, (1.52 / count) * 0.76));
+    const gap = Math.min(0.022, bw * 0.16);
+    let bx = -(count * bw + (count - 1) * gap) / 2;
+    rowEvents.forEach((ev, localIndex) => {
+      const historyIndex = eventOffset - count + localIndex;
+      const rnd = seeded(`${panel.id}:${ev.ts || ev.time || historyIndex}:${historyIndex}`);
+      const bh = 0.44 + rnd() * 0.18;
       const bk = makeBookMesh(bw, bh, 0.34, Math.floor(rnd() * bookSpineMats.length));
       bk.position.set(bx + bw / 2, y + bh / 2, 0.14);
       grp.add(bk);
 
-      const historyIdx = idxBook++;
+      const caller = ev.caller || ev.source || "Library invocation";
+      const when = String(ev.ts || ev.time || "").slice(0, 16).replace("T", " ");
+      const status = ev.status || "recorded";
+      bk.name = `${caller} · ${status}`;
       markInteract(
         bk,
-        { kind: "panelRoom", panelId: panel.id, panelName: panel.name || panel.id, historyIndex: historyIdx, side, z },
-        `${panel.name || panel.id} · Room History`
+        { kind: "panelRoom", panelId: panel.id, panelName: panel.name || panel.id, historyIndex, side, z },
+        `${caller} · ${status}${when ? ` · ${when}` : ""} — ${panel.name || panel.id}`
       );
-      slots.push({ mesh: bk });
-      bx += bw + 0.015;
-    }
-  }
+      slots.push({ mesh: bk, event: ev });
+      bx += bw + gap;
+    });
+  });
   ellsGroup.add(grp);
 }
 
@@ -1853,6 +1938,10 @@ function buildSecondFloorAlternatingBays(panels) {
 
   placeSide(-1, leftPanels);
   placeSide(1, rightPanels);
+  stage.dataset.realPanelDoors = String(panels.length);
+  stage.dataset.realHistoryVolumes = String(
+    panels.reduce((sum, p) => sum + (Array.isArray(p.historyEvents) ? p.historyEvents.length : 0), 0)
+  );
 }
 
 /* ------------------------------- dust motes ------------------------------- */
@@ -2142,6 +2231,73 @@ function unhover(mesh) {
 }
 
 let busy = false;
+let activeDoor = null;
+
+function enterPanelThroughDoor(data) {
+  const refs = state.panelDoorMeshes.get(data.panelId);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!refs?.doorPivot || reduced) {
+    stage.dataset.doorMotion = "open";
+    stage.dataset.doorOpen = "1";
+    openWithFade(() => openPanelRoom(data.panelId, data.historyIndex || 0));
+    return;
+  }
+
+  busy = true;
+  activeDoor = refs;
+  stage.dataset.activeDoor = data.panelId;
+  stage.dataset.doorMotion = "opening";
+  stage.dataset.doorOpen = "0";
+  const camPos = new THREE.Vector3(data.side * (HALL_W / 2 - 4.2), GALLERY_Y + 1.65, data.z);
+  const camTgt = new THREE.Vector3(data.side * (HALL_W / 2 - 0.1), GALLERY_Y + 1.6, data.z);
+  goToPreset(null, { pos: camPos, target: camTgt });
+  if (camTransition) camTransition.dur = 1050;
+
+  tween(
+    820,
+    (v) => {
+      refs.doorPivot.rotation.y = v * Math.PI * 0.48;
+      refs.thresholdGlow.material.opacity = 0.1 + v * 0.48;
+      stage.dataset.doorOpen = v.toFixed(3);
+    },
+    null,
+    easeOut
+  );
+  window.setTimeout(() => {
+    if (activeDoor !== refs) return;
+    openWithFade(() => {
+      if (activeDoor !== refs) return;
+      stage.dataset.doorMotion = "open";
+      stage.dataset.doorOpen = "1";
+      busy = false;
+      openPanelRoom(data.panelId, data.historyIndex || 0);
+    });
+  }, 620);
+}
+
+function closeActiveDoor() {
+  if (!activeDoor) return;
+  const refs = activeDoor;
+  activeDoor = null;
+  busy = false;
+  const from = refs.doorPivot.rotation.y;
+  const glow = refs.thresholdGlow.material.opacity;
+  stage.dataset.doorMotion = "closing";
+  tween(
+    460,
+    (v) => {
+      refs.doorPivot.rotation.y = from * (1 - v);
+      refs.thresholdGlow.material.opacity = glow + (0.1 - glow) * v;
+      stage.dataset.doorOpen = (1 - v).toFixed(3);
+    },
+    () => {
+      stage.dataset.doorMotion = "closed";
+      stage.dataset.doorOpen = "0";
+    },
+    easeInOut
+  );
+}
+
 renderer.domElement.addEventListener("click", (e) => {
   if (busy || anyOverlayOpen()) return;
   const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
@@ -2163,10 +2319,7 @@ renderer.domElement.addEventListener("click", (e) => {
     sitAndOpenReading("conversations", null);
   } else if (data.kind === "panelRoom") {
     AudioFX.chime();
-    const camPos = new THREE.Vector3(data.side * (HALL_W / 2 - 4.2), GALLERY_Y + 1.65, data.z);
-    const camTgt = new THREE.Vector3(data.side * (HALL_W / 2 - 0.1), GALLERY_Y + 1.6, data.z);
-    goToPreset(null, { pos: camPos, target: camTgt });
-    openWithFade(() => openPanelRoom(data.panelId, data.historyIndex || 0));
+    enterPanelThroughDoor(data);
   } else if (data.kind === "librarianOffice") {
     AudioFX.chime();
     goToPreset(null, {
@@ -2239,7 +2392,7 @@ function flyBookToReadingChair(hit, data) {
         () => {
           scene.remove(grp);
           busy = false;
-          openReading(data.shelfId, data.entryId || null, data.entryIndex ?? 0);
+          openReading(data.shelfId, data.entryId || null, data.entryIndex ?? 0, data.entryPage || 1);
         },
         easeOut
       );
@@ -2265,6 +2418,7 @@ function openWithFade(fn) {
 
 /* ------------------------------- overlays & dock --------------------------- */
 function closeOverlays() {
+  closeActiveDoor();
   const wasReading = $("#reading").classList.contains("on");
   document.querySelectorAll(".overlay.on").forEach((o) => o.classList.remove("on"));
   document.body.classList.remove("overlay-open");
@@ -2530,29 +2684,39 @@ const state = {
   panelDoorMeshes: new Map(), // F1: panelId -> { door, plate, stateDot }
 };
 
+async function fetchShelfVolumes(shelf) {
+  // The API permits 200 records per page. Follow every page so a large real
+  // shelf never gains duplicate books merely to fill the available space.
+  const first = await getJSON(`/api/shelves/${shelf.id}/entries?limit=200&page=1`);
+  const docs = [first];
+  const remaining = [];
+  for (let page = 2; page <= (first.pages || 1); page++) {
+    remaining.push(getJSON(`/api/shelves/${shelf.id}/entries?limit=200&page=${page}`));
+  }
+  docs.push(...(await Promise.all(remaining)));
+  const entries = docs.flatMap((doc) => doc.entries || []);
+  return entries.map((entry, i) => ({
+    entry,
+    page: Math.floor(i / 20) + 1, // the reading spread uses twenty volumes per page
+    index: i % 20,
+  }));
+}
+
 async function loadShelvesAndPopulateBooks() {
   try {
     const d = await getJSON("/api/shelves");
     state.shelves = d.shelves || d || [];
-    // Prefetch first entries per shelf so every book on the 1F freestanding bookshelves has a real book title!
-    await Promise.all(
-      state.shelves.map(async (sh) => {
-        const slots = shelfBookSlots.get(sh.id);
-        if (!slots || !slots.length) return;
+    const bundles = await Promise.all(
+      state.shelves.map(async (shelf) => {
         try {
-          const ed = await getJSON(`/api/shelves/${sh.id}/entries?limit=24&page=1`);
-          const entries = ed.entries || [];
-          slots.forEach((slot, i) => {
-            if (!entries.length) return;
-            const entry = entries[i % entries.length];
-            slot.mesh.userData.interact.entryId = entry.id;
-            slot.mesh.userData.interact.entryIndex = i % entries.length;
-            slot.mesh.userData.interact.entryTitle = folioTitle(entry);
-            slot.mesh.userData.tip = `${folioTitle(entry)} (${sh.name || sh.label || sh.id})`;
-          });
-        } catch {}
+          return { shelf, volumes: await fetchShelfVolumes(shelf) };
+        } catch (e) {
+          console.warn(`shelf ${shelf.id}`, e);
+          return { shelf, volumes: [] };
+        }
       })
     );
+    buildFirstFloorStacks(bundles);
   } catch (e) {
     console.warn("shelves", e);
   }
@@ -2562,10 +2726,10 @@ function shelfMeta(id) {
   return state.shelves.find((s) => s.id === id) || { id, name: id };
 }
 
-async function openReading(shelfId, targetEntryId = null, targetIdx = 0) {
+async function openReading(shelfId, targetEntryId = null, targetIdx = 0, targetPage = 1) {
   clearHoverTip();
   state.shelf = shelfMeta(shelfId);
-  state.shelfPage = 1;
+  state.shelfPage = Math.max(1, targetPage || 1);
   state.shelfQuery = "";
   $("#shelfSearch").value = "";
   $("#readingShelfLabel").textContent = (state.shelf.name || state.shelf.label || shelfId).toUpperCase();
@@ -2738,7 +2902,19 @@ $("#shelfSearch").addEventListener("keydown", (e) => {
 async function loadPanelsAndBuildGallery() {
   try {
     const panels = await getJSON("/api/panels");
-    state.panels = Array.isArray(panels) ? panels : [];
+    const configured = Array.isArray(panels) ? panels : [];
+    state.panels = await Promise.all(
+      configured.map(async (panel) => {
+        try {
+          const d = await getJSON(`/api/panel/${encodeURIComponent(panel.id)}/activity?limit=50`);
+          const historyEvents = Array.isArray(d) ? d : d.events || d.items || [];
+          return { ...panel, historyEvents };
+        } catch (e) {
+          console.warn(`panel history ${panel.id}`, e);
+          return { ...panel, historyEvents: [] };
+        }
+      })
+    );
     buildSecondFloorAlternatingBays(state.panels);
   } catch (e) {
     console.warn("panels", e);
