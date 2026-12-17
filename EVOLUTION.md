@@ -104,11 +104,11 @@ writes, and upgrades that compound.
   natural follow-on now that A1 has shipped. (Shipped with A2 in L-05: the
   trigger rules *are* A2's mechanism.)
 - [x] **A9 — Heartbeat observability in the scene.** A living pulse orb floats above the Librarian's Office threshold — breathing core (icosahedron), outer shell, rotating halo ring, and 16-particle burst on each beat. Color and rhythm reflect real /api/heartbeat state: phase (idle/managing/deep), interval, last/next beat timing. Polls every 2s; triggers visual burst on new beats. (Shipped in L-17 / 2a24fcb.)
-- [ ] **A10 — Restart-aware pulse continuity.** Discovered in L-05: the first
+- [x] **A10 — Restart-aware pulse continuity.** Discovered in L-05: the first
   beat after a restart has no `prev_state`, so a state change *across* a
   restart files no transition claim. On the first beat, compare against the
   last active pulse-state claim on the ledger and file the transition if the
-  state drifted while the library was down.
+  state drifted while the library was down. (Shipped in L-18 / bc803f6.)
 
 ### Functionality
 - [ ] **F1 — Panel rooms feel real.** Room shows panel state (running/idle/
@@ -423,3 +423,4 @@ Deferred (deliberate, with reasons):
 - 2026-12-17 01:45 — A11 idle initiative fix — shipped (598e8eb): rate limit (1 hour min between idle folios), quality gate (topics require concrete deliverable: file, fix, folio, code), low-value beats demoted to TRACES shelf instead of folios, agenda returns empty when ledger has no real material → queue.select stays silent. Voice/Kokoro operational: audio.cpp server on :8199, af_heart+am_adam blend at 0.9 speed, TTS verified end-to-end. In-process mesh hub mounted at /api/mesh/ws, Jarvis bridge connects on startup, external Tailscale room dependency removed. All V0/V2 features live: 3D hall axis with Librarian's Office, folio volumes with manuscript↔archive toggle. Next: Librarian aliveness & continuity (soul loop writes real notes, continuity survives restarts, morning letter deepens).
 - 2026-12-17 07:35 — A9 heartbeat observability in the scene — shipped (85ccd3c): pulse ledger added to the Librarian's office showing current state, last beat time, pulse interval, beat count, memory writes, state transition timeline, and interval sparkline (last 8 beats). Live at :8765, health ok, API verified: /api/heartbeat, /api/jarvis/chat, /api/shelves/conversations/entries, /api/panel/voice/run, /api/jarvis/status all pass. Next: A10 restart-aware pulse continuity or F1 panel rooms feel real.
 - 2026-12-17 08:15 — M1 atmosphere pass + A9 living pulse orb — shipped (2a24fcb): dust motes (600, per-mote velocity), multi-octave candle flicker (desk, chandeliers, hearth), fireplace ember pulse (3.2Hz), rain on tall windows (procedural canvas, activates near rear wall), heartbeat pulse orb in Librarian's Office (breathing core + shell + halo ring + 16-particle burst, synced to /api/heartbeat: phase/idle/managing/deep, interval, beat timing, polls 2s). All live at :8765, health ok. Next: A10 restart-aware pulse continuity or F1 panel rooms feel real.
+- 2026-12-17 08:45 — A10 restart-aware pulse continuity — shipped (bc803f6): heartbeat reads last pulse-state claim from ledger on start; if state drifted while library was down (e.g. was tending, now idle), first beat records the transition. Verified: ledger has pulse-state claims (last: tending→idle Dec 16), restart with different state would fire transition. All live at :8765, health ok. Next: F1 panel rooms feel real.
