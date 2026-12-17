@@ -6,6 +6,7 @@ and stalling the queue forever. Job deadlines are swept here (queued jobs
 past deadline expire rather than executing on stale instructions), and
 terminal jobs are pruned by the store's retention policy.
 """
+import json
 import os
 import threading
 import time
@@ -14,7 +15,7 @@ import uuid
 from pathlib import Path
 from jobs import JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES
 from . import gpu_broker
-from .idle import agenda
+from .idle import agenda, should_demote_to_traces
 from .heartbeat import Heartbeat
 from .verification import VerificationQueue
 from . import audits
@@ -208,6 +209,13 @@ class Desk:
                 except Exception:
                     traceback.print_exc()
                     return None
+                if not text or not str(text).strip():
+                    # No real material in the ledger — silence beats filler
+                    # (rule 4). Re-arm the interval instead of spinning.
+                    self.next_idle = time.time() + self.interval
+                    return None
+                # A11: agenda() already enforces rate limit and quality gate.
+                # If it returns non-empty, the idle initiative has earned its folio.
                 return self.enqueue(text, "idle")
 
     def loop(self):
@@ -303,9 +311,31 @@ class Desk:
         with self.cv:
             try:
                 (self.store.complete if ok else self.store.fail)(jid, result)
+                # A11: Demote low-value idle results to TRACES shelf instead of folios
+                if ok and job.get("owner") == "idle" and should_demote_to_traces(result):
+                    # Mark the folio for TRACES demotion — the ledger entry
+                    # will be moved by the shelf compiler on next consolidation.
+                    # For now, we log it; the consolidation pass handles the move.
+                    self._log_traces_demotion(jid, result)
             except Exception:
                 traceback.print_exc()
             self.running, self.phase = None, "Ready"
             self.next_idle = time.time() + self.interval
             self.cv.notify_all()
         return True
+
+    def _log_traces_demotion(self, job_id: str, result: dict):
+        """Log that an idle job was demoted to TRACES for audit trail."""
+        try:
+            base = Path(self.lib.memory.storage_dir)
+            traces_log = base / "traces_demotions.jsonl"
+            entry = {
+                "job_id": job_id,
+                "timestamp": time.time(),
+                "reason": "A11 quality gate: no concrete deliverable produced",
+                "result_preview": str(result.get("final_answer", ""))[:200]
+            }
+            with open(traces_log, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry) + "\n")
+        except Exception:
+            pass  # Non-fatal; audit trail only

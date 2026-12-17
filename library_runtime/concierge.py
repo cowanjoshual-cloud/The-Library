@@ -106,6 +106,44 @@ def _trace(panel, action, explanation, output, inputs=None):
             "input_data": inputs or {}, "output_data": output}
 
 
+def _remember(desk, owner, question, answer, degraded=False):
+    """File a real conversation into the ledger as a folio.
+
+    A conversation that is never written is a conversation that never
+    happened — the ledger is the library's only memory.
+    Best effort: a ledger failure must never lose or break the answer.
+    """
+    try:
+        lib = getattr(desk, "lib", None)
+        memory = getattr(lib, "memory", None)
+        if memory is None or not hasattr(memory, "create_entry"):
+            return None
+        entry = memory.create_entry(
+            user_prompt=question[:2000],
+            session_id=f"{owner}-chat",
+            session_name="Conversation",
+            title=f"Conversation with the operator ({owner}): {question.strip()[:60]}",
+        )
+        entry.add_step(
+            panel_id=owner,
+            action="chat",
+            input_data={"question": question[:2000]},
+            functioning_explanation=(
+                "The local model did not answer after two tries; the "
+                "fallback was recorded as degraded."
+                if degraded else
+                f"{owner.capitalize()} answered the conversation directly."
+            ),
+            output_data={"answer": answer[:4000]},
+        )
+        entry.complete(answer[:4000], tags=[f"{owner}-conversation"])
+        if degraded:
+            entry.status = "degraded"
+        return memory.save_entry(entry)
+    except Exception:
+        return None
+
+
 def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct=False):
     if text and text.strip() and hasattr(desk, "note_access"):
         desk.note_access()
@@ -132,6 +170,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                           "answer this moment — try me again shortly.")
             HISTORY["librarian"].extend(("User: " + text[:400],
                                          "Librarian: " + answer[:400]))
+            _remember(desk, "librarian", text, answer, degraded=degraded)
         # Honesty rule: the trace must not claim a real answer when the
         # model never produced one — a fallback reported as "answered
         # directly (local model)" is the library lying to itself.
@@ -200,6 +239,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 answer = ("I couldn't reach my voice lane or my local model "
                           "just now — try me again shortly.")
         HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + answer[:400]))
+        _remember(desk, owner, text, answer)
     return {"final_answer": answer,
             "panel_trace": [_trace("jarvis", "chat",
                                    "Jarvis answered on the conversation lane (no panel dispatched).",
