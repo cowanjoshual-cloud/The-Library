@@ -1,0 +1,487 @@
+from pathlib import Path
+import pytest
+from librarian import TheLibrarian
+from main import TheLibrary
+from library_runtime import director, models, specialists, theme, concierge
+from library_runtime.queue import Desk
+from library_runtime.mesh import addressed
+from library_runtime.plugins import editable, install
+from library_runtime.tools import success
+import hot_panels
+
+
+@pytest.fixture
+def desk(tmp_path, monkeypatch):
+    monkeypatch.setattr(TheLibrarian, "start_background", lambda *_: None)
+    monkeypatch.setattr(TheLibrarian, "schedule_maintenance", lambda *_: None)
+    monkeypatch.setattr(hot_panels, "LIVE_DIR", str(tmp_path / "panels"))
+    monkeypatch.setenv("LIBRARY_OPEN_ACCESS", "1")  # test-world opt-in, as the host service sets
+    monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL", "lead")
+    monkeypatch.setenv("LIBRARY_CODING_MODEL", "worker")
+    monkeypatch.setenv("LIBRARY_REVIEWER_MODEL", "check")
+    desk = Desk(TheLibrary(str(tmp_path)))
+    desk.note_access()  # test-world: the user has already accessed the Library
+    return desk
+
+
+def run(desk, text):
+    return desk.lib.process_input("test", text, directed=True)
+
+
+def script(monkeypatch, choices, actions):
+    def ask(*args):
+        return choices.pop(0)
+    monkeypatch.setattr(director, "ask", ask)
+    monkeypatch.setattr(director, "ask_brain", ask)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: actions.pop(0))
+
+
+def test_no_premature_success_and_independent_verification(desk, monkeypatch):
+    decisions = [{"decision":"accept","report":"unsupported"},
+                 {"decision":"dispatch","panel":"coding","task":"read file"},
+                 {"decision":"accept","report":"still unsupported"},
+                 {"decision":"retry","panel":"coding","task":"try again"},
+                 {"decision":"verify","panel":"reviewer","task":"check"},
+                 {"decision":"accept","report":"verified"}]
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    events = [{"tool":"file_read","args":{"path":str(sample)+"-missing"}},
+              {"tool":"file_read","args":{"path":str(sample)}},
+              {"tool":"assessment","args":{"finding":"matches"}}]
+    script(monkeypatch, decisions, events)
+    result = run(desk, "read and verify the sample")
+    assert result["final_answer"] == "verified"
+    assert not decisions and not events
+    steps = result["panel_trace"]
+    assert [s["output_data"]["ok"] for s in steps if s["action"] == "evidence"] == [False, True, True]
+    assert [s["output_data"]["model"] for s in steps if s["action"]=="dispatch"] == ["worker","worker","check"]
+    assert Path(result["markdown_path"]).is_file()
+
+
+def test_style_appears_only_after_review(desk, monkeypatch):
+    script(monkeypatch,[{"decision":"dispatch","panel":"coding","task":"set font"},
+                        {"decision":"blocked","report":"wrong value"}],[])
+    monkeypatch.setattr("library_runtime.models.ask",lambda *a: {"chatSize": 23})
+    assert run(desk,"make the chat font 22px")["status"] == "failed"
+    assert not theme.Theme(desk.lib).path.exists()
+    script(monkeypatch,[{"decision":"dispatch","panel":"coding","task":"set font"},
+                        {"decision":"accept","report":"changed"}],[])
+    assert run(desk,"make the chat font 23px")["status"] == "success"
+    assert theme.Theme(desk.lib).read()["chatSize"] == 23
+
+
+@pytest.mark.parametrize("out", [{"status":"timeout"},{"error":"failed"},{"exit_code":1},
+                                  {"status":"success","data":{"error":"offline"}},{}])
+def test_tool_failure_cannot_be_approved(out):
+    assert not success(out)
+
+
+def test_jarvis_stays_available_and_deduplicates_delivery(desk, monkeypatch):
+    monkeypatch.setattr(concierge, 'chat', lambda text, emit: 'Hi from Google')
+    a=concierge.respond(desk,"/work Read /etc/hostname","mesh","same-id")
+    b=concierge.respond(desk,"/work Read /etc/hostname","mesh","same-id")
+    assert a==b and len(desk.jobs()) == 1
+    assert "job" not in concierge.respond(desk,"hello")
+    assert Desk(desk.lib).select()["id"] == a["job"]
+
+
+def test_idle_work_is_persistent_and_yields_to_user(desk):
+    from library_runtime import letters as _letters
+    # Shared module desk: clear any unanswered letters from earlier tests so
+    # the mailbox trigger (operator patch 2026-12-14) doesn't enqueue a
+    # jarvis reply job ahead of the idle agenda this test measures.
+    _letters.archive(ids=[l["id"] for l in _letters.all_letters()])
+    desk.interval=10
+    desk.pause(True)
+    desk.next_idle=0
+    assert desk.select() is None
+    desk.pause(False)
+    assert desk.select()["owner"]=="idle"
+    desk.enqueue("Priority work")
+    assert desk.select()["owner"]=="jarvis"
+
+
+def test_room_only_direct():
+    message=dict(type="request",source_target="Jarvis",target="Jarvis",body="hello",id="a")
+    assert addressed(message,"Jarvis")
+    assert not addressed({**message, "source_target":"@all"},"Jarvis")
+    assert not addressed({**message, "mode":"consult"},"Jarvis")
+
+
+def test_hotload_and_failed_build_preserve_last_panel(desk):
+    source=editable(desk.lib,"terminal")
+    assert install(desk.lib,"terminal",source)["applied"]
+    active=desk.lib.panel_registry.get("terminal")
+    assert not install(desk.lib,"terminal","x=42")["ok"]
+    assert hot_panels.read_source("terminal")==source
+    assert desk.lib.panel_registry.get("terminal") is active
+
+
+class _NoCatalog:
+    pass
+
+
+def test_brain_failover_second_hop_answers(monkeypatch):
+    monkeypatch.setenv("LIBRARY_BRAIN_FAILOVER", "backup")
+    seen = []
+
+    def fake_ask(lib, model, prompt, limit=500, structured=True):
+        seen.append(model)
+        if model == "lead":
+            raise RuntimeError("connection refused")
+        return {"decision": "accept", "report": "ok"}
+
+    monkeypatch.setattr(models, "ask", fake_ask)
+    out = models.ask_brain(_NoCatalog(), "lead", "decide")
+    assert out["decision"] == "accept"
+    assert seen == ["lead", "backup"]
+    assert out["_failover"] == [{"hop": "gateway:lead", "error": "connection refused"}]
+
+
+def test_brain_chain_exhausted_lists_every_hop(monkeypatch):
+    monkeypatch.delenv("LIBRARY_BRAIN_FAILOVER", raising=False)
+
+    def fake_ask(lib, model, prompt, limit=500, structured=True):
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(models, "ask", fake_ask)
+    with pytest.raises(models.BrainChainExhausted) as exc:
+        models.ask_brain(_NoCatalog(), "lead", "decide")
+    assert exc.value.attempts == [{"hop": "gateway:lead", "error": "connection refused"}]
+
+
+def test_brain_chain_covers_provider_and_peer_hops(monkeypatch):
+    import time as _t
+    import types
+    import library_runtime.provider_http as ph
+    import library_runtime.mesh as mesh
+    row = {"provider": "groq", "model": "groq-test", "state": "candidate",
+           "tested": _t.time(), "retry": 0, "remaining": 5,
+           "passes": ["a", "b", "c"], "ms": 100}
+    peer = {"state": "Connected peer", "model": "ChatGPT-Work"}
+    cat = types.SimpleNamespace(
+        catalog=types.SimpleNamespace(snapshot=lambda: {
+            "models": {"groq-test": row, "peer": peer}}))
+
+    monkeypatch.setenv("LIBRARY_BRAIN_FAILOVER", "backup")
+    seen = []
+
+    def fake_ask(lib, model, prompt, limit=500, structured=True):
+        seen.append("gateway:" + model)
+        raise RuntimeError("down")
+
+    def ok_generate(r, prompt, limits, length=1800):
+        seen.append("provider:" + r["model"])
+        return '{"decision": "blocked", "report": "provider hop"}'
+
+    def bad_generate(r, prompt, limits, length=1800):
+        seen.append("provider:" + r["model"])
+        raise RuntimeError("quota")
+
+    def fake_delegate(target, task, timeout=300):
+        seen.append("peer:" + target)
+        return {"result": '{"decision": "blocked", "report": "peer hop"}'}
+
+    monkeypatch.setattr(models, "ask", fake_ask)
+    monkeypatch.setattr(mesh, "delegate", fake_delegate)
+    monkeypatch.setattr(ph, "generate", ok_generate)
+    out = models.ask_brain(cat, "lead", "decide")
+    assert seen == ["gateway:lead", "gateway:backup", "provider:groq-test"]
+    assert out["report"] == "provider hop"
+    assert [a["hop"] for a in out["_failover"]] == ["gateway:lead", "gateway:backup"]
+    monkeypatch.setattr(ph, "generate", bad_generate)
+    out2 = models.ask_brain(cat, "lead", "decide")
+    assert seen[-1] == "peer:ChatGPT-Work"
+    assert out2["report"] == "peer hop"
+
+
+def test_director_self_accepts_when_brain_dies(desk, monkeypatch):
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+        raise director.BrainChainExhausted([{"hop": "gateway:lead", "error": "down"}])
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask",
+                        lambda *a, **k: {"tool": "file_read", "args": {"path": str(sample)}})
+    result = run(desk, "read the sample")
+    assert result["status"] == "success"
+    assert "accepted this itself" in result["final_answer"]
+    assert "coding/file_read" in result["final_answer"]
+    assert len(calls) == 3  # dispatch, blip retry, self-accept
+
+
+def test_director_stops_itself_without_evidence(desk, monkeypatch):
+    calls = []
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        raise director.BrainChainExhausted([{"hop": "gateway:lead", "error": "down"}])
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    result = run(desk, "do something")
+    assert result["status"] == "failed"
+    assert "stopped itself" in result["final_answer"]
+    assert "every review model was unreachable" in result["final_answer"]
+    assert len(calls) == 2  # decisive stop, not ten rounds of hints
+
+
+def test_repeated_rejected_accept_stops_decisively(desk, monkeypatch):
+    """A model that keeps proposing accept against the evidence gate is
+    stuck, not working: 3 rejects stop the loop with a diagnostic instead
+    of burning every round (observed live 2026-12-14 — missing sqlite3
+    CLI failed the only evidence row, 9 rejected accepts burned all rounds).
+    """
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(Path(desk.lib.base_dir) / "missing")}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            return {"decision": "dispatch", "panel": "coding", "task": "read missing"}
+        return {"decision": "accept", "report": "all verified"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the missing sample")
+    assert result["status"] == "failed"
+    assert "proposed acceptance 3 times" in result["final_answer"]
+    assert len(calls) == 4  # dispatch, 3 rejects, decisive stop
+
+
+def test_repeated_identical_evidence_is_counted(desk, monkeypatch):
+    """Identical evidence rows (same tool, same result) are not new work;
+    the repeat counter shows on the evidence row."""
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(sample)}},
+              {"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+        return {"decision": "accept", "report": "verified"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the sample twice")
+    assert result["status"] == "success"
+    steps = result["panel_trace"]
+    evidences = [s["output_data"] for s in steps if s["action"] == "evidence"]
+    assert len(evidences) == 2
+    assert evidences[0]["ok"] and evidences[1]["ok"]
+    assert evidences[1].get("repeat") == 2
+
+
+def test_round_exhaustion_with_evidence_self_review_accepts(desk, monkeypatch):
+    """Rounds run out AFTER concrete successful evidence: one final Librarian
+    self-review decides on that evidence (no new dispatch) instead of the
+    preset 'Review limit reached' hard-fail discarding finished work."""
+    monkeypatch.setenv("LIBRARY_REVIEW_ROUNDS", "2")
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(sample)}},
+              {"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+        return {"decision": "accept", "report": "verified on final review"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the sample")
+    assert result["status"] == "success"
+    assert "verified on final review" in result["final_answer"]
+    assert "coding/file_read" in result["final_answer"]
+    assert result["final_answer"] != "Review limit reached. Work was not accepted."
+    assert len(calls) == 3  # 2 dispatch rounds + 1 final self-review
+
+
+def test_round_exhaustion_without_evidence_blocks_specifically(desk, monkeypatch):
+    """Rounds run out with only failed evidence: block with the specific gap,
+    never the preset string, and no extra brain call is burned."""
+    monkeypatch.setenv("LIBRARY_REVIEW_ROUNDS", "2")
+    calls = []
+    missing = str(Path(desk.lib.base_dir) / "missing")
+    events = [{"tool": "file_read", "args": {"path": missing}},
+              {"tool": "file_read", "args": {"path": missing}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        return {"decision": "dispatch", "panel": "coding", "task": "read missing"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the missing sample")
+    assert result["status"] == "failed"
+    assert "no concrete successful evidence" in result["final_answer"]
+    assert "Review limit reached. Work was not accepted." not in result["final_answer"]
+    assert len(calls) == 2
+
+
+def test_round_exhaustion_readonly_evidence_blocks_change_goal(desk, monkeypatch):
+    """Operator patch 2026-12-14: exhaustion with ONLY read evidence on a
+    goal that demands a change blocks specifically (no edit/test deliverable
+    was evidenced) instead of false-accepting a file-read summary. The
+    self-review brain is not even consulted."""
+    monkeypatch.setenv("LIBRARY_REVIEW_ROUNDS", "2")
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(sample)}},
+              {"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "Fix the sample implementation")
+    assert result["status"] == "failed"
+    assert "exploratory" in result["final_answer"]
+    assert "Review limit reached. Work was not accepted." not in result["final_answer"]
+    assert len(calls) == 2  # deterministic block, no self-review call burned
+
+
+def test_final_self_review_survives_dead_brain_chain(desk, monkeypatch):
+    """Brain chain dies AT the final self-review: still ends in a decision on
+    the evidence, never a hard-fail."""
+    monkeypatch.setenv("LIBRARY_REVIEW_ROUNDS", "2")
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("result")
+    calls = []
+    events = [{"tool": "file_read", "args": {"path": str(sample)}},
+              {"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return {"decision": "dispatch", "panel": "coding", "task": "read sample"}
+        raise director.BrainChainExhausted(
+            [{"hop": "gateway:lead", "error": "down"}])
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the sample")
+    assert result["status"] == "success"
+    assert "Evidence:" in result["final_answer"]
+    assert "coding/file_read" in result["final_answer"]
+    assert len(calls) == 3
+
+
+def test_mailbox_uses_reply_action_not_generic_review(desk, monkeypatch):
+    from library_runtime import letters, unsloth
+    monkeypatch.setenv("LIBRARY_HOME", desk.lib.base_dir)
+    monkeypatch.setenv("LIBRARY_LETTERS_TELEGRAM", "1")
+    monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "other-room")
+    monkeypatch.setattr(unsloth, "ready", lambda: (True, "test local model"))
+    monkeypatch.setattr(models, "ask_brain", lambda *a, **k: pytest.fail("no cloud failover"))
+    monkeypatch.setattr(desk.lib, "process_input", lambda *a, **k: pytest.fail("no generic review"))
+    monkeypatch.setattr(letters, "_mesh_post", lambda *a: pytest.fail("no room post"))
+    calls = []
+
+    def answer(lib, model, prompt, limit, structured):
+        calls.append(prompt)
+        assert "Your local test letter" in prompt
+        assert "Different sender's private letter" not in prompt
+        return "I received your letter."
+
+    monkeypatch.setattr(models, "ask", answer)
+    first = letters.create("Josh", "Librarian", "Your local test letter")
+    desk._mailbox_reply_job([])
+    other = letters.create("Visitor", "Librarian", "Different sender's private letter")
+    assert desk._loop_once()
+    assert len(calls) == 1
+    assert desk.jobs()[0]["status"] == "done"
+    stored = letters.load(first["id"])
+    reply = letters.load(stored["replied_by"])
+    assert reply["body"] == "I received your letter."
+    assert reply["to"] == "Josh"
+    assert reply["delivered"]["desktop"]
+    assert not letters.load(other["id"]).get("replied_by")
+
+
+def test_automatic_reply_model_failure_leaves_letter_pending(desk, monkeypatch):
+    from library_runtime import letters, unsloth
+    monkeypatch.setenv("LIBRARY_HOME", desk.lib.base_dir)
+    monkeypatch.setattr(unsloth, "ready", lambda: (True, "test local model"))
+    monkeypatch.setattr(models, "ask_brain", lambda *a, **k: pytest.fail("no cloud fallback"))
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("backend down")
+
+    monkeypatch.setattr(models, "ask", unavailable)
+    first = letters.create("Josh", "Librarian", "Your local test letter")
+    desk._mailbox_reply_job([])
+    assert desk._loop_once()
+    assert desk.jobs()[0]["status"] == "failed"
+    assert "remain pending" in desk.jobs()[0]["result"]["final_answer"]
+    assert not letters.load(first["id"]).get("replied_by")
+    assert len(letters.all_letters()) == 1
+@pytest.mark.parametrize("question", [
+    "Check my wording", "What happened today?", "Show me how to write a poem",
+    "Can I ask the Librarian to verify it?", "What do you think of https://example.test?",
+    "/chat Ask the Librarian to write this", "What does the Librarian do?",
+])
+def test_ordinary_jarvis_chat_never_enqueues(desk, monkeypatch, question):
+    monkeypatch.setattr(concierge, "chat", lambda *_: "Here's my answer.")
+    res = concierge.respond(desk, question, force=question.startswith("/chat"))
+    assert res["final_answer"] == "Here's my answer."
+    assert "job" not in res and not desk.jobs()
+
+
+def test_jarvis_discards_handoff_text_and_audio_without_a_job(desk, monkeypatch):
+    turns = iter([("I'll tell the Librarian.", "bad"), ("Here is my answer.", "good")])
+
+    def chat(prompt, emit):
+        answer, pcm = next(turns)
+        emit({"pcm": pcm})
+        return answer
+
+    monkeypatch.setattr(concierge, "chat", chat)
+    audio = []
+    res = concierge.respond(desk, "Hello", emit=audio.append)
+    assert res["final_answer"] == "Here is my answer."
+    assert audio == [{"pcm": "good"}]
+    assert not desk.jobs()
+
+
+def test_jarvis_never_enqueues_even_when_model_keeps_saying_work(desk, monkeypatch):
+    monkeypatch.setattr(concierge, "chat", lambda *_: "WORK")
+    res = concierge.respond(desk, "Investigate this idea")
+    assert "couldn't generate a direct reply" in res["final_answer"]
+    assert not desk.jobs()
+
+
+def test_jarvis_web_endpoint_chat_and_explicit_assignment(desk, monkeypatch):
+    from fastapi.testclient import TestClient
+    from library_runtime.api import create
+
+    monkeypatch.setattr(concierge, "chat", lambda *_: "I can answer that.")
+    app = create(desk.lib)
+    client = TestClient(app)
+    for flag in (False, "false"):
+        response = client.post("/api/jarvis", json={"input": "Check this wording", "work": flag})
+        assert response.status_code == 200
+        assert response.json()["final_answer"] == "I can answer that."
+        assert "job" not in response.json()
+    for request in (
+        {"input": "Read the sample", "work": True},
+        {"input": "/work Read the sample"},
+        {"input": "Could you ask the Librarian to read the sample?"},
+    ):
+        response = client.post("/api/jarvis", json=request)
+        assert response.status_code == 200
+        assert response.json()["job"]
+    assert len(app.state.desk.jobs()) == 3
