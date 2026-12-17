@@ -51,7 +51,11 @@ def make_desk(tmp_path, ledger=None, **kw):
     desk = FakeDesk(FakeLib(tmp_path, ledger=ledger))
     for k, v in kw.items():
         setattr(desk, k, v)
-    return Heartbeat(desk, beat_path=tmp_path / "heartbeat.jsonl")
+    hb = Heartbeat(desk, beat_path=tmp_path / "heartbeat.jsonl")
+    # X4 hysteresis is OFF in the mechanics tests by default (a single differing
+    # beat transitions, as before); the dedicated hysteresis test enables it.
+    hb.confirm_beats = 1
+    return hb
 
 
 # --------------------------------------------------------------- derivation
@@ -135,6 +139,32 @@ def test_status_counts_transitions(tmp_path):
     assert st["transitions"][-1] == {"ts": pytest.approx(st["transitions"][-1]["ts"], abs=5),
                                      "from": "idle", "to": "tending", "beat": 2}
     assert len(st["recent"]) >= 1
+
+
+def test_hysteresis_requires_consecutive_beats(tmp_path):
+    """X4: a state change must persist ``confirm_beats`` consecutive beats before
+    it is declared (a pulse-state claim filed), so one-beat flaps never pollute
+    the ledger. 33 transitions / 43 pulse claims on 2026-12-17 were mostly flaps.
+    """
+    ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
+    hb = make_desk(tmp_path, ledger=ledger)
+    hb.confirm_beats = 3
+    hb.beat()  # beat 1: idle, committed
+    hb.desk.running = "job-1"
+    hb.desk.phase = "Deep consolidation pass"
+    hb.beat()  # beat 2: deep candidate, pending 1/3 — NOT declared
+    assert hb.status()["transitions"] == []
+    assert ledger.list(status="active") == []
+    assert hb.status()["state"] == "idle"  # committed state unchanged
+    hb.beat()  # beat 3: deep candidate, pending 2/3 — NOT declared
+    assert hb.status()["transitions"] == []
+    hb.beat()  # beat 4: deep confirmed (3 consecutive) — declared + claim filed
+    assert len(hb.status()["transitions"]) == 1
+    active = ledger.list(status="active")
+    assert len(active) == 1
+    assert active[0]["claim_key"] == PULSE_CLAIM_KEY
+    assert "pulse turned from idle to deep" in active[0]["content"]
+    assert hb.status()["state"] == "deep"
 
 
 def test_thread_starts_stops_and_beats(tmp_path):

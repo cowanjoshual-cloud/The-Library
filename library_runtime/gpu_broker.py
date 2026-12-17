@@ -370,14 +370,21 @@ class GpuBroker:
                  or "")
         # The loaded model's identity comes from the fast /v1/status snapshot
         # already read above (~0.02s); /v1/models (8-15s under load, 2026-12-17)
-        # is only fetched for a model that is not the loaded one.
+        # is only fetched for a model that is not the loaded one. The snapshot
+        # carries quant/context for the live Studio build, but a field it omits
+        # is backfilled from the TTL-cached listing so attestation never loses
+        # identity data (and the cached listing costs nothing on repeat calls).
         known = list(studio.get("loaded") or studio.get("serving") or [])
-        if model and model in known:
-            row = {"quant": studio.get("gguf_variant"),
-                   "context_length": studio.get("context_length")}
-        else:
-            row = next((m for m in _model_listing().get("data", [])
-                        if m.get("id") == model), {})
+        row = {"quant": studio.get("gguf_variant"),
+               "context_length": studio.get("context_length")}
+        need_listing = (not model or model not in known
+                        or row["quant"] is None or row["context_length"] is None)
+        if need_listing:
+            listed = next((m for m in _model_listing().get("data", [])
+                           if m.get("id") == model), None)
+            if listed:
+                row["quant"] = listed.get("quant") or row["quant"]
+                row["context_length"] = listed.get("context_length") or row["context_length"]
         loaded = model in (studio.get("loaded") or [])
         template = studio.get("chat_template") or ""
         now = time.time()

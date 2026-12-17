@@ -95,14 +95,16 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
     cache_key = f"compatible_models:{base}"
     if not refresh and _cache_fresh(cache_key, _settings.model_list_ttl_s()):
         return list(_cache[cache_key])
-    # Failure backoff: after a failed discovery, stay quiet for the window and
-    # serve the last good catalog rather than paying 2x12s per caller again.
+    # Failure backoff: after a failed discovery, serve the last GOOD catalog for
+    # the backoff window instead of paying 2x12s per caller again. Only when
+    # there is a good catalog to serve — with none, fall through and probe, since
+    # returning empty is the 2026-12-16 bug this whole path exists to prevent
+    # (test_empty_discovery_is_not_cached).
     failed_at = _last_failure_at.get(cache_key, 0.0)
     if failed_at and not refresh and (time.time() - failed_at) < _FAILURE_BACKOFF_S:
         stale = _stale_list(cache_key)
         if stale:
             return stale
-        return []
     headers = {}
     key = compatible_api_key()
     if key:

@@ -46,8 +46,14 @@ from typing import Any, Dict, List, Optional
 
 from .continuity import Continuity
 
+# Phase-name classification. "Testing models and assigning panels" (the
+# catalog audit phase, 91 beats today) matched NEITHER regex, so the pulse
+# derived "idle" while the Librarian was demonstrably working — the biggest
+# single source of the 33 flapping transitions on 2026-12-17. Every phase the
+# Desk actually sets must classify; anything unmatched falls back to tending
+# rather than being silently read as quiet.
 DEEP_RE = re.compile(r"deep|consolidat|compil|research|index|distill|synthes", re.I)
-TENDING_RE = re.compile(r"tending|reply|letter|audit|maint|queue|dispatch|writing", re.I)
+TENDING_RE = re.compile(r"tending|reply|letter|audit|maint|queue|dispatch|writing|testing|assign|panel|review|plan|tend", re.I)
 
 STATE_INTERVALS = {
     "idle": ("LIBRARY_HEARTBEAT_IDLE", 60.0),
@@ -90,6 +96,15 @@ class Heartbeat:
         self._thread: Optional[threading.Thread] = None
         self.state = "idle"
         self.prev_state = None
+        # X4 hysteresis (2026-12-17): a raw state change used to file a pulse
+        # claim on the very first differing beat. 33 transitions across 905
+        # beats on 2026-12-17 left 43 pulse_state claims — 17% of the ledger —
+        # most of them one-beat flaps. A candidate state must now be seen on
+        # N consecutive beats (default 3) before it becomes the library's
+        # pulse; the first beat of a run records the change as pending.
+        self.pending_state: Optional[str] = None
+        self.pending_count = 0
+        self.confirm_beats = max(1, _env_int("LIBRARY_HEARTBEAT_CONFIRM_BEATS", 3))
         self.interval = _env_interval(*STATE_INTERVALS["idle"])
         self.last_beat: Optional[Dict[str, Any]] = None
         self.beat_count = 0
@@ -184,28 +199,59 @@ class Heartbeat:
     # -------------------------------------------------------------------- beat
 
     def beat(self) -> Dict[str, Any]:
-        """One pulse: read signals, derive state, choose interval, log it."""
+        """One pulse: read signals, derive state, choose interval, log it.
+
+        X4 hysteresis: the derived (observed) state must persist on
+        ``confirm_beats`` consecutive beats before it is *committed* — the state
+        the pulse declares, files a claim for, and modulates its interval by.
+        A single differing beat is tracked as pending and never files a
+        transition claim (33 transitions / 43 pulse claims on 2026-12-17 were
+        mostly one-beat flaps). ``self.state`` stays committed until confirmed;
+        the beat log still records the raw observation under ``state`` and the
+        committed state under ``committed_state`` so both stay inspectable.
+        """
         sig = self.signals()
-        state, reason = self.derive_state(sig)
-        interval = self.choose_interval(state)
+        observed, reason = self.derive_state(sig)
         now = time.time()
         with self.lock:
-            self.prev_state = self.state
-            self.state = state
-            self.interval = interval
             self.beat_count += 1
-            transition = self.prev_state is not None and self.prev_state != state
+            # Candidate tracking: a new observed state restarts the count.
+            if observed == self.pending_state:
+                self.pending_count += 1
+            else:
+                self.pending_state = observed
+                self.pending_count = 1
+            confirmed = self.pending_count >= self.confirm_beats
+            prev_committed = self.state
+            transition = (prev_committed is not None
+                          and observed != prev_committed
+                          and confirmed)
             if transition:
+                # Commit the declared state and restart candidacy from it.
+                self.state = observed
+                self.pending_state = observed
+                self.pending_count = 0
                 self._transitions.append(
-                    {"ts": now, "from": self.prev_state, "to": state, "beat": self.beat_count})
+                    {"ts": now, "from": prev_committed, "to": observed,
+                     "beat": self.beat_count})
                 self._transitions = self._transitions[-50:]
+            # The pulse rate follows the committed state, so it does not flap.
+            interval = self.choose_interval(self.state)
+            self.prev_state = prev_committed
+            self.interval = interval
             record = {
                 "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "epoch": round(now, 1),
                 "beat": self.beat_count,
-                "state": state,
-                "prev_state": self.prev_state,
+                "state": observed,
+                "committed_state": self.state,
+                "prev_state": prev_committed,
                 "transition": transition,
+                "pending_state": (self.pending_state
+                                  if (not confirmed and self.pending_state != self.state)
+                                  else None),
+                "pending_beats": self.pending_count if not confirmed else 0,
+                "confirm_beats": self.confirm_beats,
                 "interval_s": interval,
                 "next_beat_in_s": round(interval, 1),
                 "reason": reason,
@@ -418,6 +464,11 @@ class Heartbeat:
             return {
                 "state": self.state,
                 "prev_state": self.prev_state,
+                "pending_state": (self.pending_state
+                                  if (self.pending_count < self.confirm_beats
+                                      and self.pending_state != self.state)
+                                  else None),
+                "confirm_beats": self.confirm_beats,
                 "interval_s": self.interval,
                 "beat_count": self.beat_count,
                 "started_at": self.started_at,
