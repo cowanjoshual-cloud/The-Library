@@ -4,7 +4,8 @@ Actions:
 - status            mailbox counts + latest letter (desk badge data)
 - list              every letter (optionally include archived)
 - send              drop a letter in the box + side-channel delivery
-- read              mark one letter read
+- - read              mark one letter read
++ - view              open a letter as a folio page
 - reply             ONE Librarian reply covering the letters you choose —
                     letter_ids or thread_id pick the set; group=true is the
                     option to answer every unread letter at once
@@ -26,7 +27,7 @@ class LettersPanel(BasePanel):
             description="The magic mailbox: letters are folios. Threads, grouped "
                         "Librarian replies, a deepening archive that never deletes, "
                         "and the dawn morning letter.",
-            capabilities=["letter_send", "letter_list", "letter_read",
+            capabilities=["letter_send", "letter_list", "letter_view",
                           "letter_reply", "letter_archive", "morning_letter"],
         )
         self.memory = memory
@@ -64,12 +65,22 @@ class LettersPanel(BasePanel):
             letters.deliver(letter, channels=channels)
             return self._ok("send", {"letter": letter, "delivered": letter["delivered"]})
 
+        if action == "view":
+            letter_id = str(input_data.get("letter_id") or input_data.get("id") or "")
+            letters.mark_read(letter_id)  # opening a letter marks it read
+            letter = letters.load(letter_id)
+            if letter is None:
+                return self._err("view", f"No letter {letter_id}")
+            return self._ok("view", {"letter": letter})
         if action == "read":
             letter_id = str(input_data.get("letter_id") or input_data.get("id") or "")
             result = letters.mark_read(letter_id)
             if "error" in result:
                 return self._err("read", result["error"])
-            return self._ok("read", {"letter": result})
+            letter = letters.load(letter_id)
+            if letter is None:
+                return self._err("read", f"No letter {letter_id}")
+            return self._ok("view", {"letter": letter})
 
         if action == "reply":
             letter_ids = input_data.get("letter_ids")

@@ -5,15 +5,15 @@ from library_runtime.bench import grade, EXPECTED
 
 
 def test_all_correct_returns_all_keys():
-    """All 5 correct answers returns all 5 keys."""
+    """All correct answers returns every key (count derived, never hardcoded)."""
     result = grade(json.dumps(EXPECTED))
     assert set(result) == set(EXPECTED.keys())
-    assert len(result) == 5
+    assert len(result) == len(EXPECTED)
 
 
 def test_partial_correct_returns_subset():
     """Partial correct returns only the matching keys."""
-    data = dict(EXPECTED, coding=0, systems=0)
+    data = dict(EXPECTED, coding=0, systems=0, reasoning=0)
     result = grade(json.dumps(data))
     assert set(result) == {"reviewer", "research", "archivist"}
 
