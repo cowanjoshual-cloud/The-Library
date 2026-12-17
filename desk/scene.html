@@ -152,6 +152,29 @@
         <span class="mail-badge" id="mailBadge" hidden>0</span>
       </button>
     </div>
+
+    <!-- Pulse ledger: the Librarian's heartbeat made visible -->
+    <div class="pulse-ledger panel" id="pulseLedger" aria-label="The Librarian's pulse history">
+      <div class="pulse-head">
+        <span class="pulse-title">The Librarian's Pulse</span>
+        <span class="pulse-state" id="pulseState">—</span>
+      </div>
+      <div class="pulse-summary" id="pulseSummary">
+        <div class="pulse-row"><span class="pulse-key">State</span><span class="pulse-val" id="pulseCurrent">—</span></div>
+        <div class="pulse-row"><span class="pulse-key">Last beat</span><span class="pulse-val" id="pulseLastBeat">—</span></div>
+        <div class="pulse-row"><span class="pulse-key">Pulse interval</span><span class="pulse-val" id="pulseInterval">—</span></div>
+        <div class="pulse-row"><span class="pulse-key">Beats since dawn</span><span class="pulse-val" id="pulseCount">—</span></div>
+        <div class="pulse-row"><span class="pulse-key">Memory writes</span><span class="pulse-val" id="pulseMemory">—</span></div>
+      </div>
+      <div class="pulse-transitions" id="pulseTransitions">
+        <div class="pulse-section-title">Recent state turns</div>
+        <div class="pulse-timeline" id="pulseTimeline"></div>
+      </div>
+      <div class="pulse-intervals" id="pulseIntervals">
+        <div class="pulse-section-title">Interval curve (last 8 beats)</div>
+        <div class="pulse-spark" id="pulseSpark" aria-label="Pulse interval sparkline"></div>
+      </div>
+    </div>
   </div>
 
   <div class="letters-drawer" id="lettersDrawer">

@@ -63,7 +63,7 @@ function go(name, opts = {}) {
   if (name === "upper") loadPanels();
   if (name === "panelRoom") loadBlackboard();
   if (name === "reading") loadShelf(opts.shelf || state.shelf?.id, opts.query ?? state.shelfQuery);
-  if (name === "office") { loadLetters(); pollPresence(); }
+  if (name === "office") { loadLetters(); loadPulseLedger(); pollPresence(); }
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-back]");
@@ -316,6 +316,85 @@ $("#letterSend").onclick = async () => {
   } catch (e) { alert("Seal failed: " + e.message); }
 };
 
+/* ---------------------------- pulse ledger (A9) --------------------------- */
+async function loadPulseLedger() {
+  try {
+    const hb = await getJSON("/api/heartbeat");
+    // Current state badge
+    const stateEl = $("#pulseState");
+    const currentEl = $("#pulseCurrent");
+    const lastBeatEl = $("#pulseLastBeat");
+    const intervalEl = $("#pulseInterval");
+    const countEl = $("#pulseCount");
+    const memoryEl = $("#pulseMemory");
+    const timelineEl = $("#pulseTimeline");
+    const sparkEl = $("#pulseSpark");
+
+    const state = hb.state || "idle";
+    const stateLabels = { idle: "At the desk — ready", tending: "Tending the library", deep: "Deep work — do not disturb" };
+    const stateColors = { idle: "#5fbf7f", tending: "#e9a13b", deep: "#6f9fe8" };
+    stateEl.textContent = stateLabels[state] || state;
+    stateEl.style.color = stateColors[state] || "var(--parchment)";
+    currentEl.textContent = stateLabels[state] || state;
+    currentEl.style.color = stateColors[state] || "inherit";
+
+    const last = hb.last_beat;
+    if (last) {
+      const when = new Date(last.epoch * 1000);
+      lastBeatEl.textContent = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      intervalEl.textContent = `${Math.round(last.interval_s || 0)}s`;
+    } else {
+      lastBeatEl.textContent = "—";
+      intervalEl.textContent = "—";
+    }
+    countEl.textContent = hb.beat_count ?? "—";
+    memoryEl.textContent = (hb.memory_writes || []).length;
+
+    // Transitions timeline (most recent first)
+    timelineEl.innerHTML = "";
+    const transitions = (hb.transitions || []).slice().reverse(); // oldest first for timeline
+    if (transitions.length) {
+      transitions.forEach((tr) => {
+        const el = document.createElement("div");
+        el.className = "pulse-event";
+        const ts = new Date(tr.ts * 1000);
+        const arrow = tr.to === "deep" ? "▼" : tr.to === "tending" ? "▲" : "●";
+        const reason = tr.reason ? ` — ${tr.reason}` : "";
+        el.innerHTML = `
+          <span class="pulse-event-time">${ts.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+          <span class="pulse-event-arrow">${arrow}</span>
+          <span class="pulse-event-to">${tr.to}</span>
+          <span class="pulse-event-reason">${esc(reason)}</span>
+        `;
+        timelineEl.appendChild(el);
+      });
+    } else {
+      timelineEl.innerHTML = `<div class="pulse-event"><span class="pulse-event-reason">No state turns recorded yet</span></div>`;
+    }
+
+    // Interval sparkline (last 8 beats from recent log)
+    sparkEl.innerHTML = "";
+    const recent = hb.recent || [];
+    const beats = recent.slice(-8); // last 8 beats
+    if (beats.length) {
+      const intervals = beats.map((b) => b.interval_s || 0);
+      const maxI = Math.max(...intervals, 1);
+      beats.forEach((b) => {
+        const bar = document.createElement("div");
+        bar.className = `pulse-spark-bar ${b.state || "idle"}`;
+        const h = Math.max(4, Math.round((b.interval_s / maxI) * 56));
+        bar.style.height = `${h}px`;
+        bar.title = `${b.state || "idle"} — ${Math.round(b.interval_s || 0)}s — ${b.reason || ""}`;
+        sparkEl.appendChild(bar);
+      });
+    } else {
+      sparkEl.innerHTML = `<div style="width:100%;display:flex;align-items:center;justify-content:center;height:100%;color:var(--parchment-dim);font-family:var(--fell);font-style:italic;">No beats recorded yet</div>`;
+    }
+  } catch (e) {
+    console.warn("pulse ledger", e);
+  }
+}
+
 /* ------------------------------ presence ---------------------------------- */
 const PRESENCE = {
   idle:     { label: "At the desk — ready for a quick chat", color: "rgba(95,191,127,.55)" },
@@ -375,6 +454,8 @@ async function pollPresence() {
     });
     const libLamp = $("#libLamp");
     if (libLamp) libLamp.title = tipParts.join("\n");
+    // Refresh pulse ledger when office is visible
+    if ($("#office").classList.contains("on")) loadPulseLedger();
   } catch (_) {}
 }
 setInterval(pollPresence, 10000);
