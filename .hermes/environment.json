@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "recipe": {
+    "name": "The Library (TS desk + Python runtime)",
+    "kind": "python",
+    "bootstrap": ["npm install"],
+    "build": ["npm run build"],
+    "test": [
+      "npm run lint",
+      "env -u PYTHONPATH /home/josh/.local/share/the-library/voice-env/bin/python -m pytest"
+    ],
+    "start": "systemctl --user restart the-library.service",
+    "port": 8765,
+    "readinessPath": "/api/health",
+    "evidence": [
+      "Auto-detection called this a bare Node app; the runtime is the Python backend (gui.py / uvicorn :8765) and the TS side is the desk frontend only.",
+      "Python tests run on the voice-env venv per EVOLUTION.md rule 7 — bare 'pytest' is not on PATH.",
+      "env -u PYTHONPATH: hermes injects its own python3.14 site-packages, whose cp314 pydantic_core breaks voice-env's 3.12 pytest collection.",
+      "The app runs as the-library.service (user unit); the start phase restarts it and readiness polls /api/health on :8765."
+    ]
+  },
+  "updatedAt": "2026-12-16T21:05:00+00:00"
+}

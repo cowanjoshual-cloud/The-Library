@@ -11,6 +11,8 @@ live_panels/__pycache__/
 # build artifacts
 build/
 dist/
+node_modules/
+package-lock.json
 
 # === The Library's own memory and runtime state: NEVER in git ===
 # The public repo is code only. Everything under library/ (folios,
