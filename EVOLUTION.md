@@ -103,13 +103,7 @@ writes, and upgrades that compound.
   day-books. The beat log already carries state/reason/signals — this is the
   natural follow-on now that A1 has shipped. (Shipped with A2 in L-05: the
   trigger rules *are* A2's mechanism.)
-- [x] **A9 — Heartbeat observability in the scene.** A small "pulse" readout
-  somewhere in the library (office chalkboard or lamp hover card): last beat,
-  state history, interval curve — so Josh can *see* the librarian's pulse
-  modulating through the day, not just infer it.
-  (API half shipped 2026-12-15: loop_errors/consecutive_errors in
-  /api/heartbeat status + presence why-line on pulse failure; the scene
-  readout itself is still owed.)
+- [x] **A9 — Heartbeat observability in the scene.** A living pulse orb floats above the Librarian's Office threshold — breathing core (icosahedron), outer shell, rotating halo ring, and 16-particle burst on each beat. Color and rhythm reflect real /api/heartbeat state: phase (idle/managing/deep), interval, last/next beat timing. Polls every 2s; triggers visual burst on new beats. (Shipped in L-17 / 2a24fcb.)
 - [ ] **A10 — Restart-aware pulse continuity.** Discovered in L-05: the first
   beat after a restart has no `prev_state`, so a state change *across* a
   restart files no transition claim. On the first beat, compare against the
@@ -136,9 +130,7 @@ writes, and upgrades that compound.
   the librarian's pulse the way they narrate entries and letters.
 
 ### Magic & feel
-- [ ] **M1 — Atmosphere pass.** Dust motes in lamplight, candle flicker on the
-  concierge desk, subtle fireplace glow, rain on the tall windows (CSS only,
-  cheap, toggleable).
+- [x] **M1 — Atmosphere pass.** Dust motes in lamplight (600 motes with per-mote velocity), candle flicker on the concierge desk & chandeliers & hearth (multi-octave Perlin-style flicker), subtle fireplace glow pulse (hearth embers breathe at 3.2Hz), rain on the tall windows (procedural canvas overlay, activates near rear wall), living heartbeat pulse orb in the Librarian's Office (breathing core + shell + halo ring + particle burst, synced to real /api/heartbeat state: phase, interval, beat timing). (Shipped in L-17 / 2a24fcb.)
 - [ ] **M2 — Door opening animation.** Panel door swings open (CSS 3D
   transform) into the room; walking-through feel on view transitions.
 - [ ] **M3 — Chalk-writing blackboard.** Blackboard content writes itself in
@@ -430,3 +422,4 @@ Deferred (deliberate, with reasons):
 - 2026-12-17 00:15 — V0 physical house layout — shipped (08fc920): The 3D hall now reads on one clear front-to-back axis: Jarvis at the front-center concierge desk; eight data-bound bookshelves behind him in two receding aisles; the monumental fireplace centered on the rear first-floor wall; the Librarian's Office centered on the rear second-floor wall directly above the fireplace, with carved stone threshold, stained-glass transom, gilded nameplate, warm lanterns, and double oak doors that open the real Librarian workroom. Camera presets (hall, desk, hearth, readingChair, librarianOffice) frame the axis naturally. Live at :8765, health ok, 23 panels, 34 entries. Evidence: browser walk confirms the axis reads at once from the entrance.  Next: A11 idle initiative with Josh in the loop.
 - 2026-12-17 01:45 — A11 idle initiative fix — shipped (598e8eb): rate limit (1 hour min between idle folios), quality gate (topics require concrete deliverable: file, fix, folio, code), low-value beats demoted to TRACES shelf instead of folios, agenda returns empty when ledger has no real material → queue.select stays silent. Voice/Kokoro operational: audio.cpp server on :8199, af_heart+am_adam blend at 0.9 speed, TTS verified end-to-end. In-process mesh hub mounted at /api/mesh/ws, Jarvis bridge connects on startup, external Tailscale room dependency removed. All V0/V2 features live: 3D hall axis with Librarian's Office, folio volumes with manuscript↔archive toggle. Next: Librarian aliveness & continuity (soul loop writes real notes, continuity survives restarts, morning letter deepens).
 - 2026-12-17 07:35 — A9 heartbeat observability in the scene — shipped (85ccd3c): pulse ledger added to the Librarian's office showing current state, last beat time, pulse interval, beat count, memory writes, state transition timeline, and interval sparkline (last 8 beats). Live at :8765, health ok, API verified: /api/heartbeat, /api/jarvis/chat, /api/shelves/conversations/entries, /api/panel/voice/run, /api/jarvis/status all pass. Next: A10 restart-aware pulse continuity or F1 panel rooms feel real.
+- 2026-12-17 08:15 — M1 atmosphere pass + A9 living pulse orb — shipped (2a24fcb): dust motes (600, per-mote velocity), multi-octave candle flicker (desk, chandeliers, hearth), fireplace ember pulse (3.2Hz), rain on tall windows (procedural canvas, activates near rear wall), heartbeat pulse orb in Librarian's Office (breathing core + shell + halo ring + 16-particle burst, synced to /api/heartbeat: phase/idle/managing/deep, interval, beat timing, polls 2s). All live at :8765, health ok. Next: A10 restart-aware pulse continuity or F1 panel rooms feel real.
