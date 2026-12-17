@@ -46,6 +46,18 @@ writes, and upgrades that compound.
 
 ## Backlog
 
+### Josh-directed visual & reading experience (2026-12-16)
+- [x] **V1 — Illuminated real folios.** Real shelf/entry records now open as
+  human-readable prose with meaningful titles and dates; archival IDs, hashes,
+  raw JSON and source citations no longer dominate the reading page. Local
+  parchment artwork and a Flower of Life house seal appear in the book and the
+  hall's rose window. (Shipped in L-15 / 126cf87; jumped A11 for Josh's explicit
+  visual/data priority.)
+- [ ] **V2 — One reading volume per folio.** Group the JSON and Markdown
+  sidecars for the same real entry into one table-of-contents volume, prefer the
+  readable source, and retain an archival-source control without duplicating
+  books or changing shelf counts.
+
 ### Librarian aliveness & continuity (the heart)
 - [ ] **A11 — Idle initiative with Josh in the loop. (DIAGNOSED 2026-12-15,
   highest priority.)** The soul loop files an idle-initiative folio every few
@@ -359,3 +371,17 @@ Deferred (deliberate, with reasons):
   (4) `stale_sweep` swallows a broken `ledger.list()` into `[]` — a
   one-line `reason` in the sweep result would make a silently-broken
   ledger visible in the report.
+- 2026-12-16 20:27 — V1 illuminated real folios — shipped (126cf87):
+  `desk/folio.js` turns the existing shelf/API records into titled, dated,
+  prose-first books (no raw JSON/record IDs/citations in the reading pane);
+  the open book gained local parchment + Flower of Life artwork, and the same
+  seal is set into the 3D rose window. Node syntax checks and live-data
+  assertions passed for Markdown and JSON conversation folios; masked secret
+  scan clean. Deployed only the six reconciled application files and restarted
+  only `the-library.service`; health stayed ok with 23 panels / 25 entries and
+  runtime data stayed 50 entry sidecars / 10 compiled shelf files. Real-browser
+  1600×900 walk: hall rendered, Day Book title/date matched `/api/shelves`, SVGs
+  loaded (512×512), zero captured page errors. Evidence:
+  `C:/Users/user/AppData/Local/hermes/cache/scratch/library-L15-day-book-1600x900.png`
+  and `library-L15-hall-flower-1600x900.png` in the same directory. Next: V2
+  sidecar grouping so each folio appears once in the table of contents.
