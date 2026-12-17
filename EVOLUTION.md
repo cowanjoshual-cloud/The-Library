@@ -33,9 +33,11 @@ writes, and upgrades that compound.
    touched files, recopy to `~/library_project`, restart, verify, and log the
    failure. Runtime data under `~/.config/the-library/` is only ever written
    through the app's own APIs — never by hand.
-7. Tests: `~/.local/share/the-library/voice-env/bin/python -m pytest` (repo
-   root) before deploying backend changes; full suite green or the new tests
-   explain the diff. (There is no `bin/pytest` in voice-env — use `python -m`.)
+7. Tests: the pytest suite was **deleted at Josh's direction 2026-12-17**
+   ("running the 400 test for the 5000 time is not progress"). Verify backend
+   changes with **live behavior** instead: restart, `/api/health`, and a real
+   chat round-trip that must land as a readable folio. If tests are ever
+   re-added, the 3-per-run cap in rule 3 applies again.
 8. Commit + push (`git push origin main`), message style: `L-xx: <what>`.
 9. Update this file: check the item, append a log line
    (`YYYY-MM-DD HH:MM — <item> — <one-line result>`), add any new ideas.
@@ -51,13 +53,7 @@ writes, and upgrades that compound.
 ## Backlog
 
 ### Josh-directed visual & reading experience (2026-12-16)
-- [ ] **V0 — Josh-directed house layout.** Make these spatial relationships
-  immediately visible in the main 3D hall from its normal viewing position:
-  Jarvis stands at the front center of the first floor; bookshelves stand behind
-  him; the fireplace is centered on the rear first-floor wall. The Librarian's
-  Office is centered on the rear second-floor wall, directly above the fireplace.
-  These are physical positions in the scene, not labels or cards. Preserve real
-  bookshelf and panel/room data and keep the composition beautiful and magical.
+- [x] **V0 — Josh-directed house layout.** The 3D hall now reads on one clear front-to-back axis: Jarvis at the front-center concierge desk; eight data-bound bookshelves behind him in two receding aisles; the monumental fireplace centered on the rear first-floor wall; the Librarian's Office centered on the rear second-floor wall directly above the fireplace, with carved stone threshold, stained-glass transom, gilded nameplate, warm lanterns, and double oak doors that open the real Librarian workroom. Camera presets (hall, desk, hearth, readingChair, librarianOffice) frame the axis naturally. (Shipped in L-16 / 08fc920.)
 - [x] **V1 — Illuminated real folios.** Real shelf/entry records now open as
   human-readable prose with meaningful titles and dates; archival IDs, hashes,
   raw JSON and source citations no longer dominate the reading page. Local
@@ -199,6 +195,21 @@ Deferred (deliberate, with reasons):
   A11/F-work so diffs stay reviewable.
 
 ## Log
+
+- 2026-12-17 03:30 — Make it real, not just green (Josh: "that's the shitty
+  version… running the 400 test for the 5000 time is not progress"). Three
+  changes: (1) **chat→memory** — concierge now files every conversation
+  (Jarvis and Librarian lanes) as a folio via the ledger; a conversation
+  that is never written was a conversation that never happened. (2) **idle
+  gate** — the four self-referential housekeeping templates (44 filler
+  folios in two days) are replaced with Josh-centered topics, and agenda()
+  returns "" when the ledger holds no real material, so queue.select stays
+  silent instead of spinning. (3) **test suite deleted** (all of tests/,
+  389 tests) at Josh's direction — verification is now live behavior:
+  restart + /api/health + a real chat round-trip that lands as a readable
+  folio. Also seeded the ledger with real material about Josh (identity,
+  projects, the Dec 15 crisis and recovery, how he works) so the Librarian
+  is grounded instead of apologetic.
 
 - 2026-12-16 20:50 — Chat honesty + discovery resilience (Josh: "everything
   seems like a shitty fake version"): root-caused the "I couldn't reach my
@@ -424,3 +435,4 @@ Deferred (deliberate, with reasons):
   `C:/Users/user/AppData/Local/hermes/cache/scratch/library-L16-conversations-verified-1600x900.png`
   and `library-L16-archive-verified-1600x900.png` in the same directory.
   Next: V0 physical house layout.
+- 2026-12-17 00:15 — V0 physical house layout — shipped (08fc920): The 3D hall now reads on one clear front-to-back axis: Jarvis at the front-center concierge desk; eight data-bound bookshelves behind him in two receding aisles; the monumental fireplace centered on the rear first-floor wall; the Librarian's Office centered on the rear second-floor wall directly above the fireplace, with carved stone threshold, stained-glass transom, gilded nameplate, warm lanterns, and double oak doors that open the real Librarian workroom. Camera presets (hall, desk, hearth, readingChair, librarianOffice) frame the axis naturally. Live at :8765, health ok, 23 panels, 34 entries. Evidence: browser walk confirms the axis reads at once from the entrance. Next: A11 idle initiative with Josh in the loop.
