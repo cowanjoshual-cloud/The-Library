@@ -46,6 +46,11 @@ def create(lib):
     app = FastAPI(title="The Library", lifespan=lifetime)
     app.state.desk = desk
     app.mount("/desk", StaticFiles(directory=ROOT / "desk"), name="desk")
+    # The hall's house art (murals, stained glass, tapestries) lives under
+    # src/assets and is referenced by world.js at /src/assets/... — without
+    # this mount every image 404s and the 3D hall renders bare (2026-12-16).
+    app.mount("/src/assets", StaticFiles(directory=ROOT / "src" / "assets"),
+              name="src-assets")
     voice.mount(app, desk)
     from .mesh import mount as _mesh_mount
     _mesh_mount(app, desk)

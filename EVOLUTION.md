@@ -205,7 +205,9 @@ Deferred (deliberate, with reasons):
   (`grep -c scene` → title + world.js 200; the 3D scene moved into
   world.js in the three.js rebuild). New tests: test_concierge_honesty.py
   (3). Suite 389 passed / 1 skipped. Deployed; live smoke: real chat
-  answers, setup discovery returns the loaded model first.
+  answers, setup discovery returns the loaded model first. Also mounted
+  `/src/assets` (house art 404'd — the 3D hall rendered bare without its
+  murals/stained glass/tapestries; images now serve 200).
 - 2026-12-15 15:19 — Code upgrades L-09…L-14 (Josh-directed audit,
   service left down for his model test): unified model resolver
   (panel > role env > librarian env > config > provider default,
