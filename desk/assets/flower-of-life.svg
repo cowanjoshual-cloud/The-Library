@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">The Library’s Flower of Life</title>
+  <desc id="desc">Nineteen interlocking circles in gold, held within a double brass ring.</desc>
+  <defs>
+    <radialGradient id="ember" cx="50%" cy="46%" r="58%">
+      <stop offset="0" stop-color="#fff1b8" stop-opacity=".2"/>
+      <stop offset=".62" stop-color="#d7a34b" stop-opacity=".045"/>
+      <stop offset="1" stop-color="#b76b35" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="256" cy="256" r="184" fill="url(#ember)" stroke="#a87937" stroke-width="2" opacity=".9"/>
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#f2cf7d" stroke-width="1.5" opacity=".7"/>
+  <g fill="none" stroke="#f2cf7d" stroke-width="2.6" stroke-linejoin="round" opacity=".94">
+    <circle cx="256" cy="256" r="56" fill="#d9a84b" fill-opacity=".055"/>
+    <circle cx="312" cy="256" r="56"/><circle cx="284" cy="304.497" r="56"/>
+    <circle cx="228" cy="304.497" r="56"/><circle cx="200" cy="256" r="56"/>
+    <circle cx="228" cy="207.503" r="56"/><circle cx="284" cy="207.503" r="56"/>
+    <circle cx="368" cy="256" r="56"/><circle cx="340" cy="304.497" r="56"/>
+    <circle cx="284" cy="352.995" r="56"/><circle cx="200" cy="352.995" r="56"/>
+    <circle cx="172" cy="304.497" r="56"/><circle cx="144" cy="256" r="56"/>
+    <circle cx="172" cy="207.503" r="56"/><circle cx="200" cy="159.005" r="56"/>
+    <circle cx="256" cy="159.005" r="56"/><circle cx="312" cy="159.005" r="56"/>
+    <circle cx="340" cy="207.503" r="56"/><circle cx="256" cy="352.995" r="56"/>
+  </g>
+  <circle cx="256" cy="256" r="10" fill="#f6d98e" fill-opacity=".7"/>
+</svg>

@@ -112,13 +112,17 @@
 
         <!-- Right page: the opened book's actual folio pages -->
         <div class="ob-page ob-page-right">
+          <div class="ob-folio-emblem" aria-hidden="true">
+            <img src="/desk/assets/flower-of-life.svg" alt="" width="54" height="54"/>
+          </div>
           <div class="ob-page-head">
             <span id="obActiveTitle">Select a volume</span>
             <span id="obActiveDate" class="ob-page-num"></span>
           </div>
           <div id="obActiveMeta" class="ob-active-meta"></div>
           <div id="obActiveSummary" class="ob-active-summary"></div>
-          <pre id="obActiveBody" class="ob-active-body">Opening manuscript…</pre>
+          <div id="obActiveBody" class="ob-active-body" aria-live="polite">Opening manuscript…</div>
+          <div class="ob-colophon" aria-hidden="true">Memory, made legible</div>
         </div>
       </div>
     </div>

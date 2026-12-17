@@ -9,6 +9,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import {
+  folioBlocks, folioDate, folioKind, folioStatus, folioSummary, folioTitle,
+} from "./folio.js";
 
 /* ------------------------------- helpers ---------------------------------- */
 const $ = (s) => document.querySelector(s);
@@ -344,6 +347,7 @@ const TEX_VAULT = loadArtTexture("/src/assets/images/library_vault_fresco_179745
 });
 const TEX_MURAL = loadArtTexture("/src/assets/images/library_mural_alcove_1797455931615.jpg");
 const TEX_CREST = loadArtTexture("/src/assets/images/library_parchment_crest_1797455931331.jpg");
+const TEX_FLOWER_OF_LIFE = loadArtTexture("/desk/assets/flower-of-life.svg");
 
 /* ---------------------------- procedural textures ------------------------- */
 function parquetWoodTexture(base = "#4c2f18", dark = "#241408", grain = "#6a4424") {
@@ -850,6 +854,20 @@ roseGrp.add(new THREE.Mesh(new THREE.TorusGeometry(4.5, 0.3, 14, 48), matStone))
 const innerRoseRing = new THREE.Mesh(new THREE.TorusGeometry(4.32, 0.11, 10, 48), matBrass);
 innerRoseRing.position.z = 0.08;
 roseGrp.add(innerRoseRing);
+// The house seal: a real local vector engraving set into the rose window.
+const flowerOfLife = new THREE.Mesh(
+  new THREE.PlaneGeometry(7.65, 7.65),
+  new THREE.MeshBasicMaterial({
+    map: TEX_FLOWER_OF_LIFE,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    toneMapped: false,
+  })
+);
+flowerOfLife.position.z = 0.14;
+flowerOfLife.name = "Flower of Life — the house seal";
+roseGrp.add(flowerOfLife);
 
 const beamCanvas = document.createElement("canvas");
 beamCanvas.width = 64;
@@ -2135,8 +2153,8 @@ async function loadShelvesAndPopulateBooks() {
             const entry = entries[i % entries.length];
             slot.mesh.userData.interact.entryId = entry.id;
             slot.mesh.userData.interact.entryIndex = i % entries.length;
-            slot.mesh.userData.interact.entryTitle = entry.title;
-            slot.mesh.userData.tip = `${entry.title || "Volume"} (${sh.name || sh.label || sh.id})`;
+            slot.mesh.userData.interact.entryTitle = folioTitle(entry);
+            slot.mesh.userData.tip = `${folioTitle(entry)} (${sh.name || sh.label || sh.id})`;
           });
         } catch {}
       })
@@ -2211,8 +2229,8 @@ async function loadShelf(shelfId, query, targetEntryId = null, targetIdx = 0) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ob-toc-item" + (idx === chosenIdx ? " active" : "");
-      const when = [en.day || en.date || "", en.time || ""].filter(Boolean).join(" · ");
-      btn.innerHTML = `<b>${esc(en.title || en.subject || en.id)}</b>${when ? `<small>${esc(when)}</small>` : ""}`;
+      const when = folioDate(en);
+      btn.innerHTML = `<b>${esc(folioTitle(en))}</b>${when ? `<small>${esc(when)}</small>` : ""}`;
       btn.onclick = () => {
         AudioFX.page();
         selectBookInSpread(idx, shelfId);
@@ -2226,16 +2244,45 @@ async function loadShelf(shelfId, query, targetEntryId = null, targetIdx = 0) {
   }
 }
 
+function renderFolioBlocks(container, source, entry) {
+  const blocks = folioBlocks(source, entry);
+  const nodes = blocks.map((block) => {
+    if (block.type === "heading") {
+      const heading = document.createElement("h3");
+      heading.textContent = block.text;
+      return heading;
+    }
+    if (block.type === "quote") {
+      const quote = document.createElement("blockquote");
+      quote.textContent = block.text;
+      return quote;
+    }
+    if (block.type === "list") {
+      const list = document.createElement("ul");
+      block.items.forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        list.appendChild(li);
+      });
+      return list;
+    }
+    const paragraph = document.createElement("p");
+    paragraph.textContent = block.text;
+    return paragraph;
+  });
+  container.replaceChildren(...nodes);
+}
+
 async function selectBookInSpread(idx, shelfId) {
   state.activeEntryIdx = idx;
   const en = state.activeEntries[idx];
   document.querySelectorAll("#readingList .ob-toc-item").forEach((el, i) => el.classList.toggle("active", i === idx));
   if (!en) return;
 
-  $("#obActiveTitle").textContent = en.title || en.subject || en.id || "Untitled Volume";
-  $("#obActiveDate").textContent = [en.day || en.date || "", en.time || ""].filter(Boolean).join(" · ");
-  $("#obActiveMeta").textContent = [en.kind, en.status, en.citation].filter(Boolean).join(" · ");
-  $("#obActiveSummary").textContent = en.summary || en.snippet || "";
+  $("#obActiveTitle").textContent = folioTitle(en);
+  $("#obActiveDate").textContent = folioDate(en);
+  $("#obActiveMeta").textContent = [folioKind(en), folioStatus(en)].filter(Boolean).join(" · ");
+  $("#obActiveSummary").textContent = folioSummary(en);
   const body = $("#obActiveBody");
   body.textContent = "Turning pages from the stacks…";
   try {
@@ -2244,10 +2291,12 @@ async function selectBookInSpread(idx, shelfId) {
     if (src.path) qs.set("path", src.path);
     if (src.line) qs.set("line", src.line);
     const d = await getJSON(`/api/shelves/${shelfId}/source?${qs}`);
-    body.textContent =
-      d.content ?? d.text ?? (d.lines ? d.lines.join("\n") : d.data ? JSON.stringify(d.data, null, 2) : JSON.stringify(d, null, 2));
+    // A quick turn to another volume must not let an older fetch overwrite it.
+    if (state.activeEntries[state.activeEntryIdx] !== en) return;
+    renderFolioBlocks(body, d, en);
   } catch (e) {
-    body.textContent = `(source unavailable — ${e.message})`;
+    if (state.activeEntries[state.activeEntryIdx] !== en) return;
+    body.textContent = `The source could not be opened — ${e.message}`;
   }
 }
 

@@ -76,7 +76,7 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 #reading{background:transparent;pointer-events:none;align-items:center;justify-content:flex-start;padding:74px 28px 22px}
 .armchair-vignette{position:absolute;inset:0;pointer-events:none;
   background:radial-gradient(circle at 76% 52%, rgba(255,155,60,0) 20%, rgba(16,9,4,.32) 72%, rgba(8,4,2,.62) 100%)}
-.open-book-shell{position:relative;pointer-events:auto;width:min(730px,56vw);display:flex;flex-direction:column;gap:10px;z-index:2}
+.open-book-shell{position:relative;pointer-events:auto;width:min(1040px,74vw);display:flex;flex-direction:column;gap:10px;z-index:2}
 .open-book-topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;background:rgba(24,15,9,.92);border:1px solid var(--brass-dim);border-radius:6px;box-shadow:var(--shadow)}
 .ob-eyebrow{font-family:var(--plate);font-size:10px;letter-spacing:.16em;color:var(--brass);display:block}
 .ob-shelf-meta h2{font-family:var(--plate);font-size:17px;letter-spacing:.08em;color:var(--cream)}
@@ -84,8 +84,8 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 .ob-actions input{font-family:var(--serif);font-size:14px;color:var(--cream);background:rgba(10,7,4,.84);border:1px solid var(--brass-dim);border-radius:4px;padding:8px 10px;min-height:40px;width:148px}
 
 .open-book-spread{display:block}
-.ob-cover-frame{display:grid;grid-template-columns:1fr 14px 1.25fr;background:linear-gradient(145deg,#4e2219,#2f130d);padding:10px;border:2px solid var(--brass-dim);border-radius:8px;box-shadow:0 28px 70px rgba(0,0,0,.84), inset 0 0 18px rgba(0,0,0,.55);max-height:70vh}
-.ob-page{background:linear-gradient(175deg,var(--parchment),var(--parchment-edge));color:var(--ink);padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-height:420px;max-height:66vh;overflow:hidden;border-radius:3px}
+.ob-cover-frame{display:grid;grid-template-columns:.9fr 14px 1.35fr;background:linear-gradient(145deg,#4e2219,#2f130d);padding:10px;border:2px solid var(--brass-dim);border-radius:8px;box-shadow:0 28px 70px rgba(0,0,0,.84), inset 0 0 18px rgba(0,0,0,.55);height:min(650px,70vh)}
+.ob-page{background:var(--parchment) url("/desk/assets/folio-parchment.svg") center/512px 512px repeat;color:var(--ink);padding:18px 20px;display:flex;flex-direction:column;gap:10px;min-height:0;overflow:hidden;border-radius:3px}
 .ob-page-left{box-shadow:inset -12px 0 22px rgba(62,38,16,.2)}
 .ob-page-right{box-shadow:inset 12px 0 22px rgba(62,38,16,.22)}
 .ob-gutter{background:linear-gradient(90deg,rgba(45,25,10,.7),rgba(110,72,32,.45),rgba(45,25,10,.7));border-radius:2px}
@@ -101,9 +101,24 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 .ob-pager button{font-family:var(--plate);font-size:11px;color:#4a2c14;background:rgba(201,162,77,.28);border:1px solid rgba(120,84,32,.45);border-radius:4px;padding:4px 10px;min-height:30px}
 .ob-pager button:hover{background:rgba(201,162,77,.48)}
 
-.ob-active-meta{font-family:var(--plate);font-size:10px;letter-spacing:.08em;color:#6c461f}
-.ob-active-summary{font-size:14px;line-height:1.4;color:#2c1d11;border-left:2px solid #9f7531;padding-left:10px}
-.ob-active-body{flex:1;overflow-y:auto;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;color:#1e140c;background:rgba(255,250,238,.5);border:1px solid rgba(110,78,36,.24);border-radius:4px;padding:10px 12px;scrollbar-width:thin}
+.ob-page-right{position:relative}
+.ob-page-right>*:not(.ob-folio-emblem){position:relative;z-index:1}
+.ob-folio-emblem{position:absolute;right:18px;bottom:14px;width:142px;height:142px;opacity:.11;pointer-events:none;z-index:0}
+.ob-folio-emblem img{display:block;width:100%;height:100%}
+#obActiveTitle{font-family:var(--fell);font-size:23px;line-height:1.08;letter-spacing:0;color:#4b2316;text-wrap:pretty}
+.ob-active-meta{font-family:var(--plate);font-size:10px;letter-spacing:.1em;color:#78572b;text-transform:uppercase}
+.ob-active-summary{font-family:var(--fell);font-size:16px;font-style:italic;line-height:1.35;color:#574127;padding:0 0 8px;border-bottom:1px solid rgba(110,78,36,.2)}
+.ob-active-summary:empty,.ob-active-meta:empty{display:none}
+.ob-active-body{flex:1;min-height:0;overflow-y:auto;font-family:var(--serif);font-size:18px;line-height:1.48;color:#291b10;padding:2px 12px 14px 2px;scrollbar-width:thin;scrollbar-color:rgba(110,78,36,.42) transparent}
+.ob-active-body h3{margin:14px 0 5px;font-family:var(--plate);font-size:12px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:#7b3825}
+.ob-active-body h3:first-child{margin-top:0}
+.ob-active-body p{margin:0 0 12px;text-wrap:pretty}
+.ob-active-body>p:first-of-type::first-letter{float:left;margin:5px 7px 0 0;font-family:var(--fell);font-size:50px;line-height:.72;color:#853c29}
+.ob-active-body blockquote{margin:2px 0 14px;padding:10px 14px;font-family:var(--fell);font-size:17px;font-style:italic;line-height:1.42;color:#4d331c;border-top:1px solid rgba(126,86,39,.3);border-bottom:1px solid rgba(126,86,39,.3);background:rgba(255,250,235,.28)}
+.ob-active-body ul{margin:0 0 14px;padding-left:22px}
+.ob-active-body li{margin:0 0 7px;padding-left:3px}
+.ob-active-body li::marker{color:#8b5428}
+.ob-colophon{padding-top:6px;border-top:1px solid rgba(110,78,36,.22);font-family:var(--fell);font-size:11px;font-style:italic;letter-spacing:.08em;text-align:center;color:#7b613b}
 
 /* ---------- 2ND FLOOR PANEL ROOM (SHARED STUDY WITH MAGIC BLACKBOARD & MEMORIES) ---------- */
 #panelRoom{background:radial-gradient(ellipse at 50% 28%,rgba(22,33,26,.94) 0%,rgba(12,18,14,.97) 60%,rgba(7,10,8,.99) 100%)}
@@ -188,7 +203,8 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
   .masthead-nav,.house-status{display:none}
   #reading{justify-content:center;padding:74px 12px 16px}
   .open-book-shell{width:min(760px,96vw)}
-  .ob-cover-frame{grid-template-columns:1fr;max-height:76vh;overflow-y:auto}
+  .ob-cover-frame{grid-template-columns:1fr;height:auto;max-height:76vh;overflow-y:auto}
+  .ob-page{min-height:420px}
   .ob-gutter{display:none}
   .pr-grid,.lib-split{grid-template-columns:1fr}
   .lib-chat-pane{border-right:none;border-bottom:1px solid rgba(201,162,77,.24)}
