@@ -1,8 +1,9 @@
 /* ======================= THE LIBRARY · THE LIVING HALL =======================
-   Two-story wraparound balcony library:
-   - Center 1F: Jarvis's Concierge Desk, Jarvis figure & 3D STT/TTS toggles
-   - Back-Middle 1F: Monumental fireplace with chairs & seated reading view
-   - Freestanding 1F bookshelves with sculpted clickable books
+   Two-story wraparound balcony library, arranged on one clear front-to-back axis:
+   - Front-center 1F: Jarvis's Concierge Desk, figure & 3D STT/TTS toggles
+   - Behind Jarvis: freestanding bookshelves with sculpted, data-bound books
+   - Rear-center 1F: monumental fireplace with chairs & seated reading view
+   - Rear-center 2F: the Librarian's Office, directly above the fireplace
    - Alternating 2F Panel Room doors & built-in room-history bookshelves
    - Unified Magic Blackboard Panel Room view for every panel
    ============================================================================ */
@@ -250,11 +251,13 @@ const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 pmremGenerator.dispose();
 
-const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 180);
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 180);
 
 const CAM_PRESETS = {
-  hall: { pos: new THREE.Vector3(0, 6.2, 22.8), target: new THREE.Vector3(0, 3.6, -8) },
-  desk: { pos: new THREE.Vector3(0, 2.9, 9.2), target: new THREE.Vector3(0, 2.0, 1.4) },
+  // From the entrance, the whole house axis reads at once: Jarvis in front,
+  // stacks behind him, then the hearth and its upstairs office on the rear wall.
+  hall: { pos: new THREE.Vector3(0, 7.0, 26.0), target: new THREE.Vector3(0, 4.0, -8) },
+  desk: { pos: new THREE.Vector3(0, 2.9, 23.2), target: new THREE.Vector3(0, 2.0, 14.6) },
   hearth: { pos: new THREE.Vector3(0, 2.6, -18.5), target: new THREE.Vector3(0, 1.8, -27.2) },
   readingChair: { pos: new THREE.Vector3(-2.65, 1.68, -21.85), target: new THREE.Vector3(-0.05, 1.32, -26.8) },
   balconyL: { pos: new THREE.Vector3(-3.0, 7.6, 12.5), target: new THREE.Vector3(-11.4, 6.7, -5.5) },
@@ -1000,6 +1003,105 @@ crestBezel.position.z = 0.03;
 crestGrp.add(crestBezel);
 scene.add(crestGrp);
 
+/* --------------------- 2F REAR CENTER: THE LIBRARIAN'S OFFICE --------------- */
+// A real upstairs destination on the same rear-wall axis as the hearth below.
+// It opens the existing Librarian workroom; it is not a fabricated panel room.
+const librarianOffice = new THREE.Group();
+librarianOffice.name = "Librarian's Office — rear second floor, above the fireplace";
+librarianOffice.position.set(0, GALLERY_Y, -(HALL_L / 2 - 0.08));
+
+// Carved stone threshold and mahogany architectural surround.
+addPart(new THREE.BoxGeometry(5.5, 0.18, 0.9), matStone, 0, 0.09, 0.28, librarianOffice, false, true);
+addPart(new THREE.BoxGeometry(4.35, 0.22, 0.42), matMahogany, 0, 3.28, 0.13, librarianOffice, true);
+addPart(new THREE.BoxGeometry(4.62, 0.09, 0.48), matBrass, 0, 3.43, 0.15, librarianOffice);
+for (const side of [-1, 1]) {
+  addPart(new THREE.BoxGeometry(0.38, 3.45, 0.4), matMahogany, side * 1.55, 1.73, 0.12, librarianOffice, true);
+  addPart(new THREE.BoxGeometry(0.07, 3.2, 0.045), matBrass, side * 1.55, 1.72, 0.35, librarianOffice);
+  addPart(new THREE.CylinderGeometry(0.24, 0.3, 0.22, 12), matStone, side * 1.55, 0.22, 0.13, librarianOffice);
+  addPart(new THREE.CylinderGeometry(0.3, 0.23, 0.24, 12), matBrass, side * 1.55, 3.18, 0.13, librarianOffice);
+}
+
+// Stained-glass transom: the same real house artwork used by the rose window.
+const officeGlass = new THREE.MeshStandardMaterial({
+  map: TEX_STAINED_GLASS,
+  emissiveMap: TEX_STAINED_GLASS,
+  emissive: 0xc28a45,
+  emissiveIntensity: 0.62,
+  roughness: 0.34,
+  metalness: 0.08,
+});
+addPart(new THREE.PlaneGeometry(2.68, 0.7), officeGlass, 0, 3.76, 0.22, librarianOffice);
+const officeArch = new THREE.Mesh(new THREE.TorusGeometry(1.56, 0.15, 12, 40, Math.PI), matMahogany);
+officeArch.position.set(0, 3.24, 0.18);
+librarianOffice.add(officeArch);
+const officeArchGold = new THREE.Mesh(new THREE.TorusGeometry(1.39, 0.045, 10, 40, Math.PI), matBrass);
+officeArchGold.position.set(0, 3.24, 0.35);
+librarianOffice.add(officeArchGold);
+
+// Two oak leaves with recessed panels, raised brass inlay and meeting stile.
+const officeDoorMat = new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.48, metalness: 0.08 });
+const officeDoors = [];
+for (const side of [-1, 1]) {
+  const leaf = addPart(
+    new THREE.BoxGeometry(1.27, 2.96, 0.18),
+    officeDoorMat,
+    side * 0.65,
+    1.55,
+    0.2,
+    librarianOffice,
+    true
+  );
+  leaf.name = side < 0 ? "Librarian's Office — left oak door" : "Librarian's Office — right oak door";
+  officeDoors.push(leaf);
+  for (const [py, ph] of [[0.86, 0.88], [2.12, 1.02]]) {
+    addPart(new THREE.BoxGeometry(0.87, ph, 0.055), matWalnut, side * 0.65, py, 0.315, librarianOffice);
+    addPart(new THREE.BoxGeometry(0.77, ph - 0.1, 0.035), matMahogany, side * 0.65, py, 0.35, librarianOffice);
+  }
+  addPart(new THREE.BoxGeometry(0.035, 2.64, 0.035), matBrass, side * 0.13, 1.55, 0.34, librarianOffice);
+  addPart(new THREE.SphereGeometry(0.075, 12, 12), matGold, side * 0.18, 1.48, 0.42, librarianOffice);
+}
+addPart(new THREE.BoxGeometry(0.08, 2.98, 0.08), matBrass, 0, 1.55, 0.36, librarianOffice);
+
+// Gilded office nameplate, physically mounted beneath the transom.
+const officePlate = new THREE.Mesh(
+  new THREE.PlaneGeometry(3.45, 0.5),
+  new THREE.MeshStandardMaterial({
+    map: labelTexture("LIBRARIAN'S OFFICE", { w: 640, h: 112 }),
+    roughness: 0.38,
+    metalness: 0.28,
+    emissive: 0x241607,
+    emissiveIntensity: 0.25,
+  })
+);
+officePlate.position.set(0, 4.36, 0.3);
+librarianOffice.add(officePlate);
+addPart(new THREE.BoxGeometry(3.58, 0.58, 0.05), matBrass, 0, 4.36, 0.25, librarianOffice);
+
+// Warm lanterns and small sculpted flames mark the occupied upstairs room.
+for (const side of [-1, 1]) {
+  const lx = side * 2.18;
+  addPart(new THREE.BoxGeometry(0.1, 0.48, 0.16), matIron, lx, 2.54, 0.18, librarianOffice);
+  addPart(new THREE.ConeGeometry(0.22, 0.18, 8), matBrass, lx, 2.9, 0.32, librarianOffice);
+  addPart(new THREE.SphereGeometry(0.13, 12, 12), matGlow(0xffbd62, 1.5), lx, 2.62, 0.34, librarianOffice);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: TEX_GLOW_SPRITE,
+    color: 0xffb85c,
+    transparent: true,
+    opacity: 0.58,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  }));
+  glow.position.set(lx, 2.62, 0.42);
+  glow.scale.set(0.95, 0.95, 1);
+  librarianOffice.add(glow);
+}
+
+const officeInteraction = { kind: "librarianOffice" };
+const officeTip = "Enter the Librarian's Office above the fireplace";
+officeDoors.forEach((door) => markInteract(door, officeInteraction, officeTip));
+markInteract(officePlate, officeInteraction, officeTip);
+scene.add(librarianOffice);
+
 /* --------------------------- spiral staircases to 2F balcony --------------- */
 for (const sx of [-6.0, 6.0]) {
   const stairGrp = new THREE.Group();
@@ -1234,9 +1336,10 @@ for (const z of [-15, 2, 16]) {
   chandelierLights.push(candle(0, 10.6, z, 0xffb862, 52, 40));
 }
 
-/* ==================== 1F CENTER: JARVIS DESK, JARVIS & TTS/STT TOGGLES ==================== */
+/* ==================== 1F FRONT CENTER: JARVIS DESK & VOICE TOGGLES ==================== */
 const deskGrp = new THREE.Group();
-deskGrp.position.set(0, 0, 2.0); // Right in the center of the 1st floor!
+deskGrp.name = "Jarvis — front-center first floor concierge";
+deskGrp.position.set(0, 0, 15.2); // Entrance side of the hall; every stack is behind him.
 
 // Inlaid circular brass-and-mahogany center dais
 addPart(new THREE.CylinderGeometry(4.4, 4.65, 0.14, 40), matMahogany, 0, 0.07, 0, deskGrp, false, true);
@@ -1402,8 +1505,8 @@ halo3.rotation.x = Math.PI / 1.7;
 jarvisGrp.add(halo3);
 
 deskGrp.add(jarvisGrp);
-candle(0, 3.2, 1.4, 0x9ecfff, 16, 16);
-candle(2.05, 2.15, 2.45, 0xffd28e, 14, 14);
+candle(0, 3.2, 14.6, 0x9ecfff, 16, 16);
+candle(2.05, 2.15, 15.65, 0xffd28e, 14, 14);
 
 markInteract(deskBody, { kind: "jarvis" }, "Speak with Jarvis at the center concierge desk");
 markInteract(orb, { kind: "jarvis" }, "Speak with Jarvis");
@@ -1525,15 +1628,16 @@ function makeShelfUnit(x, z, opts = {}) {
   return grp;
 }
 
-// 8 freestanding 1st-floor library bookcases arranged around the aisles flanking Jarvis's center desk
-makeShelfUnit(-4.6, 13.5, { shelfId: "day-books", name: "Memories" });
-makeShelfUnit(4.6, 13.5, { shelfId: "conversations", name: "Conversations" });
-makeShelfUnit(-4.6, 7.2, { shelfId: "dossiers", name: "Dossiers" });
-makeShelfUnit(4.6, 7.2, { shelfId: "study", name: "Study" });
-makeShelfUnit(-4.6, -4.2, { shelfId: "mailroom", name: "Mailroom" });
-makeShelfUnit(4.6, -4.2, { shelfId: "projects", name: "Projects" });
-makeShelfUnit(-4.6, -11.0, { shelfId: "ledger", name: "Ledger" });
-makeShelfUnit(4.6, -11.0, { shelfId: "traces", name: "Traces" });
+// All eight data-bound 1F bookcases now stand behind Jarvis (z < 15.2),
+// forming two receding aisles that preserve the central hearth/office sightline.
+makeShelfUnit(-4.6, 9.0, { shelfId: "day-books", name: "Memories" });
+makeShelfUnit(4.6, 9.0, { shelfId: "conversations", name: "Conversations" });
+makeShelfUnit(-4.6, 1.8, { shelfId: "dossiers", name: "Dossiers" });
+makeShelfUnit(4.6, 1.8, { shelfId: "study", name: "Study" });
+makeShelfUnit(-4.6, -5.4, { shelfId: "mailroom", name: "Mailroom" });
+makeShelfUnit(4.6, -5.4, { shelfId: "projects", name: "Projects" });
+makeShelfUnit(-4.6, -12.6, { shelfId: "ledger", name: "Ledger" });
+makeShelfUnit(4.6, -12.6, { shelfId: "traces", name: "Traces" });
 
 /* ========== 2F BALCONY SIDES: ALTERNATING PANEL ROOMS & BUILT-IN HISTORY BOOKSHELVES ========== */
 const ellsGroup = new THREE.Group();
@@ -1784,6 +1888,13 @@ renderer.domElement.addEventListener("click", (e) => {
     const camTgt = new THREE.Vector3(data.side * (HALL_W / 2 - 0.1), GALLERY_Y + 1.6, data.z);
     goToPreset(null, { pos: camPos, target: camTgt });
     openWithFade(() => openPanelRoom(data.panelId, data.historyIndex || 0));
+  } else if (data.kind === "librarianOffice") {
+    AudioFX.chime();
+    goToPreset(null, {
+      pos: new THREE.Vector3(0, GALLERY_Y + 1.75, -18.6),
+      target: new THREE.Vector3(0, GALLERY_Y + 2.0, -27.6),
+    });
+    openWithFade(() => openLibrarianChat());
   } else if (data.kind === "voiceToggle") {
     AudioFX.click();
     if (data.toggle === "stt") toggleSTT();
