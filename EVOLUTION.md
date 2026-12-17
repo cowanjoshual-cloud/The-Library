@@ -181,6 +181,8 @@ Deferred (deliberate, with reasons):
 
 ## Log
 
+- 2026-12-17 11:30 — local model everywhere (Josh): the library-evolution cron is pinned to the Hermes main model (local Unsloth Studio); `config/models.json` roles reasoning/code/coding and the `assignments.DEFAULTS` routing floor are nulled → all resolve follow-loaded to the chat model loaded in Studio. The Nvidia NIM free lane is retired (upstream capacity gone + orcarouter free quota exhausted, 2026-12-17). Jarvis stays on gemini-live-1 (R0). Verified live: health ok, `/api/chat/model` returns the loaded model unpinned, real chat round-trip answered via Unsloth. Note: the 11:00 run (pre-pause) left R2 rotation-floor WIP deployed but uncommitted; committed alongside.
+
 - 2026-12-17 08:45 — F2 reading area upgrades — shipped (94c50ea): date filter (?day= param on /api/shelves/{id}/entries), /api/shelves/{id}/days endpoint for jump-to-day dropdown, dossier entries gain "Open Day Book → YYYY-MM-DD" crosslinks to day-books shelf, panel-trace entries gain "Open on Blackboard" button opening the panel room. All live at :8765, health ok. Next: F3 office letters → folios or M2 door animation.
 
 - 2026-12-17 03:30 — Make it real, not just green (Josh: "that's the shitty

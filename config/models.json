@@ -5,9 +5,9 @@
     "router": null,
     "optimizer": null,
     "synthesis": null,
-    "reasoning": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-    "code": "nvidia/nemotron-3-ultra-550b-a55b:free",
-    "coding": "nvidia/nemotron-3-ultra-550b-a55b:free"
+    "reasoning": null,
+    "code": null,
+    "coding": null
   },
   "panels": {},
   "chat_model": null,
