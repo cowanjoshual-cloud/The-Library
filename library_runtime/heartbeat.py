@@ -436,9 +436,49 @@ class Heartbeat:
                 return
             self._stop.clear()
             self.started_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+            # A10: on (re)start, read the last active pulse-state claim from the
+            # ledger so a state change across the restart is recorded as a transition.
+            self._restore_prev_state_from_ledger()
             self._thread = threading.Thread(
                 target=self._loop, name="librarian-heartbeat", daemon=True)
             self._thread.start()
+
+    def _restore_prev_state_from_ledger(self):
+        """A10: restore prev_state from the ledger's last active pulse claim.
+
+        If the library restarts while the pulse was in a different state,
+        the first beat will record the transition instead of silently
+        adopting the new state with prev_state=None.
+        """
+        try:
+            if hasattr(self.desk, "user_accessed") and not self.desk.user_accessed():
+                return
+            ledger = self._ledger()
+            if ledger is None:
+                return
+            active_claim = self._active_pulse_claim(ledger)
+            if not active_claim:
+                return
+            rec = ledger.get(active_claim)
+            if not rec:
+                return
+            content = str(rec.get("content", ""))
+            # Extract the state from the pulse claim content.
+            # Format: "The Librarian's pulse turned from X to Y — ..."
+            import re
+            m = re.search(r"pulse turned from \w+ to (\w+)", content)
+            if m:
+                last_pulse_state = m.group(1)
+                # If we're starting in a different state, record the transition.
+                derived_state, _ = self.derive_state(self.signals())
+                if last_pulse_state != derived_state:
+                    self.prev_state = last_pulse_state
+                    self.state = derived_state
+                    # Don't increment beat_count or log yet — the first beat()
+                    # call will do that with this prev_state already set.
+        except Exception:
+            # Never fail the pulse over a restart-state read.
+            pass
 
     def stop(self, timeout: float = 5.0):
         self._stop.set()
