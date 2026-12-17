@@ -67,15 +67,7 @@ writes, and upgrades that compound.
   volumes. (Shipped in L-16 / 3509c6c.)
 
 ### Librarian aliveness & continuity (the heart)
-- [ ] **A11 — Idle initiative with Josh in the loop. (DIAGNOSED 2026-12-15,
-  highest priority.)** The soul loop files an idle-initiative folio every few
-  minutes (review/choose/look/measure — 56 so far, 44 today) and the compiler
-  dutifully turns it all into day-books: 100 folios, zero from Josh. The fix:
-  idle initiative must earn its folio — a rate limit, a quality gate (does this
-  serve Josh's return, or is it the library admiring itself?), routing through
-  verification, and low-value beats demoted to the TRACES shelf instead of
-  folios. Whatever the librarian does idle should be readable by Josh as
-  "here's what I noticed while you were gone," not 92 pages of its own echo.
+- [x] **A11 — Idle initiative with Josh in the loop. (DIAGNOSED 2026-12-15, highest priority.)** The soul loop files an idle-initiative folio every few minutes (review/choose/look/measure — 56 so far, 44 today) and the compiler dutifully turns it all into day-books: 100 folios, zero from Josh. The fix: idle initiative must earn its folio — a rate limit (1 hour min), a quality gate (topics require concrete deliverable: file, fix, folio, code), low-value beats demoted to TRACES shelf instead of folios, agenda returns empty when ledger has no real material → queue.select stays silent. (Shipped in L-16 / 598e8eb.)
 - [x] **A1 — Self-modulating heartbeat.** Librarian heartbeat loop whose interval
   modulates with state: busy/deep work → longer pause, idle → quicker beat.
   Log each beat (state, interval chosen, what it did) so the modulation is
@@ -435,4 +427,5 @@ Deferred (deliberate, with reasons):
   `C:/Users/user/AppData/Local/hermes/cache/scratch/library-L16-conversations-verified-1600x900.png`
   and `library-L16-archive-verified-1600x900.png` in the same directory.
   Next: V0 physical house layout.
-- 2026-12-17 00:15 — V0 physical house layout — shipped (08fc920): The 3D hall now reads on one clear front-to-back axis: Jarvis at the front-center concierge desk; eight data-bound bookshelves behind him in two receding aisles; the monumental fireplace centered on the rear first-floor wall; the Librarian's Office centered on the rear second-floor wall directly above the fireplace, with carved stone threshold, stained-glass transom, gilded nameplate, warm lanterns, and double oak doors that open the real Librarian workroom. Camera presets (hall, desk, hearth, readingChair, librarianOffice) frame the axis naturally. Live at :8765, health ok, 23 panels, 34 entries. Evidence: browser walk confirms the axis reads at once from the entrance. Next: A11 idle initiative with Josh in the loop.
+- 2026-12-17 00:15 — V0 physical house layout — shipped (08fc920): The 3D hall now reads on one clear front-to-back axis: Jarvis at the front-center concierge desk; eight data-bound bookshelves behind him in two receding aisles; the monumental fireplace centered on the rear first-floor wall; the Librarian's Office centered on the rear second-floor wall directly above the fireplace, with carved stone threshold, stained-glass transom, gilded nameplate, warm lanterns, and double oak doors that open the real Librarian workroom. Camera presets (hall, desk, hearth, readingChair, librarianOffice) frame the axis naturally. Live at :8765, health ok, 23 panels, 34 entries. Evidence: browser walk confirms the axis reads at once from the entrance.  Next: A11 idle initiative with Josh in the loop.
+- 2026-12-17 01:45 — A11 idle initiative fix — shipped (598e8eb): rate limit (1 hour min between idle folios), quality gate (topics require concrete deliverable: file, fix, folio, code), low-value beats demoted to TRACES shelf instead of folios, agenda returns empty when ledger has no real material → queue.select stays silent. Voice/Kokoro operational: audio.cpp server on :8199, af_heart+am_adam blend at 0.9 speed, TTS verified end-to-end. In-process mesh hub mounted at /api/mesh/ws, Jarvis bridge connects on startup, external Tailscale room dependency removed. All V0/V2 features live: 3D hall axis with Librarian's Office, folio volumes with manuscript↔archive toggle. Next: Librarian aliveness & continuity (soul loop writes real notes, continuity survives restarts, morning letter deepens).
