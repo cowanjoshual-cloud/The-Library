@@ -345,7 +345,9 @@ class GpuBroker:
                  or (_loaded_chat or [""])[0]
                  or (None if studio.get("is_diffusion") else studio.get("active_model"))
                  or "")
-        listing = _studio("/v1/models") or {}
+        # 10s, not the 3s default: /v1/models measures ~5.5s on this host
+        # (2026-12-17), so the default timeout failed every attest() call.
+        listing = _studio("/v1/models", timeout=10) or {}
         row = next((m for m in listing.get("data", []) if m.get("id") == model), {})
         loaded = model in (studio.get("loaded") or [])
         template = studio.get("chat_template") or ""
@@ -402,7 +404,7 @@ class GpuBroker:
         """Broker state + a live Studio snapshot (degrades to unreachable)."""
         brief = self.brief()
         studio = _studio("/v1/status")
-        listing = _studio("/v1/models")
+        listing = _studio("/v1/models", timeout=10)  # see attest(): ~5.5s measured
         active = _studio("/api/inference/active-generations", timeout=2)
         with self.lock:
             return {

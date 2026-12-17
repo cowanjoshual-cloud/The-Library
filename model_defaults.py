@@ -89,10 +89,10 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
     for attempt in (1, 2):
         try:
             from library_runtime.http_client import get_json
-            # 8s, not 5: measured Studio stalls under download-worker load
-            # run ~6s (2026-12-16); a 5s timeout fails on stalls that the
-            # next attempt would have absorbed.
-            data = get_json(f"{base}/models", timeout=8, headers=headers)
+            # 12s, not 8: /v1/models measured 5.5s idle and the download-worker
+            # stalls of 2026-12-16/17 pushed past 8s, failing both attempts and
+            # emptying the catalog (Librarian then fell back to a stale pin).
+            data = get_json(f"{base}/models", timeout=12, headers=headers)
             models = data.get("data", data.get("models", [])) if isinstance(data, dict) else []
 
             def _is_generation(item):
