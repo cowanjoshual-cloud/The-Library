@@ -84,7 +84,7 @@ SHELF_DEFS: tuple[ShelfDef, ...] = (
              "both ways, latest result on the last page.",
              ("library/shelves/dossiers",), "dossiers"),
     ShelfDef("conversations", "Conversations",
-             "Session folios — the raw conversation records, newest first.",
+             "Session folios — one illuminated volume per conversation, newest first.",
              ("library/entries",), "conversations"),
     ShelfDef("mailroom", "Mailroom",
              "Letters in and out: notes, morning letters, replies, threads.",
@@ -210,13 +210,34 @@ def _entries_dossiers(root: str) -> list[dict]:
 
 
 def _entries_conversations(root: str) -> list[dict]:
+    """One volume per entry id, not one book per Markdown/JSON sidecar.
+
+    Markdown is the reading copy when both exist. The structured sidecar stays
+    available through ``fields.archival_sources``; ``source_count`` lets the
+    shelf registry keep reporting the real number of files on the shelf.
+    """
+    grouped: dict[str, list] = {}
+    for rec in _shelves.collect_entries(root):
+        grouped.setdefault(rec.fields["id"], []).append(rec)
+
     out = []
-    for r in _shelves.collect_entries(root):
-        f = r.fields
-        out.append(_entry(f["id"], f.get("title") or f["id"], "folio",
-                          day=r.day, time=r.time, status=f.get("status", ""),
-                          summary=f.get("title", ""), citation=r.citation,
-                          path=r.citation.split("#")[0], slug=f.get("slug", "")))
+    for eid, records in grouped.items():
+        records.sort(key=lambda r: (r.fields.get("ext") != "md", r.citation))
+        primary = records[0]
+        f = primary.fields
+        archives = [{
+            "path": r.citation.split("#")[0],
+            "citation": r.citation,
+            "format": r.fields.get("ext", ""),
+            "label": "Structured record" if r.fields.get("ext") == "json" else "Manuscript",
+        } for r in records[1:]]
+        status = f.get("status", "") or next(
+            (r.fields.get("status", "") for r in records[1:] if r.fields.get("status")), "")
+        out.append(_entry(eid, f.get("title") or eid, "folio",
+                          day=primary.day, time=primary.time, status=status,
+                          summary=f.get("title", ""), citation=primary.citation,
+                          path=primary.citation.split("#")[0], slug=f.get("slug", ""),
+                          archival_sources=archives, source_count=len(records)))
     out.sort(key=lambda e: (e["day"], e["time"], e["id"]), reverse=True)
     return out
 
@@ -511,13 +532,21 @@ def search_shelf(root: str, shelf_id: str, query: str,
                         json.dumps(e["fields"], default=str)]).lower()
         line, excerpt = None, ""
         src = e["source"]["path"]
-        if src:
-            line, excerpt = _scan_file(os.path.join(root, src), q)
+        citation = e["citation"]
+        sources = [(src, citation)] + [
+            (a.get("path", ""), a.get("citation", a.get("path", "")))
+            for a in e.get("fields", {}).get("archival_sources", [])]
+        for source_path, source_citation in sources:
+            if not source_path:
+                continue
+            line, excerpt = _scan_file(os.path.join(root, source_path), q)
+            if excerpt:
+                src, citation = source_path, source_citation
+                break
         if q in hay or excerpt:
             m = dict(e)
             m["excerpt"] = excerpt
-            m["match_citation"] = (f"{src}#L{line}" if line and src
-                                   else e["citation"])
+            m["match_citation"] = f"{src}#L{line}" if line and src else citation
             matches.append(m)
     total = len(matches)
     pages = max(1, -(-total // limit))
@@ -619,6 +648,13 @@ def _shelf_json(d: ShelfDef, count: int | None = None) -> dict:
     return out
 
 
+def _shelf_count(d: ShelfDef, entries: list[dict]) -> int:
+    """Registry counts remain source counts; pagination uses volume counts."""
+    if d.id == "conversations":
+        return sum(int(e.get("fields", {}).get("source_count", 1)) for e in entries)
+    return len(entries)
+
+
 def make_shelf_router(root: str) -> APIRouter:
     root = os.path.realpath(root)
     router = APIRouter()
@@ -632,7 +668,8 @@ def make_shelf_router(root: str) -> APIRouter:
         shelves = []
         for d in SHELF_DEFS:
             try:
-                n = len(shelf_entries(root, d.id))
+                entries = shelf_entries(root, d.id)
+                n = _shelf_count(d, entries)
             except (OSError, KeyError):
                 n = 0
             shelves.append(_shelf_json(d, n))
@@ -651,7 +688,7 @@ def make_shelf_router(root: str) -> APIRouter:
         if d is None:
             return JSONResponse({"error": f"unknown shelf: {shelf_id}"}, 404)
         entries = shelf_entries(root, shelf_id)
-        return {"shelf": _shelf_json(d, len(entries)),
+        return {"shelf": _shelf_json(d, _shelf_count(d, entries)),
                 "preview": entries[:5]}
 
     @router.get("/api/shelves/{shelf_id}/entries")
@@ -665,8 +702,9 @@ def make_shelf_router(root: str) -> APIRouter:
         total = len(entries)
         pages = max(1, -(-total // limit))
         start = (page - 1) * limit
-        return {"shelf": _shelf_json(d, total), "total": total, "page": page,
-                "pages": pages, "limit": limit,
+        return {"shelf": _shelf_json(d, _shelf_count(d, entries)),
+                "total": total, "source_total": _shelf_count(d, entries),
+                "page": page, "pages": pages, "limit": limit,
                 "entries": entries[start:start + limit]}
 
     @router.get("/api/shelves/{shelf_id}/search")

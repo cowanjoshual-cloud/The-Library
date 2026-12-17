@@ -2131,6 +2131,8 @@ const state = {
   shelfQuery: "",
   activeEntries: [],
   activeEntryIdx: 0,
+  activeSourcePath: "",
+  folioRequest: 0,
   panelId: null,
   bbEvents: [],
   bbIndex: 0,
@@ -2197,7 +2199,7 @@ async function loadShelf(shelfId, query, targetEntryId = null, targetIdx = 0) {
     } else {
       d = await getJSON(`/api/shelves/${shelfId}/entries?limit=20&page=${state.shelfPage}`);
     }
-    const entries = d.entries || d.results || (Array.isArray(d) ? d : []);
+    const entries = d.entries || d.results || d.matches || (Array.isArray(d) ? d : []);
     state.activeEntries = entries;
     state.shelfPages = d.pages || Math.max(1, Math.ceil((d.total || entries.length) / 20));
     $("#pageInfo").textContent = state.shelfQuery
@@ -2213,7 +2215,9 @@ async function loadShelf(shelfId, query, targetEntryId = null, targetIdx = 0) {
       $("#obActiveDate").textContent = "";
       $("#obActiveMeta").textContent = "";
       $("#obActiveSummary").textContent = "This shelf has no recorded entries yet.";
+      $("#obSourceControls").hidden = true;
       $("#obActiveBody").textContent = "";
+      state.folioRequest += 1;
       return;
     }
 
@@ -2273,9 +2277,10 @@ function renderFolioBlocks(container, source, entry) {
   container.replaceChildren(...nodes);
 }
 
-async function selectBookInSpread(idx, shelfId) {
+async function selectBookInSpread(idx, shelfId, sourcePath = null) {
   state.activeEntryIdx = idx;
   const en = state.activeEntries[idx];
+  const request = ++state.folioRequest;
   document.querySelectorAll("#readingList .ob-toc-item").forEach((el, i) => el.classList.toggle("active", i === idx));
   if (!en) return;
 
@@ -2283,19 +2288,38 @@ async function selectBookInSpread(idx, shelfId) {
   $("#obActiveDate").textContent = folioDate(en);
   $("#obActiveMeta").textContent = [folioKind(en), folioStatus(en)].filter(Boolean).join(" · ");
   $("#obActiveSummary").textContent = folioSummary(en);
+
+  const primary = en.source || {};
+  const archives = Array.isArray(en.fields?.archival_sources) ? en.fields.archival_sources : [];
+  const selectedPath = sourcePath || primary.path || "";
+  const archive = archives.find((item) => item.path === selectedPath);
+  state.activeSourcePath = selectedPath;
+  const controls = $("#obSourceControls");
+  controls.hidden = !archives.length;
+  $("#obSourceMode").textContent = archive
+    ? `Archival source · ${archive.label || "Library record"}`
+    : "Illuminated manuscript";
+  $("#obArchiveSource").textContent = archive ? "Return to manuscript" : "Open archival record";
+  $("#obArchiveSource").onclick = () => {
+    if (state.activeEntries[state.activeEntryIdx] !== en) return;
+    AudioFX.page();
+    const nextPath = archive ? primary.path : archives[0]?.path;
+    if (nextPath) selectBookInSpread(state.activeEntryIdx, shelfId, nextPath);
+  };
+
   const body = $("#obActiveBody");
   body.textContent = "Turning pages from the stacks…";
   try {
-    const src = en.source || {};
+    const src = archive || primary;
     const qs = new URLSearchParams();
     if (src.path) qs.set("path", src.path);
     if (src.line) qs.set("line", src.line);
     const d = await getJSON(`/api/shelves/${shelfId}/source?${qs}`);
-    // A quick turn to another volume must not let an older fetch overwrite it.
-    if (state.activeEntries[state.activeEntryIdx] !== en) return;
+    // Neither a quick volume turn nor a source toggle may restore stale pages.
+    if (state.folioRequest !== request) return;
     renderFolioBlocks(body, d, en);
   } catch (e) {
-    if (state.activeEntries[state.activeEntryIdx] !== en) return;
+    if (state.folioRequest !== request) return;
     body.textContent = `The source could not be opened — ${e.message}`;
   }
 }
