@@ -77,6 +77,68 @@ function runTweens(now) {
   }
 }
 
+/* ---------------------------- RAIN ON WINDOWS (M1: atmosphere) ---------------------------- */
+const rainDrops = [];
+const rainCanvas = document.createElement("canvas");
+rainCanvas.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10;display:none;";
+document.body.appendChild(rainCanvas);
+const rainCtx = rainCanvas.getContext("2d");
+const rainRnd = seeded("rain");
+
+function initRain() {
+  rainCanvas.width = window.innerWidth;
+  rainCanvas.height = window.innerHeight;
+  rainCanvas.style.display = "block";
+  rainDrops.length = 0;
+  for (let i = 0; i < 180; i++) {
+    rainDrops.push({
+      x: rainRnd() * rainCanvas.width,
+      y: rainRnd() * rainCanvas.height,
+      len: 8 + rainRnd() * 24,
+      speed: 280 + rainRnd() * 220,
+      opacity: 0.15 + rainRnd() * 0.3,
+      width: 0.5 + rainRnd() * 1.2,
+    });
+  }
+}
+
+function updateRain(dt, camZ) {
+  if (camZ >= -10) {
+    rainCanvas.style.display = "none";
+    return;
+  }
+  rainCanvas.style.display = "block";
+  if (rainCanvas.width !== window.innerWidth || rainCanvas.height !== window.innerHeight) {
+    rainCanvas.width = window.innerWidth;
+    rainCanvas.height = window.innerHeight;
+  }
+  rainCtx.clearRect(0, 0, rainCanvas.width, rainCanvas.height);
+  rainCtx.strokeStyle = "rgba(200,220,255,0.6)";
+  rainCtx.lineCap = "round";
+
+  for (const d of rainDrops) {
+    d.y += d.speed * dt;
+    if (d.y > rainCanvas.height + d.len) {
+      d.y = -d.len;
+      d.x = rainRnd() * rainCanvas.width;
+      d.speed = 280 + rainRnd() * 220;
+    }
+    rainCtx.globalAlpha = d.opacity;
+    rainCtx.lineWidth = d.width;
+    rainCtx.beginPath();
+    rainCtx.moveTo(d.x, d.y);
+    rainCtx.lineTo(d.x + 1.5, d.y + d.len);
+    rainCtx.stroke();
+  }
+}
+
+window.addEventListener("resize", () => {
+  if (rainCanvas) {
+    rainCanvas.width = window.innerWidth;
+    rainCanvas.height = window.innerHeight;
+  }
+});
+
 /* --------------------------------- audio ---------------------------------- */
 const AudioFX = {
   ctx: null,
@@ -321,8 +383,16 @@ scene.add(rimLight);
 function candle(x, y, z, color = 0xffb35c, intensity = 16, dist = 24) {
   const l = new THREE.PointLight(color, intensity, dist, 1.85);
   l.position.set(x, y, z);
+  // Store original intensity for flicker
+  l.userData = { baseIntensity: intensity, phase: Math.random() * Math.PI * 2 };
   scene.add(l);
   return l;
+}
+
+/* --- CANDLE FLICKER ARRAY (M1: atmosphere) --- */
+const candleLights = [];
+function registerCandleFlicker(light) {
+  candleLights.push(light);
 }
 
 /* ---------------------------- texture loading ----------------------------- */
@@ -905,6 +975,7 @@ for (const [rx, ry, rScale] of [
 }
 scene.add(roseGrp);
 candle(0, 13.8, -(HALL_L / 2 - 2.6), 0xffcb82, 24, 28);
+registerCandleFlicker(hearthEmberLights[hearthEmberLights.length - 1]);
 
 /* --------------- TRUE TWO-STORY WRAPAROUND BALCONY & COLONNADE ------------ */
 function makeFlutedColumn(x, z) {
@@ -1211,6 +1282,7 @@ const hearthFlames = [];
 
   scene.add(fp);
   hearthEmberLights.push(candle(0, 1.55, -(HALL_L / 2 - 2.6), 0xff8c38, 36, 26));
+registerCandleFlicker(hearthEmberLights[hearthEmberLights.length - 1]);
 }
 
 // Circular Persian Hearth Rug in front of the fireplace
@@ -1286,6 +1358,7 @@ makeArmchair(3.65, -24.7, -1.9, "Sit by the fireplace");
   rt.add(rp);
   scene.add(rt);
   candle(-0.85, 1.45, -24.1, 0xffd28e, 10, 10);
+registerCandleFlicker(candleLights[candleLights.length - 1]);
 }
 
 /* ---------------------------- ornate chandeliers --------------------------- */
@@ -1334,6 +1407,7 @@ for (const z of [-15, 2, 16]) {
   }
   scene.add(grp);
   chandelierLights.push(candle(0, 10.6, z, 0xffb862, 52, 40));
+registerCandleFlicker(chandelierLights[chandelierLights.length - 1]);
 }
 
 /* ==================== 1F FRONT CENTER: JARVIS DESK & VOICE TOGGLES ==================== */
@@ -1506,7 +1580,9 @@ jarvisGrp.add(halo3);
 
 deskGrp.add(jarvisGrp);
 candle(0, 3.2, 14.6, 0x9ecfff, 16, 16);
+registerCandleFlicker(candleLights[candleLights.length - 1]);
 candle(2.05, 2.15, 15.65, 0xffd28e, 14, 14);
+registerCandleFlicker(candleLights[candleLights.length - 1]);
 
 markInteract(deskBody, { kind: "jarvis" }, "Speak with Jarvis at the center concierge desk");
 markInteract(orb, { kind: "jarvis" }, "Speak with Jarvis");
@@ -1764,15 +1840,20 @@ function buildSecondFloorAlternatingBays(panels) {
   placeSide(1, rightPanels);
 }
 
-/* -------------------------------- dust motes ------------------------------- */
-const DUST_N = 400;
+/* ------------------------------- dust motes ------------------------------- */
+const DUST_N = 600;  // More motes for richer atmosphere
 const dustGeo = new THREE.BufferGeometry();
 const dustPos = new Float32Array(DUST_N * 3);
+const dustVel = new Float32Array(DUST_N * 3);  // Individual velocities
 const dustRnd = seeded("dust");
 for (let i = 0; i < DUST_N; i++) {
   dustPos[i * 3] = (dustRnd() - 0.5) * (HALL_W - 2);
-  dustPos[i * 3 + 1] = 0.4 + dustRnd() * 12;
+  dustPos[i * 3 + 1] = 0.4 + dustRnd() * 14;
   dustPos[i * 3 + 2] = (dustRnd() - 0.5) * HALL_L;
+  // Per-mote drift velocity
+  dustVel[i * 3] = (dustRnd() - 0.5) * 0.003;
+  dustVel[i * 3 + 1] = 0.08 + dustRnd() * 0.22;
+  dustVel[i * 3 + 2] = (dustRnd() - 0.5) * 0.003;
 }
 dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
 const dust = new THREE.Points(
@@ -1780,14 +1861,167 @@ const dust = new THREE.Points(
   new THREE.PointsMaterial({
     color: 0xffe0a8,
     map: TEX_GLOW_SPRITE,
-    size: 0.14,
+    size: 0.12,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.45,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    sizeAttenuation: true,
   })
 );
 scene.add(dust);
+
+/* ----------------------- HEARTBEAT OBSERVABILITY: Pulse Orb --------------- */
+// A living pulse visualization in the Librarian's Office — the library's heart
+const heartbeatPulseOrb = (() => {
+  const grp = new THREE.Group();
+  grp.position.set(0, GALLERY_Y + 1.8, -(HALL_L / 2 - 2.2));  // Floating above office threshold
+  grp.name = "Heartbeat Pulse — the Library's living rhythm";
+
+  // Core orb: pulses with the librarian's actual heartbeat state
+  const coreMat = new THREE.MeshPhysicalMaterial({
+    color: 0x3a1f1f,
+    emissive: 0x8b2e2e,
+    emissiveIntensity: 0,
+    roughness: 0.15,
+    metalness: 0.2,
+    clearcoat: 1,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 2), coreMat);
+  grp.add(core);
+
+  // Outer breathing shell
+  const shellMat = new THREE.MeshPhysicalMaterial({
+    color: 0xc98a4a,
+    emissive: 0xff6b2e,
+    emissiveIntensity: 0,
+    roughness: 0.1,
+    metalness: 0.1,
+    clearcoat: 1,
+    transparent: true,
+    opacity: 0.35,
+  });
+  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 1), shellMat);
+  grp.add(shell);
+
+  // Halo ring — rotates, expands/contracts with pulse
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xff9944,
+    transparent: true,
+    opacity: 0.5,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.018, 8, 48), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  grp.add(ring);
+
+  // Particle burst on each beat
+  const burstParticles = [];
+  for (let i = 0; i < 16; i++) {
+    const p = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: TEX_GLOW_SPRITE,
+        color: 0xffaa33,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    p.scale.set(0, 0, 1);
+    p.userData = { active: false, age: 0, dir: new THREE.Vector3() };
+    grp.add(p);
+    burstParticles.push(p);
+  }
+
+  scene.add(grp);
+
+  return {
+    grp,
+    core,
+    shell,
+    ring,
+    burstParticles,
+    // State driven by actual /api/heartbeat data
+    state: { phase: "idle", interval: 180, lastBeat: 0, nextBeat: 0, beats: [] },
+    updateState(newState) {
+      this.state = { ...this.state, ...newState };
+    },
+    triggerBeat() {
+      // Called when a real heartbeat beat occurs
+      this.state.lastBeat = performance.now() / 1000;
+      this.state.nextBeat = this.state.lastBeat + this.state.interval;
+
+      // Visual burst
+      burstParticles.forEach((p, i) => {
+        p.userData.active = true;
+        p.userData.age = 0;
+        const angle = (i / burstParticles.length) * Math.PI * 2;
+        const tilt = (Math.random() - 0.5) * 0.5;
+        p.userData.dir.set(Math.cos(angle) * Math.cos(tilt), Math.sin(tilt), Math.sin(angle) * Math.cos(tilt));
+        p.userData.speed = 0.8 + Math.random() * 0.6;
+        p.position.set(0, 0, 0);
+        p.scale.set(0.1, 0.1, 1);
+        p.material.opacity = 1;
+        p.material.color.setHSL(0.08 + Math.random() * 0.04, 1, 0.55 + Math.random() * 0.15);
+      });
+
+      // Core flash
+      coreMat.emissiveIntensity = 2.5;
+      coreMat.emissive.setHex(0xff4400);
+      shellMat.emissiveIntensity = 1.8;
+      shellMat.emissive.setHex(0xff6600);
+      ring.scale.set(1, 1, 1);
+      ring.material.opacity = 0.8;
+    },
+    tick(dt, t) {
+      // Breathing animation based on phase
+      const phase = this.state.phase || "idle";
+      const interval = this.state.interval || 180;
+      const timeSinceBeat = t - this.state.lastBeat;
+      const beatProgress = interval > 0 ? Math.min(1, timeSinceBeat / interval) : 0;
+
+      // Core breathes - slow pulse when idle, faster when working
+      const breathSpeed = phase === "deep" ? 0.35 : phase === "managing" ? 0.55 : 0.8;
+      const breathAmp = phase === "deep" ? 0.18 : phase === "managing" ? 0.12 : 0.08;
+      const breath = Math.sin(t * breathSpeed) * breathAmp + 1;
+      core.scale.setScalar(breath);
+      shell.scale.setScalar(breath * 1.05);
+
+      // Emissive fade after beat
+      coreMat.emissiveIntensity = Math.max(0, coreMat.emissiveIntensity - dt * 3);
+      shellMat.emissiveIntensity = Math.max(0, shellMat.emissiveIntensity - dt * 3.5);
+
+      // Ring expands and fades
+      if (ring.scale.x < 2.5) {
+        ring.scale.x += dt * 1.2;
+        ring.scale.y += dt * 1.2;
+        ring.material.opacity = Math.max(0, ring.material.opacity - dt * 0.8);
+      } else {
+        ring.scale.set(1, 1, 1);
+        ring.material.opacity = 0;
+      }
+
+      // Burst particles
+      burstParticles.forEach((p) => {
+        if (!p.userData.active) return;
+        p.userData.age += dt;
+        p.position.addScaledVector(p.userData.dir, p.userData.speed * dt);
+        p.userData.speed *= 0.96;
+        const fade = 1 - p.userData.age / 1.5;
+        p.material.opacity = Math.max(0, fade);
+        p.scale.setScalar(0.1 + p.userData.age * 0.3);
+        if (fade <= 0) p.userData.active = false;
+      });
+
+      // Ring rotation
+      ring.rotation.z += dt * 0.3;
+    },
+  };
+})();
 
 /* ------------------------------ interaction -------------------------------- */
 const raycaster = new THREE.Raycaster();
@@ -1796,6 +2030,36 @@ let hovered = null;
 const tooltip = $("#tooltip");
 let lastMoveRaycast = 0;
 let downPos = { x: 0, y: 0 };
+
+/* --------------- HEARTBEAT STATE POLLING (A9: observability) --------------- */
+async function fetchHeartbeatState() {
+  try {
+    const res = await fetch("/api/heartbeat");
+    if (res.ok) {
+      const data = await res.json();
+      const lastBeatEpoch = data.last_beat?.epoch || 0;
+      const nextBeatEpoch = lastBeatEpoch + (data.interval_s || 180);
+      const prevLastBeat = heartbeatPulseOrb.state.lastBeat || 0;
+
+      heartbeatPulseOrb.updateState({
+        phase: data.state || "idle",
+        interval: data.interval_s || 180,
+        lastBeat: lastBeatEpoch,
+        nextBeat: nextBeatEpoch,
+      });
+
+      // If a new beat happened since last poll, trigger visual
+      if (lastBeatEpoch && lastBeatEpoch > prevLastBeat + 1) {
+        heartbeatPulseOrb.triggerBeat();
+      }
+    }
+  } catch (e) {
+    // Silent - heartbeat may not be ready yet
+  }
+}
+// Poll every 2 seconds
+setInterval(fetchHeartbeatState, 2000);
+fetchHeartbeatState();
 
 function setPointer(e) {
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -2965,13 +3229,47 @@ function tick(now = performance.now()) {
     sp.scale.set(s, s, 1);
   });
 
-  // Dust motes drift
+  // Rain on the tall windows (procedural, cheap, toggleable)
+  // We render rain as a screen-space overlay when camera is near rear wall
+  const camZ = camera.position.z;
+  if (camZ < -15 && rainDrops.length === 0) {
+    initRain();
+  }
+  if (rainDrops.length > 0) {
+    updateRain(dt, camZ);
+  }
+
+  // Heartbeat pulse orb tick (A9: observability)
+  if (heartbeatPulseOrb && typeof heartbeatPulseOrb.tick === "function") {
+    heartbeatPulseOrb.tick(dt, t);
+  }
+
+  // Candle flicker (M1: atmosphere)
+  candleLights.forEach((l) => {
+    if (!l || !l.userData) return;
+    const ud = l.userData;
+    ud.phase += dt * 8.5;
+    const flicker = Math.sin(ud.phase) * 0.18 + Math.sin(ud.phase * 2.3) * 0.08 + Math.sin(ud.phase * 5.7) * 0.04;
+    l.intensity = ud.baseIntensity * (1 + flicker);
+  });
+
+  // Fireplace glow pulse (M1: atmosphere) - hearth embers breathe
+  hearthEmberLights.forEach((l, i) => {
+    if (!l || !l.userData) return;
+    const ud = l.userData;
+    ud.phase = (ud.phase || 0) + dt * 3.2;
+    const pulse = Math.sin(ud.phase) * 0.22 + Math.sin(ud.phase * 1.7) * 0.1;
+    l.intensity = (ud.baseIntensity || 36) * (1 + pulse);
+  });
+
+  // Dust motes drift (enhanced with per-mote velocity)
   const pos = dustGeo.attributes.position;
   for (let i = 0; i < DUST_N; i++) {
-    let y = pos.getY(i) + dt * 0.14;
-    if (y > 12) y = 0.3;
+    let y = pos.getY(i) + dustVel[i * 3 + 1] * dt;
+    if (y > 14) y = 0.3;
     pos.setY(i, y);
-    pos.setX(i, pos.getX(i) + Math.sin(t * 0.45 + i) * 0.0018);
+    pos.setX(i, pos.getX(i) + dustVel[i * 3] * dt + Math.sin(t * 0.35 + i) * 0.0022);
+    pos.setZ(i, pos.getZ(i) + dustVel[i * 3 + 2] * dt + Math.cos(t * 0.28 + i) * 0.0018);
   }
   pos.needsUpdate = true;
 
