@@ -51,16 +51,24 @@ writes, and upgrades that compound.
 ## Backlog
 
 ### Josh-directed visual & reading experience (2026-12-16)
+- [ ] **V0 — Josh-directed house layout.** Make these spatial relationships
+  immediately visible in the main 3D hall from its normal viewing position:
+  Jarvis stands at the front center of the first floor; bookshelves stand behind
+  him; the fireplace is centered on the rear first-floor wall. The Librarian's
+  Office is centered on the rear second-floor wall, directly above the fireplace.
+  These are physical positions in the scene, not labels or cards. Preserve real
+  bookshelf and panel/room data and keep the composition beautiful and magical.
 - [x] **V1 — Illuminated real folios.** Real shelf/entry records now open as
   human-readable prose with meaningful titles and dates; archival IDs, hashes,
   raw JSON and source citations no longer dominate the reading page. Local
   parchment artwork and a Flower of Life house seal appear in the book and the
   hall's rose window. (Shipped in L-15 / 126cf87; jumped A11 for Josh's explicit
   visual/data priority.)
-- [ ] **V2 — One reading volume per folio.** Group the JSON and Markdown
-  sidecars for the same real entry into one table-of-contents volume, prefer the
-  readable source, and retain an archival-source control without duplicating
-  books or changing shelf counts.
+- [x] **V2 — One reading volume per folio.** The JSON and Markdown sidecars
+  for each real entry now form one table-of-contents volume, with Markdown as
+  the readable manuscript and a working archival-source control for the JSON
+  record. Registry source counts remain truthful while pagination counts
+  volumes. (Shipped in L-16 / 3509c6c.)
 
 ### Librarian aliveness & continuity (the heart)
 - [ ] **A11 — Idle initiative with Josh in the loop. (DIAGNOSED 2026-12-15,
@@ -405,3 +413,14 @@ Deferred (deliberate, with reasons):
   `C:/Users/user/AppData/Local/hermes/cache/scratch/library-L15-day-book-1600x900.png`
   and `library-L15-hall-flower-1600x900.png` in the same directory. Next: V2
   sidecar grouping so each folio appears once in the table of contents.
+- 2026-12-16 23:50 — V2 one reading volume per folio — shipped (3509c6c):
+  Conversations now groups each Markdown/JSON sidecar pair into one readable
+  volume while preserving the real source-file count and exposing the JSON as
+  an archival source. Live API: 34 unique volumes from 68 sidecars, 34 paired;
+  the 20-volume first page has two pages and every visible title/date matches
+  the live records. Fresh 1600×900 browser proof: manuscript → structured
+  archive → manuscript, local parchment and 512×512 Flower of Life loaded,
+  zero captured page errors. Evidence:
+  `C:/Users/user/AppData/Local/hermes/cache/scratch/library-L16-conversations-verified-1600x900.png`
+  and `library-L16-archive-verified-1600x900.png` in the same directory.
+  Next: V0 physical house layout.
