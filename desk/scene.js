@@ -49,6 +49,7 @@ const state = {
   panelMeta: null,
   bbIndex: 0,
   bbEvents: [],
+  livePanelState: {},   // F1: live state from _state.json per panel
   returnTo: "ground",   // where "back" goes from the reading area
   chatTarget: "jarvis", // jarvis | librarian
   mic: false,
@@ -220,11 +221,13 @@ async function loadBlackboard() {
   try {
     const d = await getJSON(`/api/panel/${state.panel}/activity`);
     state.bbEvents = Array.isArray(d) ? d : (d.events || d.items || []);
+    state.livePanelState[state.panel] = d.live || {}; // F1: store live state
     state.bbIndex = 0;
     renderBB();
     renderPanelHistory();
   } catch (e) {
     state.bbEvents = [];
+    state.livePanelState[state.panel] = {};
     $("#bbFrom").textContent = $("#bbPrompt").textContent = $("#bbTo").textContent = "—";
     $("#bbCount").textContent = "0 / 0";
   }
@@ -233,6 +236,18 @@ function renderBB() {
   const ev = state.bbEvents[state.bbIndex];
   const n = state.bbEvents.length;
   $("#bbCount").textContent = `${n ? state.bbIndex + 1 : 0} / ${n}`;
+
+  // F1: Live state badge in the panel room header
+  const live = state.livePanelState[state.panel] || {};
+  const liveBadge = $("#prLiveBadge");
+  if (liveBadge) {
+    const status = live.status || "idle";
+    const updated = live.updated || "";
+    liveBadge.textContent = `${status.toUpperCase()}${updated ? ` · ${updated.slice(11, 19)}` : ""}`;
+    liveBadge.className = "pr-live-badge " + (status === "running" ? "running" : status === "error" ? "error" : "idle");
+    liveBadge.hidden = false;
+  }
+
   if (!ev) {
     $("#bbFrom").textContent = $("#bbPrompt").textContent = $("#bbTo").textContent = $("#bbTime").textContent = "—";
     return;
@@ -244,9 +259,50 @@ function renderBB() {
   }
   $("#bbPrompt").textContent = String(inp || "—").slice(0, 1200);
   const out = ev.output ?? ev.result ?? ev.destination ?? ev.status ?? "";
-  $("#bbTo").textContent = (ev.destination || ev.to || (typeof out === "string" ? out.slice(0, 200) : JSON.stringify(out).slice(0, 200)) || "—");
-  $("#bbTime").textContent = ev.ts || ev.time || ev.created || "";
+  const outText = typeof out === "string" ? out : JSON.stringify(out, null, 2);
+
+  // F1: Expandable/collapsible output with copy button
+  const toEl = $("#bbTo");
+  toEl.dataset.full = outText;
+  toEl.dataset.short = outText.length > 300 ? outText.slice(0, 300) + "…" : outText;
+  toEl.textContent = toEl.dataset.short;
+  toEl.classList.remove("expanded");
+
+  // Add/ensure expand toggle button
+  let expandBtn = $("#bbExpandBtn");
+  if (!expandBtn) {
+    expandBtn = document.createElement("button");
+    expandBtn.id = "bbExpandBtn";
+    expandBtn.type = "button";
+    expandBtn.className = "bb-expand-btn";
+    expandBtn.textContent = "Expand";
+    expandBtn.onclick = () => toggleOutputExpand(toEl, expandBtn);
+    toEl.parentNode.insertBefore(expandBtn, toEl.nextSibling);
+  }
+  expandBtn.textContent = "Expand";
+  expandBtn.hidden = outText.length <= 300;
+
+  $("#bbTime").textContent = `${ev.ts || ev.time || ""} (${ev.status || "ok"}${ev.duration_ms != null ? ` · ${ev.duration_ms}ms` : ""})`;
   j(".ph-item").forEach((el, i) => el.classList.toggle("active", i === state.bbIndex));
+}
+function toggleOutputExpand(el, btn) {
+  if (el.classList.toggle("expanded")) {
+    el.textContent = el.dataset.full;
+    btn.textContent = "Collapse";
+  } else {
+    el.textContent = el.dataset.short;
+    btn.textContent = "Expand";
+  }
+  // Copy on double-click when expanded
+  if (el.classList.contains("expanded")) {
+    el.ondblclick = () => {
+      navigator.clipboard.writeText(el.dataset.full).then(() => {
+        const old = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Collapse"; }, 1200);
+      });
+    };
+  }
 }
 function renderPanelHistory() {
   const rack = $("#panelHistory");

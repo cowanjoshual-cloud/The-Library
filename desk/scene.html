@@ -66,7 +66,10 @@
       <h2 id="panelRoomTitle">Panel</h2>
       <p id="panelRoomDesc"></p>
     </div>
-    <button class="plaque back-plaque" data-back="ground">← The Library</button>
+    <div class="pr-head-actions">
+      <span id="prLiveBadge" class="pr-live-badge" hidden></span>
+      <button class="plaque back-plaque" data-back="ground">← The Library</button>
+    </div>
   </div>
 
   <div class="panel-layout">
@@ -76,7 +79,7 @@
         <div class="bb-body">
           <div class="bb-row"><span class="bb-key">FROM</span><span class="bb-val" id="bbFrom">—</span></div>
           <div class="bb-row"><span class="bb-key">PROMPT</span><span class="bb-val chalk-pre" id="bbPrompt">—</span></div>
-          <div class="bb-row"><span class="bb-key">TO</span><span class="bb-val" id="bbTo">—</span></div>
+          <div class="bb-row"><span class="bb-key">TO</span><span class="bb-val" id="bbTo">—</span><button id="bbExpandBtn" class="bb-expand-btn" type="button" hidden>Expand</button></div>
           <div class="bb-row"><span class="bb-key">AT</span><span class="bb-val" id="bbTime">—</span></div>
         </div>
         <div class="bb-nav">
