@@ -18,7 +18,12 @@ def shortlist(rows, role=None):
     return sorted(candidates, key=lambda pair: (-len(pair[1]["passes"]), pair[1]["ms"]))[:16]
 
 
-DEFAULTS = {"code": "gemini-4-hydrogen", "reasoning": "gemini-4-hydrogen"}
+# Standing routing floor (Josh, 2026-12-17): the Library runs on the Nvidia
+# NIM lane (OpenRouter, per-model free quotas — rotate across them); Google
+# is Jarvis only. The Librarian's catalog assignments override these when a
+# tested candidate exists. Keep in step with config/models.json roles.
+DEFAULTS = {"coding": "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "reasoning": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"}
 
 
 def defaults():

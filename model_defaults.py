@@ -213,12 +213,20 @@ def _resolve(role: str, panel: Optional[str] = None) -> Tuple[Optional[str], str
     return None, "provider_default"
 
 
+# Model ids owned by an external lane (Google generateContent / OpenRouter).
+# These are never served by the local OpenAI-compatible provider, so the
+# config-tier availability check must not reject them.
+EXTERNAL_PREFIXES = ("gemini-", "gemma-", "nvidia/")
+
+
 def resolve_model(role: str, panel: Optional[str] = None,
                   refresh: bool = False) -> Optional[str]:
     """THE model resolver. See module docstring for precedence/tiers."""
     name, tier = _resolve(role, panel)
     if compatible_base_url():
         if tier == "config" and name:
+            if name.startswith(EXTERNAL_PREFIXES):
+                return name  # external lane: routed by the completion path itself
             available = _compatible_model_ids(refresh=refresh)
             if available and name not in available:
                 log.warning(

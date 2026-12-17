@@ -1,13 +1,24 @@
 {
-  "$comment": "Single source of truth for model selection. A null means: resolve from the configured provider (LIBRARY_OPENAI_COMPATIBLE_BASE_URL / LIBRARY_LIBRARIAN_MODEL, served locally or remotely by compatible inference endpoint) or fall back to Ollama. The GUI panel editor writes per-panel overrides into \"panels\" (panel_id -> model string). Never put credentials in this file; they live in ~/.config/the-library/ env files on the host.",
+  "$comment": "Single source of truth for model selection. A null means: resolve from the configured provider (LIBRARY_OPENAI_COMPATIBLE_BASE_URL / LIBRARY_LIBRARIAN_MODEL, served locally or remotely by compatible inference endpoint) or fall back to Ollama. Model ids with a gemini-/gemma- prefix run on the Google generateContent lane (Jarvis and reserved roles); nvidia/ ids run on the OpenRouter Nvidia NIM lane \u2014 rotate across nvidia_rotating, per-model free quotas. The GUI panel editor writes per-panel overrides into \"panels\" (panel_id -> model string). Never put credentials in this file; they live in ~/.config/the-library/ env files on the host.",
   "roles": {
     "universal": null,
     "router": null,
     "optimizer": null,
     "synthesis": null,
-    "reasoning": "gemini-4-hydrogen",
-    "code": "gemini-4-hydrogen"
+    "reasoning": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "code": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "coding": "nvidia/nemotron-3-ultra-550b-a55b:free"
   },
   "panels": {},
-  "chat_model": null
+  "chat_model": null,
+  "nvidia_rotating": [
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "nvidia/nemotron-3.5-lightning",
+    "nvidia/nemotron-3-nano-30b-a3b",
+    "nvidia/nemotron-3-super-120b-a12b",
+    "nvidia/nemotron-3-ultra-550b-a55b"
+  ]
 }

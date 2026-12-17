@@ -52,6 +52,11 @@ writes, and upgrades that compound.
 
 ## Backlog
 
+### Smart model routing (Josh, 2026-12-17)
+- [x] **R0 — Jarvis on the free Google tier.** gemini-live-1 (free of charge, BidiGenerateContent) replaces paid gemini-4-live; LIBRARY_JARVIS_MODEL can override. (Shipped 45d4107.)
+- [x] **R1 — Nvidia NIM lane for the Library.** nvidia/* model ids route through OpenRouter with the OpenRouter key (per-model free quotas — rotate across the nemotron family instead of burning one model's limit). Google generateContent lane stays for gemini-*/gemma-* ids. Manual assignments live in config/models.json roles (coding/reasoning → nemotron free models) and assignments.DEFAULTS as the floor. (Shipped in this run.)
+- [ ] **R2 — Librarian model-check panel.** A panel that activates on library error or once daily, re-checks which models are actually available (OpenRouter nvidia family, Google free tier, local), and assigns them per panel — itself, Google or Nvidia depending on the work (Jarvis conversation vs library task). The catalog audit (catalog.audit → assignments.assign) is the existing mechanism to extend; it must consider the nvidia_rotating list in config/models.json and prefer per-model free quotas.
+
 ### Josh-directed visual & reading experience (2026-12-16)
 - [x] **V0 — Josh-directed house layout.** The 3D hall now reads on one clear front-to-back axis: Jarvis at the front-center concierge desk; eight data-bound bookshelves behind him in two receding aisles; the monumental fireplace centered on the rear first-floor wall; the Librarian's Office centered on the rear second-floor wall directly above the fireplace, with carved stone threshold, stained-glass transom, gilded nameplate, warm lanterns, and double oak doors that open the real Librarian workroom. Camera presets (hall, desk, hearth, readingChair, librarianOffice) frame the axis naturally. (Shipped in L-16 / 08fc920.)
 - [x] **V1 — Illuminated real folios.** Real shelf/entry records now open as

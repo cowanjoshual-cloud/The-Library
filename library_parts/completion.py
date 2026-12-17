@@ -25,6 +25,11 @@ class Completion:
         # reasoning). Everything else stays local.
         if model and model.startswith(("gemini-", "gemma-")):
             return self._do_google_completion(model, prompt, temperature, num_predict, params)
+        if model and model.startswith("nvidia/"):
+            # Rotating Nvidia NIM lane (Josh, 2026-12-17): OpenRouter serves the
+            # nvidia/nemotron family with per-model free quotas, so the Library
+            # rotates across them instead of burning one model's limit.
+            return self._do_nvidia_completion(model, prompt, temperature, num_predict, params)
 
         try:
             if compatible_base:
@@ -137,3 +142,34 @@ class Completion:
                     "response": answer}
         except Exception as exc:
             return {"error": f"Google completion failed: {exc}", "fallback": False}
+
+    def _do_nvidia_completion(self, model, prompt, temperature, num_predict, params):
+        """Nvidia NIM lane through OpenRouter: OpenAI-compatible chat
+        completions with the OpenRouter key. Per-model free quotas are the
+        point — rotate across the nvidia/ family instead of one model."""
+        from library_runtime.provider_http import key
+        token = key("openrouter")
+        if not token:
+            return {"error": "Nvidia completion needs OPENROUTER_API_KEY in the provider file.",
+                    "fallback": False}
+        body = {"model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": temperature, "max_tokens": num_predict, "stream": False}
+        if params.get("json"):
+            body["response_format"] = {"type": "json_object"}
+        from library_runtime import settings
+        from library_runtime.http_client import post_json
+        try:
+            payload = post_json(
+                "https://openrouter.ai/api/v1/chat/completions", body,
+                timeout=settings.completion_timeout_s(),
+                headers=lambda: {"Authorization": "Bearer " + key("openrouter")}, attempts=3)
+            choices = payload.get("choices") or []
+            answer = (choices[0].get("message", {}) or {}).get("content") or ""
+            answer = str(answer).strip()
+            if not answer:
+                return {"error": "Nvidia returned no final content.", "fallback": False}
+            return {"status": "success", "provider": "openrouter-nvidia", "model": model,
+                    "response": answer}
+        except Exception as exc:
+            return {"error": f"Nvidia completion failed: {exc}", "fallback": False}

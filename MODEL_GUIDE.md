@@ -17,7 +17,8 @@ Use a protected provider file named by LIBRARY_PROVIDER_ENV or individual enviro
 
 | Route | Requirements |
 |---|---|
-| Google | Check [pricing](https://aistudio.google.com/docs/pricing) and [limits](https://aistudio.google.com/docs/rate-limits). Gemma is documented on the no-charge tier. Set LIBRARY_GOOGLE_FREE_PROJECT=1 only for a confirmed free project to admit additional listed text models. |
+| Google | Jarvis only (gemini-live-1, free tier). Check [pricing](https://aistudio.google.com/docs/pricing) and [limits](https://aistudio.google.com/docs/rate-limits). Gemma is documented on the no-charge tier. Set LIBRARY_GOOGLE_FREE_PROJECT=1 only for a confirmed free project to admit additional listed text models. |
+| Nvidia NIM | Library lane. nvidia/* ids route through OpenRouter with OPENROUTER_API_KEY; rate limits are per-model, so rotate across the nemotron family (config/models.json `nvidia_rotating`). Per-model free quotas: `:free` ids are zero-price. |
 | OpenRouter | OPENROUTER_API_KEY. Require explicit :free identifiers and zero input, output and request prices. Submit a zero price ceiling. See [account limits](https://openrouter.ai/docs/api/reference/limits). |
 | Nous | NOUS_API_KEY for the direct [Portal](https://portal.nousresearch.com/docs) endpoint. Only zero-price :free models qualify. Hermes login tokens are never copied. |
 | Ollama | The local service lists installed models. Benchmark resident local models to avoid resource contention during a load. Cloud is separate. |
