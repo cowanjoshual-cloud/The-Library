@@ -13,6 +13,7 @@ from library_parts.panel_file_system import FileSystemPanel
 from library_parts.panel_web_reader import WebReaderPanel
 from library_parts.panel_model_selection import ModelSelectionPanel
 from library_parts.panel_model_check import ModelCheckPanel
+from library_parts.panel_expedition import ExpeditionPanel
 # Re-exported: main.py constructs CustomPanel via panels (public surface
 # of this module — ruff F401 would wrongly strip it; see pyproject).
 from library_parts.panel_custom import CustomPanel  # noqa: F401
@@ -54,6 +55,7 @@ class PanelRegistry:
             self.register(camofox_reader)
         self.register(ModelSelectionPanel(self.model_registry))
         self.register(ModelCheckPanel(self.memory, self.gateway))
+        self.register(ExpeditionPanel(self.memory, self.gateway))
         self.register(ComputerUsePanel(self.model_registry, self.gateway))
 
         if self.memory:

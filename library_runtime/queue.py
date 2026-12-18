@@ -55,6 +55,12 @@ class Desk:
         self.stopping = False
         self.interval = _env_float("LIBRARY_IDLE_SECONDS", 300)
         self.next_idle = time.time() + self.interval
+        # Expeditions (Josh, 2026-12-18): the Librarian's own goal engine runs
+        # bounded cycles on the worker when it would otherwise be idle — fleet
+        # sweep, agent interviews, project registry, step dispatch. Same pause
+        # switch as idle work (idle.paused) and the same access gate.
+        self.expedition_interval = _env_float("LIBRARY_EXPEDITION_INTERVAL_S", 1800)
+        self.next_expedition = time.time() + 120
         self._idle_nothing_streak = 0  # F9: consecutive idle runs with nothing useful
         self.provider = "Starting"
         self._unavailable_since = None  # router-owned bounded wait (2026-12-17)
@@ -97,6 +103,48 @@ class Desk:
 
     def user_accessed(self):
         return self.access_file.exists()
+
+    def _expedition_due(self):
+        """Expedition cycles are autonomous work: same switches as idle."""
+        if self.interval <= 0 or self.pause_file.exists() or not self.user_accessed():
+            return False
+        return time.time() >= self.next_expedition
+
+    def _run_expedition(self):
+        """One bounded expedition cycle on the worker (daemon thread + join cap,
+        the idle brain-loop pattern): a stalled lane can delay the narrative but
+        never holds the worker. Real movement files a letter to Josh."""
+        from . import expedition
+        self.phase = "Expedition · fleet sweep and project work"
+        try:
+            root = root_for(self.lib)
+            holder = {}
+
+            def _run():
+                try:
+                    holder["res"] = expedition.cycle(self.lib, root)
+                except Exception:
+                    traceback.print_exc()
+                    holder["res"] = {"error": "cycle failed"}
+
+            t = threading.Thread(target=_run, daemon=True)
+            t.start()
+            t.join(expedition.CYCLE_CAP_S)
+            summary = holder.get("res")
+            if summary and expedition.significant(summary):
+                state = expedition.load(root)
+                moved = summary.get("moved") or {}
+                letter = expedition.letter_body(root, state, summary)
+                from .letters import create
+                create("Librarian", "Josh", letter,
+                       subject=(f"Expedition: {moved.get('projects', 0)} projects, "
+                               f"{moved.get('steps_done', 0)} steps done"),
+                       letter_type="note")
+        except Exception:
+            traceback.print_exc()
+        finally:
+            self.next_expedition = time.time() + self.expedition_interval
+            self.phase = "Ready"
 
     def note_access(self):
         """First real access: from now on idle/audits/heartbeat memory may run."""
@@ -258,6 +306,9 @@ class Desk:
             job = self.select()
             audit = not job and audits.wanted(self)
             if not job and not audit:
+                if self._expedition_due():
+                    self._run_expedition()
+                    return True
                 self.cv.wait(2)
                 return True
         if audit:
