@@ -520,6 +520,72 @@ $("#chatForm").addEventListener("submit", async (e) => {
   log.scrollTop = log.scrollHeight;
 });
 
+/* The Librarian drawer + Setup button wiring also lives above the WebGL
+   throw (same pattern as the mailbox and the Jarvis drawer): the workroom
+   drawer, its folio indicators, and the setup wizard work in
+   gallery-fallback mode. Every helper these handlers call is a hoisted
+   function declaration and pure DOM/fetch (refreshLibrarianWorkspace,
+   renderVerificationQueue, populateLibrarianModelSelect touch no 3D state);
+   the camera jump in jumpToJarvisBtn is renderer-guarded. */
+$("#openLibrarianBtn").onclick = () => {
+  AudioFX.chime();
+  closeOverlays();
+  openLibrarianChat();
+};
+$("#openSetupBtn").onclick = () => {
+  AudioFX.click();
+  window.LibrarySetup?.open(1);
+};
+$("#librarianClose").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+$("#jumpToLibrarianBtn").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+  openLibrarianChat();
+};
+$("#jumpToJarvisBtn").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+  goToPreset("desk");
+  openChat();
+};
+$("#libModelSelect").onchange = async (e) => {
+  const model = e.target.value;
+  if (!model) return;
+  try {
+    await postJSON("/api/chat/model", { model });
+    await refreshLibrarianWorkspace();
+  } catch {}
+};
+$("#librarianForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const inp = $("#librarianInput");
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = "";
+  const log = $("#librarianLog");
+  appendChatBubble(log, { role: "user", text });
+  const wait = appendChatBubble(log, { role: "assistant", sender: "The Librarian", text: "…consulting The Librarian's model." });
+  log.scrollTop = log.scrollHeight;
+  try {
+    const r = await postJSON("/api/librarian/chat", { input: text });
+    wait.remove();
+    appendChatBubble(log, {
+      role: "assistant",
+      sender: "The Librarian",
+      text: r.final_answer,
+      model: r.model,
+      folio_id: r.folio_id,
+    });
+    if (Array.isArray(r.verifications)) renderVerificationQueue(r.verifications);
+  } catch (err) {
+    wait.firstChild.textContent = `(workroom error — ${err.message})`;
+  }
+  log.scrollTop = log.scrollHeight;
+});
+
 /* ------------------------------- three setup ------------------------------ */
 const stage = $("#stage");
 const fallbackEl = $("#stageFallback");
@@ -2687,30 +2753,6 @@ $("#prBack").onclick = () => {
   AudioFX.page();
   closeOverlays();
 };
-$("#librarianClose").onclick = () => {
-  AudioFX.page();
-  closeOverlays();
-};
-$("#openLibrarianBtn").onclick = () => {
-  AudioFX.chime();
-  closeOverlays();
-  openLibrarianChat();
-};
-$("#openSetupBtn").onclick = () => {
-  AudioFX.click();
-  window.LibrarySetup?.open(1);
-};
-$("#jumpToLibrarianBtn").onclick = () => {
-  AudioFX.page();
-  closeOverlays();
-  openLibrarianChat();
-};
-$("#jumpToJarvisBtn").onclick = () => {
-  AudioFX.page();
-  closeOverlays();
-  goToPreset("desk");
-  openChat();
-};
 function toggleDock() {
   const wrap = $("#dockWrap");
   const btn = $("#dockToggle");
@@ -3584,42 +3626,6 @@ async function openLibrarianChat() {
   }
   $("#librarianInput").focus();
 }
-
-$("#libModelSelect").onchange = async (e) => {
-  const model = e.target.value;
-  if (!model) return;
-  try {
-    await postJSON("/api/chat/model", { model });
-    await refreshLibrarianWorkspace();
-  } catch {}
-};
-
-$("#librarianForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const inp = $("#librarianInput");
-  const text = inp.value.trim();
-  if (!text) return;
-  inp.value = "";
-  const log = $("#librarianLog");
-  appendChatBubble(log, { role: "user", text });
-  const wait = appendChatBubble(log, { role: "assistant", sender: "The Librarian", text: "…consulting The Librarian's model." });
-  log.scrollTop = log.scrollHeight;
-  try {
-    const r = await postJSON("/api/librarian/chat", { input: text });
-    wait.remove();
-    appendChatBubble(log, {
-      role: "assistant",
-      sender: "The Librarian",
-      text: r.final_answer,
-      model: r.model,
-      folio_id: r.folio_id,
-    });
-    if (Array.isArray(r.verifications)) renderVerificationQueue(r.verifications);
-  } catch (err) {
-    wait.firstChild.textContent = `(workroom error — ${err.message})`;
-  }
-  log.scrollTop = log.scrollHeight;
-});
 
 /* --------------------------------- boot ------------------------------------ */
 window.addEventListener("resize", () => {
