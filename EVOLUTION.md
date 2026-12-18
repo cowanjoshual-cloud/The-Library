@@ -197,6 +197,14 @@ writes, and upgrades that compound.
   degraded folio `entry_20261217_194037_…19b668d3392948dd`, honest trace).
   Retest the Librarian's real answer once Studio's session is idle or Josh
   restarts Studio.
+  **2026-12-17 20:08 retest — still stalled:** `/v1/models` answers in 0.13s
+  (catalog lane healthy) but a raw `/v1/chat/completions` (loaded Qwen4 model,
+  max_tokens=16) timed out at 75s client cap (HTTP 000) with the GPU at 8%
+  utilization — the slot is still monopolised. Librarian lane degraded honestly
+  again in 2m10s (folio `entry_20261217_200844_x5_retest…`, trace "local model
+  did not answer after two tries", degraded=true). Jarvis concierge lane
+  unaffected: real answer in 6.5s, folio `entry_20261217_200616_x5_retest…`.
+  Needs a Studio restart by Josh (or its agent session ending).
 
 ## Code upgrades (2026-12-15, Josh-directed: "do all of these")
 
@@ -235,6 +243,8 @@ Deferred (deliberate, with reasons):
   A11/F-work so diffs stay reviewable.
 
 ## Log
+
+- 2026-12-17 20:12 — L-37 — X5 retested (still environmental): Studio catalog fast (0.13s) but raw completions stall 75s+ at 8% GPU; Librarian lane degraded honestly in 2m10s with a truthful trace + folio; Jarvis lane answered in 6.5s and filed. Awaits Studio restart by Josh. Also verified post-restart: health ok (25 panels), 107 entries (both X5 test folios filed), 0 tracebacks.
 
 - 2026-12-17 20:05 — L-37 — F6 confirmed & marked shipped: delete-via-UI browser-proofed in gallery-fallback (Escape → Panel Rooms → room → Close This Room: confirm dialog, door swing, room closed; f6_ui_added gone from /api/panels and the room list; core-panel DELETE blocked ok:false; 0 non-WebGL page errors; screenshots l36_before_delete.png, l36_after_delete.png). Test-panel cleanup done: f6_ui_added (via UI) + f6_persist_check (via API) deleted, hot-panel .py files removed from disk, health back to 25 panels, deletion survived a full service restart. Repo hygiene: found three uncommitted abandoned F5-era writes — desk/scene.html + desk/scene.js were JSON-escaped one-liners from a failed write (contained a stale variant, 204-line drift from HEAD), server.ts had lost GET /api/panels and gained a mismatched /api/global/search (frontend calls /api/search) — all three restored to HEAD; the live UI (world.html/world.js) was untouched and verified. Repo = runtime = GitHub main. Next: F7 day-book pulse digest, M3–M6; X5 awaits Studio idle.
 
