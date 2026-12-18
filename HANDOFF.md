@@ -6,6 +6,8 @@ Locations & protocol:
 
 Repo: /home/josh/The-Library (git, main only). Runtime the service runs: /home/josh/library_project. Service: systemctl --user restart the-library.service, port 8765. Deploy: edit in repo -> commit -> push -> sync runtime (git fetch && git reset --hard origin/main) -> restart -> verify. Keep GitHub to main only; no loose ends. Read first: EVOLUTION.md (standing brief, operating rules, backlog, log) and this file. Verify with live behavior, not tests (suite deleted at Josh's direction; 3-test cap if re-added).
 
+Housekeeping addendum (2026-12-18 10:13, no new coding): repo=runtime=GitHub reconciled on main at this commit — the runtime was one docs commit behind (20b4393), synced + restarted + verified healthy; stray runtime files reconciled (`tools/rag_health_report.py` now committed to main; `desk/library-room.jpg.bak` deleted, byte-identical to the repo asset); stale runtime remote refs pruned. GitHub: main only, 0 open PRs/issues. The ~10:27 idle-dispatch check below still stands.
+
 State at handoff (repo+runtime+GitHub at 4b561b3, service live and healthy, env restored):
 
 All six loose ends from the 09:20 handoff are DONE (commit 4b561b3, live-verified):
