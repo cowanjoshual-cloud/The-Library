@@ -67,10 +67,14 @@ class Completion:
 
                 # Retry semantics (transient statuses, Retry-After capped,
                 # provider re-read per attempt) live in http_client.
+                # Callers may cap the local fallback lane (timeout_s/attempts);
+                # the global completion timeout stays the default ceiling.
+                timeout = params.get("timeout_s") or settings.completion_timeout_s()
+                attempts = params.get("attempts") or 4
                 payload = post_json(
                     _endpoint, body,
-                    timeout=settings.completion_timeout_s(),
-                    headers=_headers, attempts=4)
+                    timeout=timeout,
+                    headers=_headers, attempts=attempts)
                 choices = payload.get("choices") or []
                 message = choices[0].get("message", {}) if choices else {}
                 answer = message.get("content") or ""

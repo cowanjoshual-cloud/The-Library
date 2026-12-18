@@ -71,6 +71,17 @@ def completion_timeout_s() -> float:
     return max(1.0, env_float("LIBRARY_COMPLETION_TIMEOUT_S", 300.0))
 
 
+def local_reply_timeout_s() -> float:
+    """Per-attempt cap for the never-dies local fallback lane (Studio /v1).
+
+    A stalled Studio holds chat requests open indefinitely (observed
+    2026-12-17: 300s+ holds, HTTP 499 on client give-up) while llama-server
+    itself stays healthy — the fallback must degrade honestly instead of
+    hanging the desk for up to 4x the global completion timeout.
+    """
+    return max(1.0, env_float("LIBRARY_LOCAL_REPLY_TIMEOUT_S", 60.0))
+
+
 def api_token() -> str:
     """Optional shared-secret for /api routes (empty = no token required)."""
     return os.getenv("LIBRARY_API_TOKEN", "").strip()

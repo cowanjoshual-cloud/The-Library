@@ -6,6 +6,7 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 from .google_live import chat
+from .settings import local_reply_timeout_s
 
 HANDOFF = re.compile(
     r"^(?:(?:can|could|would|will) you\s+)?(?:please\s+)?"
@@ -58,16 +59,22 @@ def local_reply(desk, system, prompt, num_predict=500):
     try:
         gateway = getattr(lib, "gateway", None)
         execute = getattr(gateway, "execute", None) if gateway is not None else None
+        params = {
+            "prompt": system + "\n\n" + prompt,
+            "num_predict": num_predict, "temperature": 0.4,
+            # The never-dies fallback lane must fail fast and degrade honestly
+            # when Studio's /v1 stalls (observed 2026-12-17: Studio held
+            # requests 300s+ and answered 499 while its own agent session
+            # monopolised the single llama slot; llama-server itself healthy).
+            "timeout_s": local_reply_timeout_s(), "attempts": 1,
+        }
         if execute is not None:
-            result = execute("library_core", "ai_completion",
-                             {"prompt": system + "\n\n" + prompt,
-                              "num_predict": num_predict, "temperature": 0.4})
+            result = execute("library_core", "ai_completion", params)
         else:
             fn = getattr(lib, "_do_ai_completion", None) or getattr(gateway, "_do_ai_completion", None)
             if not fn:
                 return ""
-            result = fn({"prompt": system + "\n\n" + prompt,
-                         "num_predict": num_predict, "temperature": 0.4})
+            result = fn(params)
     except Exception:
         return ""
     if isinstance(result, dict) and result.get("response"):
