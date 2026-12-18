@@ -124,6 +124,31 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 .ob-active-body li::marker{color:#8b5428}
 .ob-colophon{padding-top:6px;border-top:1px solid rgba(110,78,36,.22);font-family:var(--fell);font-size:11px;font-style:italic;letter-spacing:.08em;text-align:center;color:#7b613b}
 
+/* ---------- F3: THE MAILBOX (letters are folios) -------------------------- */
+.mail-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:7px;padding:0 5px;border-radius:9px;background:var(--ember);color:#1c0d04;font-family:var(--plate);font-size:11px;font-weight:700;vertical-align:middle}
+.mail-badge[hidden]{display:none}
+.mailbox-shell{width:min(1040px,94vw);height:min(84vh,720px);display:flex;flex-direction:column;background:linear-gradient(170deg,rgba(28,19,14,.97),rgba(17,11,9,.99));border:1px solid var(--panel-line);border-radius:8px;box-shadow:var(--shadow);overflow:hidden}
+.mail-split{flex:1;min-height:0;display:grid;grid-template-columns:300px 1fr}
+.mail-list-pane{display:flex;flex-direction:column;min-height:0;border-right:1px solid rgba(201,162,77,.24);background:rgba(9,7,12,.55);padding:12px}
+.mail-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px;scrollbar-width:thin;scrollbar-color:rgba(201,162,77,.4) transparent}
+.mail-item{display:flex;text-align:left;background:rgba(20,15,10,.8);border:1px solid rgba(201,162,77,.28);border-radius:5px;padding:9px 11px;color:var(--cream);transition:border-color .15s ease,background .15s ease}
+.mail-item:hover{border-color:var(--brass);background:rgba(30,22,14,.9)}
+.mail-item.active{border-color:var(--ember);box-shadow:0 0 14px rgba(217,123,63,.25)}
+.mail-item.unread{border-left:3px solid var(--ember)}
+.mail-item-line{display:flex;flex-direction:column;gap:3px;min-width:0}
+.mail-item-line b{font-family:var(--fell);font-size:14px;line-height:1.25;color:var(--cream);overflow-wrap:anywhere}
+.mail-item-line small{font-family:var(--plate);font-size:10px;letter-spacing:.05em;color:var(--parchment);opacity:.8}
+.mail-reader-pane{display:flex;flex-direction:column;min-height:0;padding:14px;gap:10px}
+.mail-page{flex:1;min-height:0}
+.mail-page[hidden]{display:none}
+.mail-empty{font-family:var(--fell);font-style:italic;font-size:15px;color:var(--parchment);opacity:.75;padding:10px 4px}
+.mail-reader-pane>.mail-empty{margin:auto;text-align:center}
+.mail-reply{display:flex;flex-direction:column;gap:8px;border-top:1px solid rgba(110,78,36,.25);padding-top:10px}
+.mail-reply[hidden]{display:none}
+.mail-reply textarea{font-family:var(--serif);font-size:15px;line-height:1.4;color:var(--ink);background:rgba(255,250,235,.75);border:1px solid rgba(110,78,36,.4);border-radius:4px;padding:8px 10px;resize:vertical;min-height:64px}
+.mail-reply-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.mail-reply-status{font-family:var(--fell);font-style:italic;font-size:13px;color:#5d4326;min-width:0}
+
 /* ---------- 2ND FLOOR PANEL ROOM (SHARED STUDY WITH MAGIC BLACKBOARD & MEMORIES) ---------- */
 #panelRoom{background:radial-gradient(ellipse at 50% 28%,rgba(22,33,26,.94) 0%,rgba(12,18,14,.97) 60%,rgba(7,10,8,.99) 100%)}
 .pr-study{width:min(1080px,94vw);max-height:86vh;display:flex;flex-direction:column;gap:16px;padding:20px;background:linear-gradient(170deg,rgba(24,18,14,.96),rgba(14,11,9,.98));border:2px solid var(--brass-dim);border-radius:8px;box-shadow:var(--shadow)}
@@ -255,7 +280,8 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
   .ob-cover-frame{grid-template-columns:1fr;height:auto;max-height:76vh;overflow-y:auto}
   .ob-page{min-height:420px}
   .ob-gutter{display:none}
-  .pr-grid,.lib-split{grid-template-columns:1fr}
+  .pr-grid,.lib-split,.mail-split{grid-template-columns:1fr}
+  .mail-list-pane{border-right:none;border-bottom:1px solid rgba(201,162,77,.24);max-height:32vh}
   .lib-chat-pane{border-right:none;border-bottom:1px solid rgba(201,162,77,.24)}
 }
 @media (max-width:760px){

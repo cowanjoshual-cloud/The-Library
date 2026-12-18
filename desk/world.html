@@ -44,6 +44,7 @@
   </nav>
   <div class="masthead-right">
     <span class="house-status" id="groundHealth">The house is waking</span>
+    <button id="openMailboxBtn" class="brass" type="button" title="The magic mailbox — letters are folios">Mailbox<span id="mailBadge" class="mail-badge" hidden>0</span></button>
     <button id="openSetupBtn" class="brass" type="button">Setup</button>
     <button id="openLibrarianBtn" class="brass" type="button">The Librarian</button>
     <button id="openDeskBtn" class="brass" type="button">Jarvis Desk</button>
@@ -239,6 +240,44 @@
         </div>
         <div id="libVerifyList" class="lib-verify-list"></div>
       </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ THE MAILBOX (F3: letters are folios) ============================ -->
+<section id="mailbox" class="overlay" aria-label="The magic mailbox">
+  <div class="mailbox-shell">
+    <div class="con-head">
+      <div>
+        <h2>The Mailbox · Letters are folios</h2>
+        <p id="mailboxNote">Unread letters open as illuminated folio pages; your reply is sealed and filed on the Mailroom shelf.</p>
+      </div>
+      <button id="mailboxClose" class="brass" type="button">Close</button>
+    </div>
+    <div class="mail-split">
+      <aside class="mail-list-pane" aria-label="Letters">
+        <div id="mailEmpty" class="mail-empty" hidden>The mailbox is empty. The Librarian’s morning letter arrives at dawn.</div>
+        <div id="mailList" class="mail-list"></div>
+      </aside>
+      <div class="mail-reader-pane">
+        <div class="ob-page mail-page" id="mailPage" hidden>
+          <div class="ob-page-head">
+            <span id="mailSubject">Select a letter</span>
+            <span id="mailDate" class="ob-page-num"></span>
+          </div>
+          <div id="mailMetaLine" class="ob-active-meta"></div>
+          <div id="mailBody" class="ob-active-body" aria-live="polite"></div>
+          <form id="mailReplyForm" class="mail-reply" hidden>
+            <textarea id="mailReplyText" rows="3" placeholder="Write your reply — it is sealed and filed as a folio…" aria-label="Your reply"></textarea>
+            <div class="mail-reply-row">
+              <span id="mailReplyStatus" class="mail-reply-status" role="status"></span>
+              <button id="mailReplySend" class="brass" type="submit">Seal &amp; send</button>
+            </div>
+          </form>
+          <div class="ob-colophon" aria-hidden="true">Memory, made legible</div>
+        </div>
+        <div id="mailHint" class="mail-empty">Choose a letter from the list to open it as a folio page.</div>
+      </div>
     </div>
   </div>
 </section>
