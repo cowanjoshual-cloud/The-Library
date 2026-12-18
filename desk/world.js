@@ -1716,6 +1716,8 @@ librarianOffice.add(officePlate);
 addPart(new THREE.BoxGeometry(3.58, 0.58, 0.05), matBrass, 0, 4.36, 0.25, librarianOffice);
 
 // Warm lanterns and small sculpted flames mark the occupied upstairs room.
+// M4: collected so the glow can track the library's presence state.
+const officeLanternGlows = [];
 for (const side of [-1, 1]) {
   const lx = side * 2.18;
   addPart(new THREE.BoxGeometry(0.1, 0.48, 0.16), matIron, lx, 2.54, 0.18, librarianOffice);
@@ -1732,6 +1734,7 @@ for (const side of [-1, 1]) {
   glow.position.set(lx, 2.62, 0.42);
   glow.scale.set(0.95, 0.95, 1);
   librarianOffice.add(glow);
+  officeLanternGlows.push(glow);
 }
 
 const officeInteraction = { kind: "librarianOffice" };
@@ -2146,6 +2149,24 @@ halo3.rotation.x = Math.PI / 1.7;
 jarvisGrp.add(halo3);
 
 deskGrp.add(jarvisGrp);
+
+// M4: Jarvis blinks — the luminous visage dims for a moment every ~5-11 s.
+// M4: presence tracking for the office lanterns — quiet, best-effort poll.
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let jarvisBlinkUntil = -1;
+let jarvisNextBlinkAt = 5 + Math.random() * 6;
+let presenceGlowTarget = 0.58;
+setInterval(async () => {
+  try {
+    const r = await fetch("/api/jarvis/status");
+    const s = await r.json();
+    const sig = (s && s.presence && s.presence.signals) || {};
+    if (sig.running) presenceGlowTarget = 0.85;          // working: lanterns bright
+    else if (sig.paused) presenceGlowTarget = 0.42;      // resting: lanterns low
+    else presenceGlowTarget = 0.62;                      // quiet-ready: neutral
+  } catch (e) { /* stay at the last known target */ }
+}, 30000);
+
 candle(0, 3.2, 14.6, 0x9ecfff, 16, 16);
 registerCandleFlicker(candleLights[candleLights.length - 1]);
 candle(2.05, 2.15, 15.65, 0xffd28e, 14, 14);
@@ -3980,7 +4001,32 @@ function tick(now = performance.now()) {
   halo2.rotation.x = t * 0.42;
   halo3.rotation.y = -t * 0.35;
   orb.rotation.y = t * 0.45;
-  orb.material.emissiveIntensity = 1.3 + Math.sin(t * 2.2) * 0.2;
+
+  // M4: Figures breathe — the cloak rises and falls slowly; the visage blinks
+  // (brief dim) every ~5-11 s; the office lantern glow tracks presence state.
+  const breath = REDUCED_MOTION ? 0 : Math.sin(t * 0.85);
+  cloakMesh.scale.set(1 + breath * 0.006, 1 + breath * 0.014, 1 + breath * 0.006);
+  orb.position.y = 1.05 + breath * 0.01;
+  orbHaloSprite.position.y = orb.position.y;
+  let blinkK = 1;
+  if (!REDUCED_MOTION) {
+    if (jarvisBlinkUntil < 0 && t > jarvisNextBlinkAt) jarvisBlinkUntil = t + 0.16;
+    if (jarvisBlinkUntil > 0) {
+      if (t >= jarvisBlinkUntil) {
+        jarvisBlinkUntil = -1;
+        jarvisNextBlinkAt = t + 5 + Math.random() * 6;
+      } else {
+        blinkK = 0.25;
+      }
+    }
+  }
+  orb.material.emissiveIntensity = (1.3 + Math.sin(t * 2.2) * 0.2) * blinkK;
+  orbHaloSprite.material.opacity = 0.8 * (0.7 + 0.3 * blinkK);
+  officeLanternGlows.forEach((g, i) => {
+    const flick = 0.94 + Math.sin(t * 5 + i * 2.3) * 0.06;
+    const target = presenceGlowTarget * flick;
+    g.material.opacity += (target - g.material.opacity) * Math.min(1, dt * 2);
+  });
 
   // 3D Hearth flames flicker & ambient crackle pop when sitting by the fire
   hearthFlames.forEach((f) => {
