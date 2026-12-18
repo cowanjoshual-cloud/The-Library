@@ -265,8 +265,8 @@ def decompose(lib, root: str, state: Dict[str, Any], project: Dict[str, Any]) ->
     steps, source = None, "template"
     try:
         model = _model_for(lib, "reasoning")
-        out = lib.gateway.execute("library_core", "ai_completion", {
-            "prompt": prompt, "model": model, "num_predict": 900, "json": False})
+        out = _bounded_completion(lib, prompt, model, 900,
+                                  float(os.getenv("LIBRARY_EXPEDITION_DECOMPOSE_TIMEOUT_S", "60")))
         parsed = _extract_json(str(out.get("response", ""))) if not out.get("error") else None
         if isinstance(parsed, dict) and isinstance(parsed.get("steps"), list):
             built = [{"id": _new_id("step"), "title": str(s.get("title", ""))[:200],
@@ -291,6 +291,32 @@ def decompose(lib, root: str, state: Dict[str, Any], project: Dict[str, Any]) ->
     project["steps"] = steps
     save(root, state)
     return {"project": project["id"], "steps": len(steps), "source": source}
+
+
+def _bounded_completion(lib, prompt: str, model: Optional[str], num_predict: int,
+                        cap_s: float) -> Dict[str, Any]:
+    """gateway ai_completion with a hard wall-clock cap (daemon thread + join).
+
+    Studio's /v1 lane stalls under agent load (X5 pattern: slots monopolised,
+    requests held 300s+). An unbounded completion here froze the whole cycle;
+    a timeout returns an error dict so the caller falls back (template steps,
+    pending step) instead of hanging the worker or the cycle thread.
+    """
+    holder: Dict[str, Any] = {}
+
+    def _run():
+        try:
+            holder["out"] = lib.gateway.execute("library_core", "ai_completion", {
+                "prompt": prompt, "model": model, "num_predict": num_predict, "json": False})
+        except Exception as exc:  # noqa: BLE001
+            holder["out"] = {"error": f"{type(exc).__name__}: {exc}"}
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(cap_s)
+    if "out" not in holder:
+        return {"error": f"completion timed out after {int(cap_s)}s (stalled lane)"}
+    return holder["out"]
 
 
 def _model_for(lib, role: str) -> Optional[str]:
@@ -336,20 +362,16 @@ def _run_step(lib, root: str, step: Dict[str, Any], agents: List[Dict[str, Any]]
         step.update(status="done", result=reply["text"][:2000], error=None,
                     at=time.time(), done_by=agent["name"])
         return step
-    # model / librarian lanes go through the Library's own gateway
+    # model / librarian lanes go through the Library's own gateway — bounded:
+    # a stalled Studio lane (X5) must not hold the step or the cycle.
     model = assignee.get("target") or _model_for(lib, "reasoning" if kind == "model" else "librarian")
-    try:
-        out = lib.gateway.execute("library_core", "ai_completion", {
-            "prompt": prompt, "model": model, "num_predict": 700, "json": False})
-        if out.get("error"):
-            step["status"], step["error"] = "pending", str(out["error"])[:200]
-            step["attempts"] = step.get("attempts", 0) + 1
-            return step
-        step.update(status="done", result=str(out.get("response", ""))[:2000], error=None,
-                    at=time.time(), done_by=model or "librarian")
-    except Exception as exc:
-        step["status"], step["error"] = "pending", f"{type(exc).__name__}: {exc}"[:200]
+    out = _bounded_completion(lib, prompt, model, 700, STEP_TIMEOUT_S)
+    if out.get("error"):
+        step["status"], step["error"] = "pending", str(out["error"])[:200]
         step["attempts"] = step.get("attempts", 0) + 1
+        return step
+    step.update(status="done", result=str(out.get("response", ""))[:2000], error=None,
+                at=time.time(), done_by=model or "librarian")
     return step
 
 
