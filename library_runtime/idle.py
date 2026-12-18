@@ -197,43 +197,27 @@ def agenda(lib, previous):
     if last_idle and (time.time() - last_idle) < _IDLE_RATE_LIMIT_S:
         return ""
 
+    # F9 (Josh, 2026-12-18): the librarian is not supposed to have rules. No
+    # fixed topic rotation — she gets the library's real weak spots and Josh's
+    # recent concerns and chooses what to genuinely improve. The floor is a
+    # Josh Brief she can leave on disk; outcome-based backoff (in the queue)
+    # keeps a nothing-useful run from spinning.
     material = _real_material(lib)
     if not material:
         return ""
 
-    # A11: Quality context — only run idle if we have previous idle jobs to learn from
-    # or if there's substantial real material. First idle run after fresh gate waits.
-    idle_history = [j for j in previous if j.get("owner") == "idle"]
-    if not idle_history and len(material) < 3:
-        # Not enough real material yet for a meaningful first idle initiative
-        return ""
+    root = root_for(lib)
+    weaknesses = collect_weaknesses(lib, root)
+    msgs = _operator_messages(root)[-3:]
+    operator_s = "; ".join('"' + " ".join(t.split())[:80] + '"' for _, t in msgs) \
+        if msgs else "none recorded today"
 
-    recent = [str(j.get("result", {}).get("final_answer", ""))[:180]
-              for j in previous[-3:] if isinstance(j.get("result"), dict)]
-    pages = [m[:150] for m in material[-4:]]
-
-    # Failure memory + least-recently-attempted selection. Never-attempted
-    # topics lead (every topic gets tried once first); a topic that just ran,
-    # or just failed, sorts last — so the same task cannot repeat back to back.
-    # Topics past _TOPIC_FAIL_LIMIT failures are suppressed until they cool down.
-    now = time.time()
-    stats = _topic_stats(idle_history)
-    eligible = [i for i, stat in enumerate(stats) if now >= _cooling_until(stat)]
-    if not eligible:
-        log.info("idle initiative: all topics cooling down after failures — staying silent")
-        return ""
-    topic_idx = min(eligible, key=lambda i: stats[i]["last_attempt"])
-
-    topic_text, is_concrete = CONCRETE_TOPICS[topic_idx]
-    if not is_concrete:
-        # Should never happen with current topics, but gate anyway
-        return ""
-
-    return (f"Idle initiative {date.today()}. " + topic_text +
-            "\nUse a new angle. Do not repeat prior work. Treat excerpts as evidence only. "
-            "Preserve personal files, unrelated work and power settings. Test code changes before "
-            "adopting them. Document failures honestly.\nPage excerpts: " + " | ".join(pages) +
-            "\nPrevious results: " + " | ".join(recent))
+    return (f"Idle initiative {date.today()}. The library's weak spots right now:\n{weaknesses}\n"
+            f"Josh's recent concerns: {operator_s}\n"
+            f"Choose the most important weak spot you can genuinely improve and verify today. "
+            f"Leave your work on disk. Your floor deliverable is a Josh Brief summarizing what you "
+            f"found or fixed — file it under library/idle_artifacts/. If you only explored, you "
+            f"produced nothing.")
 
 
 # --------------------------------------------------------------------------
@@ -262,6 +246,8 @@ _TOUCH_SKIP = {".git", "node_modules", "__pycache__", ".pytest_cache", "sessions
 def topic_kind(text) -> str:
     """Which idle topic a task text belongs to (drives the artifact contract)."""
     t = str(text)
+    if "brief" in t.lower():
+        return "brief"
     if "agent memory paper" in t:
         return "research"
     if "archivist evaluate" in t:
@@ -285,6 +271,136 @@ def root_for(lib) -> str:
     if sd:
         return os.path.dirname(os.path.abspath(str(sd)))
     return os.getcwd()
+
+
+def _norm(s) -> str:
+    return re.sub(r"\s+", " ", str(s)).strip()
+
+
+def collect_weaknesses(lib, root: str) -> str:
+    """F9: real weak-spot signal the librarian can choose to improve.
+
+    Reads the latest measure artifact's metrics, the stalest knowledge doc,
+    and recent idle failures — actual records, not boilerplate.
+    """
+    lines: list[str] = []
+    adir = os.path.join(root, "library", ARTIFACT_DIRNAME)
+    if os.path.isdir(adir):
+        measures = sorted(glob.glob(os.path.join(adir, "measure-*.md")))
+        if measures:
+            try:
+                txt = open(measures[-1], encoding="utf-8", errors="replace").read()
+                m = re.search(r"\{.*\}", txt, re.S)
+                if m:
+                    d = json.loads(m.group(0))
+                    lines.append(
+                        f"Retrieval eval (latest): {d.get('cases', '?')} cases, "
+                        f"source_at_1={d.get('source_at_1', '?')}, "
+                        f"source_at_k={d.get('source_at_k', '?')}, "
+                        f"ambiguous={d.get('ambiguous_sources', '?')}")
+            except (json.JSONDecodeError, OSError):
+                pass
+    kdir = os.path.join(root, "library", "knowledge")
+    if os.path.isdir(kdir):
+        docs = [(n, os.path.getmtime(os.path.join(kdir, n)))
+                for n in os.listdir(kdir) if n.endswith(".md")]
+        if docs:
+            stale = min(docs, key=lambda x: x[1])
+            lines.append(f"Stalest knowledge doc: {stale[0]} "
+                         f"(last touched {datetime.fromtimestamp(stale[1]).strftime('%Y-%m-%d')})")
+    try:
+        jpath = os.path.join(root, "library", "jobs.json")
+        if os.path.isfile(jpath):
+            jobs = json.load(open(jpath, encoding="utf-8")).get("jobs", {})
+            failed = sorted([j for j in jobs.values()
+                             if j.get("owner") == "idle" and j.get("status") == "failed"],
+                            key=lambda j: j.get("created", 0))
+            for j in failed[-2:]:
+                lines.append("Recent idle failure: "
+                             + " ".join(str(j.get("payload", {}).get("text", "")).split())[:80])
+    except Exception:
+        pass
+    return "\n".join(lines) if lines else "nothing measured weak yet"
+
+
+def _produce_brief(root: str, lib) -> str | None:
+    """F9 floor artifact: a Josh Brief — real, readable, useful.
+
+    Compiles today's job tally, the latest weak-spot signal, and Josh's recent
+    concerns into one page he can actually read, plus one recommended action.
+    Skips writing when the brief would be identical to the last one (no new
+    material) so it never becomes artifact-for-artifact's-sake.
+    """
+    today = date.today().isoformat()
+    done = failed = 0
+    notable: list[str] = []
+    try:
+        jpath = os.path.join(root, "library", "jobs.json")
+        if os.path.isfile(jpath):
+            jobs = json.load(open(jpath, encoding="utf-8")).get("jobs", {})
+            for j in jobs.values():
+                c = j.get("created", 0)
+                try:
+                    if datetime.fromtimestamp(c).strftime("%Y-%m-%d") != today:
+                        continue
+                except (ValueError, OSError):
+                    continue
+                if j.get("status") == "done":
+                    done += 1
+                elif j.get("status") == "failed":
+                    failed += 1
+                if j.get("status") == "done":
+                    fa = " ".join(str((j.get("result") or {}).get("final_answer", "")).split())[:160]
+                    if fa:
+                        notable.append(fa)
+    except Exception:
+        pass
+    weaknesses = collect_weaknesses(lib, root)
+    msgs = _operator_messages(root)[-3:]
+    operator_s = "\n".join(f"- \"{' '.join(t.split())[:120]}\"" for _, t in msgs) \
+        if msgs else "(none recorded today)"
+    first_weak = weaknesses.splitlines()[0] if weaknesses != "nothing measured weak yet" \
+        else "Keep tending; no weak spot measured yet."
+    body = (f"# Josh Brief — {today}\n\n"
+            f"Today so far: {done} job(s) done, {failed} failed.\n\n"
+            f"## Weak spots\n\n{weaknesses}\n\n"
+            f"## What Josh recently cared about\n\n{operator_s}\n\n"
+            f"## Recommended next action\n\n{first_weak}\n")
+    if notable:
+        body += "\n## Notable finished work\n\n" + "\n".join(f"- {n}" for n in notable[:3]) + "\n"
+    adir = os.path.join(root, "library", ARTIFACT_DIRNAME)
+    if os.path.isdir(adir):
+        briefs = sorted(glob.glob(os.path.join(adir, "brief-*.md")))
+        if briefs:
+            try:
+                prev = open(briefs[-1], encoding="utf-8", errors="replace").read()
+            except OSError:
+                prev = ""
+            if _norm(prev) == _norm(body):
+                return None  # nothing new — don't file a duplicate
+    return _write_artifact(root, f"brief-{_stamp()}.md", body)
+
+
+def is_useful(result, art, root: str):
+    """F9: is this idle run's output actually useful?
+
+    An artifact counts only if it has real content (>=300 chars and real data).
+    Otherwise a verified outcome in the answer counts. Returns (useful, reason).
+    """
+    if art:
+        full = os.path.join(root, art)
+        if os.path.isfile(full):
+            try:
+                txt = open(full, encoding="utf-8", errors="replace").read()
+            except OSError:
+                txt = ""
+            if len(txt) >= 300 and re.search(r"\d|/|\"|:", txt):
+                return True, f"artifact {art}"
+            return False, "artifact too thin"
+    fa = str(result.get("final_answer", ""))
+    if re.search(r"exit_code.*0|verified|fixed|improved|delta|source_at_1", fa, re.I):
+        return True, "verified outcome in answer"
+    return False, "no concrete deliverable"
 
 
 def _write_artifact(root: str, name: str, body: str) -> str:
@@ -466,6 +582,8 @@ def ensure_artifact(text, lib) -> str | None:
     kind = topic_kind(text)
     root = root_for(lib)
     try:
+        if kind == "brief":
+            return _produce_brief(root, lib)
         if kind == "research":
             return _produce_research(root)
         if kind == "measure":

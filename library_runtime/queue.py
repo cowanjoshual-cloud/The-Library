@@ -16,7 +16,7 @@ from pathlib import Path
 from jobs import JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES
 from . import gpu_broker
 from .idle import (agenda, should_demote_to_traces, ensure_artifact, topic_kind,
-                   newest_touch, demote_folio, note_artifact_in_folio, root_for)
+                   newest_touch, demote_folio, note_artifact_in_folio, root_for, is_useful)
 from .heartbeat import Heartbeat
 from .verification import VerificationQueue
 from . import audits
@@ -55,6 +55,7 @@ class Desk:
         self.stopping = False
         self.interval = _env_float("LIBRARY_IDLE_SECONDS", 300)
         self.next_idle = time.time() + self.interval
+        self._idle_nothing_streak = 0  # F9: consecutive idle runs with nothing useful
         self.provider = "Starting"
         self._unavailable_since = None  # router-owned bounded wait (2026-12-17)
         self.mesh = "Off"
@@ -365,18 +366,29 @@ class Desk:
                 ok = res.get("status") == "success"
                 result = {k: res[k] for k in ("entry_id", "final_answer", "steps_count") if k in res}
                 if is_idle:
-                    # project topics accept a model-written repo file as the artifact
+                    # F9: discretionary work — a model-written repo file counts too
                     if not art and topic_kind(text) == "project":
                         art = newest_touch(root, float(job.get("created", 0)))
+                    useful, reason = is_useful(result, art, root)
                     if art and os.path.isfile(os.path.join(root, art)):
-                        ok = True
                         result["artifact"] = art
                         result["final_answer"] = (
                             (result.get("final_answer") or "")
-                            + f"\nTangible artifact filed: {art}")
+                            + f"\nArtifact filed: {art}")
                         note_artifact_in_folio(root, str(result.get("entry_id") or ""), art)
+                    if useful:
+                        ok = True
+                        self._idle_nothing_streak = 0
                     else:
-                        ok = False
+                        # F9 soft acceptance: not useful → a learning, not a hard fail.
+                        ok = True
+                        result["useful"] = False
+                        result["learning"] = reason
+                        self._idle_nothing_streak += 1
+                        if self._idle_nothing_streak >= 2 and result.get("entry_id"):
+                            demote_folio(self.lib, str(result["entry_id"]),
+                                         "F9: two consecutive runs with nothing useful")
+                            self._idle_nothing_streak = 0
         except Exception as exc:
             traceback.print_exc()
             ok, result = False, {"final_answer": f"Work interrupted. {exc}",
@@ -392,6 +404,8 @@ class Desk:
                 traceback.print_exc()
             self.running, self.phase = None, "Ready"
             self.next_idle = time.time() + self.interval
+            if job.get("owner") == "idle" and result.get("useful") is False:
+                self.next_idle += self.interval  # F9: back off after a nothing-useful run
             self.cv.notify_all()
         return True
 
