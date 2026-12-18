@@ -457,6 +457,11 @@ const voiceState = {
 };
 const voiceSwitches = {};
 
+// M3: the blackboard chalk-write timer list lives above the WebGL throw so
+// gallery-fallback mode can cancel in-flight writes without a TDZ error —
+// a `let` below the throw never initializes in fallback mode.
+let bbTimers = [];
+
 // F5: the reading-area state must exist above the WebGL throw so the global
 // search results — and every reading overlay — work in gallery-fallback
 // mode. Pure data, no 3D references.
@@ -3479,7 +3484,6 @@ function updateDoorStateDots() {
    rides along while a line is being written. History navigation renders
    instantly, and any new render cancels an in-flight write so nothing
    fights itself. */
-let bbTimers = [];
 function bbClearTimers() {
   bbTimers.forEach((t) => { clearInterval(t); clearTimeout(t); });
   bbTimers = [];
