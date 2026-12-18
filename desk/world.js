@@ -267,6 +267,170 @@ const isSoftwareGl = (() => {
   }
 })();
 
+/* ------------------------------- F3: THE MAILBOX ---------------------------
+   Letters are folios (F3): unread letters open as illuminated pages in the
+   magic mailbox; sealing a reply posts it with thread_id + reply_to, so the
+   reply files as a folio on the Mailroom shelf — two-way letters.
+   -------------------------------------------------------------------------- */
+let mailboxLetters = [];
+let mailboxOpenId = null;
+
+function mailBadge(unread) {
+  const badge = $("#mailBadge");
+  if (!badge) return;
+  badge.hidden = !(unread > 0);
+  badge.textContent = unread || 0;
+}
+
+function mailWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+async function refreshMailBadge() {
+  try {
+    const d = await getJSON("/api/letters");
+    mailBadge(d.unread || 0);
+  } catch { /* the badge simply keeps its last honest count */ }
+}
+
+async function loadMailbox() {
+  try {
+    const d = await getJSON("/api/letters");
+    mailboxLetters = d.letters || [];
+    mailBadge(d.unread || 0);
+    renderMailList();
+    return d;
+  } catch (e) {
+    console.warn("mailbox", e);
+    return null;
+  }
+}
+
+function renderMailList() {
+  const list = $("#mailList");
+  const empty = $("#mailEmpty");
+  if (!list) return;
+  list.replaceChildren();
+  if (empty) empty.hidden = mailboxLetters.length > 0;
+  for (const letter of mailboxLetters) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "mail-item"
+      + (letter.status === "unread" ? " unread" : "")
+      + (letter.id === mailboxOpenId ? " active" : "");
+    const kind = letter.letter_type === "daily" || letter.letter_type === "morning" ? "Letter"
+      : letter.letter_type === "reply" ? "Reply"
+      : letter.letter_type === "verification" ? "Verification" : "Note";
+    const who = letter.from === "Josh" ? "You" : (letter.from || "?");
+    const to = letter.to === "Josh" ? "you" : (letter.to || "?");
+    const line = document.createElement("span");
+    line.className = "mail-item-line";
+    const title = document.createElement("b");
+    title.textContent = letter.subject || `${kind} — ${letter.id}`;
+    const meta = document.createElement("small");
+    meta.textContent = `${who} → ${to} · ${kind}`
+      + (letter.status === "unread" ? " · unread" : "")
+      + (letter.replied_by ? " · answered" : "")
+      + " · " + mailWhen(letter.created_at);
+    line.append(title, meta);
+    item.appendChild(line);
+    item.onclick = () => openMailLetter(letter.id);
+    list.appendChild(item);
+  }
+}
+
+async function openMailLetter(id) {
+  const letter = mailboxLetters.find((l) => l.id === id);
+  if (!letter) return;
+  mailboxOpenId = id;
+  AudioFX.click();
+  const page = $("#mailPage");
+  const hint = $("#mailHint");
+  if (hint) hint.hidden = true;
+  if (page) page.hidden = false;
+  $("#mailSubject").textContent = letter.subject || "A letter";
+  $("#mailDate").textContent = mailWhen(letter.created_at);
+  $("#mailMetaLine").textContent = `From ${letter.from || "?"} · To ${letter.to || "?"}`
+    + (letter.reply_to?.length ? ` · replies to ${letter.reply_to.length} letter(s)` : "")
+    + (letter.replied_by ? " · answered" : "");
+  renderFolioBlocks($("#mailBody"), { content: letter.body || "" }, { kind: "letter" });
+  const form = $("#mailReplyForm");
+  if (form) {
+    form.hidden = false;
+    form.dataset.thread = letter.thread_id || "";
+    form.dataset.reply = letter.id;
+    form.dataset.to = letter.from || "Josh";
+    form.dataset.subject = letter.subject || "";
+    $("#mailReplyText").value = "";
+    $("#mailReplyStatus").textContent = "";
+  }
+  renderMailList();
+  if (letter.status === "unread") {
+    try {
+      await postJSON("/api/letters/read", { letter_id: id });
+      letter.status = "read";
+      renderMailList();
+      refreshMailBadge();
+    } catch { /* the letter is still readable; the mark simply didn’t stick */ }
+  }
+}
+
+$("#mailReplyForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const text = $("#mailReplyText").value.trim();
+  const status = $("#mailReplyStatus");
+  const btn = $("#mailReplySend");
+  if (!text) return;
+  btn.disabled = true;
+  status.textContent = "Sealing the reply…";
+  try {
+    const reply = await postJSON("/api/letters/send", {
+      from: "Josh",
+      to: form.dataset.to || "Librarian",
+      subject: "Re: " + (form.dataset.subject || "your letters"),
+      body: text,
+      thread_id: form.dataset.thread || undefined,
+      reply_to: form.dataset.reply ? [form.dataset.reply] : undefined,
+      letter_type: "reply",
+    });
+    status.textContent = `Filed as folio ${reply.id} — the Mailroom shelf has it.`;
+    $("#mailReplyText").value = "";
+    await loadMailbox();
+    // Show Josh his own sealed words on the folio page he just filed.
+    openMailLetter(reply.id);
+  } catch (err) {
+    status.textContent = `The seal failed — ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#openMailboxBtn").onclick = async () => {
+  AudioFX.chime();
+  closeOverlays();
+  $("#mailbox").classList.add("on");
+  document.body.classList.add("overlay-open");
+  await loadMailbox();
+  // F3: an unread letter opens straight away as an illuminated folio page.
+  const unread = mailboxLetters.find((l) => l.status === "unread");
+  if (unread) openMailLetter(unread.id);
+};
+$("#mailboxClose").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+
+
+// The badge stays honest without opening the mailbox (20s is gentle on the store).
+refreshMailBadge();
+setInterval(() => {
+  if ($("#mailbox")?.classList.contains("on")) loadMailbox();
+  else refreshMailBadge();
+}, 20000);
+
 /* ------------------------------- three setup ------------------------------ */
 const stage = $("#stage");
 const fallbackEl = $("#stageFallback");
@@ -2458,20 +2622,6 @@ $("#openSetupBtn").onclick = () => {
   AudioFX.click();
   window.LibrarySetup?.open(1);
 };
-$("#openMailboxBtn").onclick = async () => {
-  AudioFX.chime();
-  closeOverlays();
-  $("#mailbox").classList.add("on");
-  document.body.classList.add("overlay-open");
-  await loadMailbox();
-  // F3: an unread letter opens straight away as an illuminated folio page.
-  const unread = mailboxLetters.find((l) => l.status === "unread");
-  if (unread) openMailLetter(unread.id);
-};
-$("#mailboxClose").onclick = () => {
-  AudioFX.page();
-  closeOverlays();
-};
 $("#jumpToLibrarianBtn").onclick = () => {
   AudioFX.page();
   closeOverlays();
@@ -3573,151 +3723,3 @@ function tick(now = performance.now()) {
 }
 
 tick();
-
-/* ------------------------------- F3: THE MAILBOX ---------------------------
-   Letters are folios (F3): unread letters open as illuminated pages in the
-   magic mailbox; sealing a reply posts it with thread_id + reply_to, so the
-   reply files as a folio on the Mailroom shelf — two-way letters.
-   -------------------------------------------------------------------------- */
-let mailboxLetters = [];
-let mailboxOpenId = null;
-
-function mailBadge(unread) {
-  const badge = $("#mailBadge");
-  if (!badge) return;
-  badge.hidden = !(unread > 0);
-  badge.textContent = unread || 0;
-}
-
-function mailWhen(iso) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-async function refreshMailBadge() {
-  try {
-    const d = await getJSON("/api/letters");
-    mailBadge(d.unread || 0);
-  } catch { /* the badge simply keeps its last honest count */ }
-}
-
-async function loadMailbox() {
-  try {
-    const d = await getJSON("/api/letters");
-    mailboxLetters = d.letters || [];
-    mailBadge(d.unread || 0);
-    renderMailList();
-    return d;
-  } catch (e) {
-    console.warn("mailbox", e);
-    return null;
-  }
-}
-
-function renderMailList() {
-  const list = $("#mailList");
-  const empty = $("#mailEmpty");
-  if (!list) return;
-  list.replaceChildren();
-  if (empty) empty.hidden = mailboxLetters.length > 0;
-  for (const letter of mailboxLetters) {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = "mail-item"
-      + (letter.status === "unread" ? " unread" : "")
-      + (letter.id === mailboxOpenId ? " active" : "");
-    const kind = letter.letter_type === "daily" || letter.letter_type === "morning" ? "Letter"
-      : letter.letter_type === "reply" ? "Reply"
-      : letter.letter_type === "verification" ? "Verification" : "Note";
-    const who = letter.from === "Josh" ? "You" : (letter.from || "?");
-    const to = letter.to === "Josh" ? "you" : (letter.to || "?");
-    const line = document.createElement("span");
-    line.className = "mail-item-line";
-    const title = document.createElement("b");
-    title.textContent = letter.subject || `${kind} — ${letter.id}`;
-    const meta = document.createElement("small");
-    meta.textContent = `${who} → ${to} · ${kind}`
-      + (letter.status === "unread" ? " · unread" : "")
-      + (letter.replied_by ? " · answered" : "")
-      + " · " + mailWhen(letter.created_at);
-    line.append(title, meta);
-    item.appendChild(line);
-    item.onclick = () => openMailLetter(letter.id);
-    list.appendChild(item);
-  }
-}
-
-async function openMailLetter(id) {
-  const letter = mailboxLetters.find((l) => l.id === id);
-  if (!letter) return;
-  mailboxOpenId = id;
-  AudioFX.click();
-  const page = $("#mailPage");
-  const hint = $("#mailHint");
-  if (hint) hint.hidden = true;
-  if (page) page.hidden = false;
-  $("#mailSubject").textContent = letter.subject || "A letter";
-  $("#mailDate").textContent = mailWhen(letter.created_at);
-  $("#mailMetaLine").textContent = `From ${letter.from || "?"} · To ${letter.to || "?"}`
-    + (letter.reply_to?.length ? ` · replies to ${letter.reply_to.length} letter(s)` : "")
-    + (letter.replied_by ? " · answered" : "");
-  renderFolioBlocks($("#mailBody"), { content: letter.body || "" }, { kind: "letter" });
-  const form = $("#mailReplyForm");
-  if (form) {
-    form.hidden = false;
-    form.dataset.thread = letter.thread_id || "";
-    form.dataset.reply = letter.id;
-    form.dataset.to = letter.from || "Josh";
-    form.dataset.subject = letter.subject || "";
-    $("#mailReplyText").value = "";
-    $("#mailReplyStatus").textContent = "";
-  }
-  renderMailList();
-  if (letter.status === "unread") {
-    try {
-      await postJSON("/api/letters/read", { letter_id: id });
-      letter.status = "read";
-      renderMailList();
-      refreshMailBadge();
-    } catch { /* the letter is still readable; the mark simply didn’t stick */ }
-  }
-}
-
-$("#mailReplyForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const form = e.currentTarget;
-  const text = $("#mailReplyText").value.trim();
-  const status = $("#mailReplyStatus");
-  const btn = $("#mailReplySend");
-  if (!text) return;
-  btn.disabled = true;
-  status.textContent = "Sealing the reply…";
-  try {
-    const reply = await postJSON("/api/letters/send", {
-      from: "Josh",
-      to: form.dataset.to || "Librarian",
-      subject: "Re: " + (form.dataset.subject || "your letters"),
-      body: text,
-      thread_id: form.dataset.thread || undefined,
-      reply_to: form.dataset.reply ? [form.dataset.reply] : undefined,
-      letter_type: "reply",
-    });
-    status.textContent = `Filed as folio ${reply.id} — the Mailroom shelf has it.`;
-    $("#mailReplyText").value = "";
-    await loadMailbox();
-    // Show Josh his own sealed words on the folio page he just filed.
-    openMailLetter(reply.id);
-  } catch (err) {
-    status.textContent = `The seal failed — ${err.message}`;
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-// The badge stays honest without opening the mailbox (20s is gentle on the store).
-refreshMailBadge();
-setInterval(() => {
-  if ($("#mailbox")?.classList.contains("on")) loadMailbox();
-  else refreshMailBadge();
-}, 20000);
