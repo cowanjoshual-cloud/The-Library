@@ -22,13 +22,7 @@ from library_parts.panel_base import BasePanel
 class ModelCheckPanel(BasePanel):
     def __init__(self, memory=None, gateway=None):
         super().__init__(
-            panel_id="model_check",
-            name="Model Check Panel",
-            description="Re-checks which models are actually available (local, Google "
-                        "free tier, OpenRouter/Nvidia rotation) and assigns them per "
-                        "role. Fires on a library error or once daily; this panel is "
-                        "its visible surface — read the live inventory and force a "
-                        "re-check on demand.",
+            description="Re-checks which models are actually available (local, Google free tier, OpenRouter/Nvidia rotation) and assigns them per role. Fires on a library error or once daily; this panel is its visible surface — read the live inventory and force a re-check on demand.",
             capabilities=["model_check_status", "model_check_run", "model_floor"],
         )
         self.memory = memory
