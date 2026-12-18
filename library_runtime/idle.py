@@ -195,6 +195,7 @@ def agenda(lib, previous):
     # A11: Rate limit — silence if an idle folio or idle job outcome is too recent
     last_idle = _last_idle_activity(lib, previous)
     if last_idle and (time.time() - last_idle) < _IDLE_RATE_LIMIT_S:
+        print(f"[idle] agenda rate-limited: last_idle {time.time()-last_idle:.0f}s ago (limit {_IDLE_RATE_LIMIT_S:.0f}s)", flush=True)
         return ""
 
     # F9 (Josh, 2026-12-18): the librarian is not supposed to have rules. No
@@ -204,6 +205,7 @@ def agenda(lib, previous):
     # keeps a nothing-useful run from spinning.
     material = _real_material(lib)
     if not material:
+        print("[idle] agenda: no real material", flush=True)
         return ""
 
     root = root_for(lib)
@@ -212,6 +214,7 @@ def agenda(lib, previous):
     operator_s = "; ".join('"' + " ".join(t.split())[:80] + '"' for _, t in msgs) \
         if msgs else "none recorded today"
 
+    print(f"[idle] agenda: dispatching discretionary initiative (material={len(material)})", flush=True)
     return (f"Idle initiative {date.today()}. The library's weak spots right now:\n{weaknesses}\n"
             f"Josh's recent concerns: {operator_s}\n"
             f"Choose the most important weak spot you can genuinely improve and verify today. "
