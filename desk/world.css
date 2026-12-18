@@ -185,6 +185,13 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 .bb-mem-item{padding:4px 8px;border-left:2px solid rgba(159,194,171,.5);background:rgba(0,0,0,.16)}
 .bb-nav{display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px dashed rgba(223,232,221,.28)}
 .chalk{font-family:var(--fell);color:#dfe8dd}
+/* M3: chalk-writing blackboard — dust glow while writing, staggered memory fade */
+.bb-val.chalk-writing{text-shadow:0 0 9px rgba(223,232,221,.55)}
+.bb-mem-item.chalk-fade{opacity:0;transition:opacity .45s ease}
+@media (prefers-reduced-motion:reduce){
+  .bb-val.chalk-writing{text-shadow:0 0 5px rgba(223,232,221,.25)}
+  .bb-mem-item.chalk-fade{transition:none;opacity:1}
+}
 
 /* F1: Expandable output in blackboard */
 .bb-val.chalk-pre{

@@ -3436,7 +3436,7 @@ async function openPanelRoom(panelId, initialIndex = 0) {
     // Live state from _state.json
     state.livePanelState = d.live || {};
     state.bbIndex = Math.min(Math.max(0, initialIndex), Math.max(0, state.bbEvents.length - 1));
-    renderPanelBlackboard(meta);
+    renderPanelBlackboard(meta, true); // M3: write the blackboard in on entry
     renderPanelHistoryShelf();
     updateDoorStateDots(); // F1: update door plates with live state
   } catch (e) {
@@ -3473,7 +3473,42 @@ function updateDoorStateDots() {
   });
 }
 
-function renderPanelBlackboard(meta) {
+/* ---------------- M3: chalk-writing blackboard ----------------
+   On room entry the blackboard writes itself in: PROMPT first, TO staggered
+   behind it (~260ms), memory items fading in one by one. A chalk-dust glow
+   rides along while a line is being written. History navigation renders
+   instantly, and any new render cancels an in-flight write so nothing
+   fights itself. */
+let bbTimers = [];
+function bbClearTimers() {
+  bbTimers.forEach((t) => { clearInterval(t); clearTimeout(t); });
+  bbTimers = [];
+  document.querySelectorAll(".chalk-writing").forEach((el) => el.classList.remove("chalk-writing"));
+}
+function chalkWrite(el, text, animate, delayMs) {
+  if (!el) return;
+  if (!animate) { el.textContent = text; return; }
+  const start = () => {
+    const ticks = 22, tickMs = 32; // ~0.7s to write any length
+    const step = Math.max(1, Math.ceil(text.length / ticks));
+    let i = 0;
+    el.textContent = "";
+    el.classList.add("chalk-writing");
+    const timer = setInterval(() => {
+      i = Math.min(text.length, i + step);
+      el.textContent = text.slice(0, i);
+      if (i >= text.length) { clearInterval(timer); el.classList.remove("chalk-writing"); }
+    }, tickMs);
+    bbTimers.push(timer);
+  };
+  if (delayMs > 0) bbTimers.push(setTimeout(start, delayMs));
+  else start();
+}
+
+function renderPanelBlackboard(meta, animate = false) {
+  bbClearTimers();
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const writeChalk = !!animate && !reduced;
   const n = state.bbEvents.length;
   const ev = state.bbEvents[state.bbIndex];
   $("#bbCount").textContent = `${n ? state.bbIndex + 1 : 0} / ${n}`;
@@ -3500,7 +3535,7 @@ function renderPanelBlackboard(meta) {
 
   $("#bbFrom").textContent = ev.caller || ev.source || "library";
   const inp = ev.input ?? ev.prompt ?? "";
-  $("#bbPrompt").textContent = typeof inp === "string" ? inp : JSON.stringify(inp, null, 2);
+  chalkWrite($("#bbPrompt"), typeof inp === "string" ? inp : JSON.stringify(inp, null, 2), writeChalk, 0);
   const out = ev.output ?? ev.result ?? ev.status ?? "";
   const outText = typeof out === "string" ? out : JSON.stringify(out, null, 2);
 
@@ -3508,7 +3543,7 @@ function renderPanelBlackboard(meta) {
   const toEl = $("#bbTo");
   toEl.dataset.full = outText;
   toEl.dataset.short = outText.length > 300 ? outText.slice(0, 300) + "…" : outText;
-  toEl.textContent = toEl.dataset.short;
+  chalkWrite(toEl, toEl.dataset.short, writeChalk, 260);
   toEl.classList.remove("expanded");
 
   // Add/ensure expand toggle button
@@ -3540,6 +3575,12 @@ function renderPanelBlackboard(meta) {
   memBox.innerHTML = shownMemories.length
     ? shownMemories.map((m) => `<div class="bb-mem-item">${esc(m.content)} <small>(${esc(m.source_ref)})</small></div>`).join("")
     : `<div class="bb-mem-item">No linked memory nodes yet.</div>`;
+  if (writeChalk) {
+    memBox.querySelectorAll(".bb-mem-item").forEach((el, i) => {
+      el.classList.add("chalk-fade");
+      bbTimers.push(setTimeout(() => { el.style.opacity = "1"; }, 220 + i * 140));
+    });
+  }
 
   document.querySelectorAll("#prHistory .pr-book-btn").forEach((el, i) => el.classList.toggle("active", i === state.bbIndex));
 }
