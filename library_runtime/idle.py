@@ -195,7 +195,6 @@ def agenda(lib, previous):
     # A11: Rate limit — silence if an idle folio or idle job outcome is too recent
     last_idle = _last_idle_activity(lib, previous)
     if last_idle and (time.time() - last_idle) < _IDLE_RATE_LIMIT_S:
-        print(f"[idle] agenda rate-limited: last_idle {time.time()-last_idle:.0f}s ago (limit {_IDLE_RATE_LIMIT_S:.0f}s)", flush=True)
         return ""
 
     # F9 (Josh, 2026-12-18): the librarian is not supposed to have rules. No
@@ -205,7 +204,6 @@ def agenda(lib, previous):
     # keeps a nothing-useful run from spinning.
     material = _real_material(lib)
     if not material:
-        print("[idle] agenda: no real material", flush=True)
         return ""
 
     root = root_for(lib)
@@ -214,7 +212,6 @@ def agenda(lib, previous):
     operator_s = "; ".join('"' + " ".join(t.split())[:80] + '"' for _, t in msgs) \
         if msgs else "none recorded today"
 
-    print(f"[idle] agenda: dispatching discretionary initiative (material={len(material)})", flush=True)
     return (f"Idle initiative {date.today()}. The library's weak spots right now:\n{weaknesses}\n"
             f"Josh's recent concerns: {operator_s}\n"
             f"Choose the most important weak spot you can genuinely improve and verify today. "
@@ -278,6 +275,21 @@ def root_for(lib) -> str:
 
 def _norm(s) -> str:
     return re.sub(r"\s+", " ", str(s)).strip()
+
+
+_BRIEF_VOLATILE = re.compile(r"^(# Josh Brief|Today so far:)", re.I)
+
+
+def _brief_key(text: str) -> str:
+    """F9 dedup (2026-12-18): the normalized SUBSTANCE of a brief.
+
+    Whole-file comparison never matched because the "Today so far" tally line
+    changes every run — four briefs with identical content landed 09:08-09:27
+    on 2026-12-18. Volatile lines (title/date, daily tally) are excluded; what
+    counts is weak spots, Josh's concerns, and the recommended action."""
+    keep = [ln.strip() for ln in str(text).splitlines()
+            if ln.strip() and not _BRIEF_VOLATILE.match(ln.strip())]
+    return _norm(" ".join(keep))
 
 
 def collect_weaknesses(lib, root: str) -> str:
@@ -379,7 +391,7 @@ def _produce_brief(root: str, lib) -> str | None:
                 prev = open(briefs[-1], encoding="utf-8", errors="replace").read()
             except OSError:
                 prev = ""
-            if _norm(prev) == _norm(body):
+            if _brief_key(prev) and _brief_key(prev) == _brief_key(body):
                 return None  # nothing new — don't file a duplicate
     return _write_artifact(root, f"brief-{_stamp()}.md", body)
 

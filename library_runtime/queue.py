@@ -194,8 +194,6 @@ class Desk:
         return job
 
     def select(self):
-        print(f"[idle] select: now={time.time():.0f} next_idle={self.next_idle:.0f} "
-              f"interval={self.interval} accessed={self.user_accessed()} paused={self.pause_file.exists()}", flush=True)
         jobs = self.jobs()
         pending = [j for j in jobs if j.get("status") == QUEUED
                    and float(j.get("deadline", 0)) > time.time()]
@@ -380,6 +378,10 @@ class Desk:
                         note_artifact_in_folio(root, str(result.get("entry_id") or ""), art)
                     if useful:
                         ok = True
+                        # Observability: artifact-backed runs record the verdict
+                        # too (previously only nothing-useful runs set useful).
+                        result["useful"] = True
+                        result["useful_reason"] = reason
                         self._idle_nothing_streak = 0
                     else:
                         # F9 soft acceptance: not useful → a learning, not a hard fail.

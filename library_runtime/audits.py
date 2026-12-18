@@ -30,7 +30,16 @@ def run(desk):
     desk.refresh_requested = False
 
     def pending():
-        return desk.stopping or any(j["status"] == "queued" and j["owner"] != "idle" for j in desk.jobs())
+        if desk.stopping:
+            return True
+        if any(j["status"] == "queued" and j["owner"] != "idle" for j in desk.jobs()):
+            return True
+        # Yield between audit batches when an idle dispatch is due (X5 root
+        # cause, 2026-12-18): the audit must never starve idle initiative. A
+        # yield here defers the audit ~2 min (catalog sets next=+120) so the
+        # worker picks the idle job up on its next loop instead.
+        return (desk.interval > 0 and not desk.pause_file.exists()
+                and desk.user_accessed() and time.time() >= desk.next_idle)
 
     try:
         available, desk.provider = ready()

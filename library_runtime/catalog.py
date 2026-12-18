@@ -1,6 +1,7 @@
 """Persistent free-model inventory. Only the worker runs audits, between jobs."""
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import threading
 import time
@@ -10,6 +11,36 @@ from .discovery import scan
 from .provider_http import generate, ProviderError
 
 HISTORY = ("tested", "ms", "passes", "observed", "error", "retry", "uses", "last_used")
+
+# X5 root-cause fix (2026-12-18): Studio's /v1 lane can stall (holds a request
+# open 300s+ while the GPU idles), and an uncapped measure() hung the whole
+# catalog audit inside the worker — starving idle initiative so the librarian
+# "did nothing". Every measure now runs in a daemon thread joined for at most
+# LIBRARY_MEASURE_TIMEOUT_S (45s). A timeout marks the model errored with a
+# 2h retry backoff, so a stalled provider is skipped instead of blocking.
+_MEASURE_CAP_S = float(os.getenv("LIBRARY_MEASURE_TIMEOUT_S", "45"))
+
+
+def _measure_capped(row):
+    holder = {}
+
+    def _run():
+        try:
+            holder["res"] = measure(row)
+        except Exception as exc:  # noqa: BLE001 — measure() catches its own; belt and braces
+            holder["res"] = {"tested": int(time.time()), "observed": {}, "passes": [],
+                             "error": f"measure crashed: {type(exc).__name__}",
+                             "retry": int(time.time()) + 7200}
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(_MEASURE_CAP_S)
+    if t.is_alive():
+        return {"tested": int(time.time()), "observed": {}, "passes": [],
+                "error": f"measure timed out after {_MEASURE_CAP_S:.0f}s (stalled lane)",
+                "retry": int(time.time()) + 7200,
+                "ms": int(_MEASURE_CAP_S * 1000)}
+    return holder["res"]
 
 
 class Catalog:
@@ -104,7 +135,7 @@ class Catalog:
                 continue
             if count:
                 time.sleep(3.2)
-            row.update(measure(row))
+            row.update(_measure_capped(row))
             self.spend(models, row)
             count += 1
         picked = {r: k for r, k in old["assignments"].items() if eligible(models.get(k, {}), r)}
