@@ -254,7 +254,9 @@ class Desk:
             mailbox_job = self._mailbox_reply_job(jobs)
             if mailbox_job is not None:
                 return mailbox_job
-            if time.time() >= self.next_idle:
+            if time.time() >= self.next_idle and not self._expedition_due():
+                # An expedition cycle is due: let it run first; idle re-arms
+                # immediately after (next_idle unchanged while suppressed).
                 try:
                     text = agenda(self.lib, [j for j in jobs if j.get("owner") == "idle"])
                 except Exception:
@@ -304,13 +306,20 @@ class Desk:
                 self.cv.wait(2)
                 return True
             job = self.select()
-            audit = not job and audits.wanted(self)
-            if not job and not audit:
-                if self._expedition_due():
-                    self._run_expedition()
-                    return True
+            # Expeditions (Josh, 2026-12-18): the goal engine preempts audits and
+            # idle-initiative creation when due — user jobs still outrank it
+            # (select returns them first), and idle resumes right after a cycle
+            # because next_idle is untouched while suppressed. The cycle itself
+            # runs OUTSIDE the lock (its join can take minutes; chat/enqueue
+            # must never wait on it).
+            exp_due = job is None and self._expedition_due()
+            audit = (not job and not exp_due) and audits.wanted(self)
+            if not job and not audit and not exp_due:
                 self.cv.wait(2)
                 return True
+        if exp_due:
+            self._run_expedition()
+            return True
         if audit:
             audits.run(self)
             return True
