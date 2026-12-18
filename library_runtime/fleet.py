@@ -270,8 +270,9 @@ def discover(force: bool = False, root: Optional[str] = None) -> List[Dict[str, 
     self_ips = _self_ips()
     for agent in agents:
         host = re.sub(r":\d+$", "", agent["base"].split("//", 1)[-1]) or agent["name"]
-        if any(ip in self_ips for ip in re.findall(r"\d+\.\d+\.\d+\.\d+", host)):
-            host = "local"  # our own tailscale IP is the same machine
+        if host in ("127.0.0.1", "localhost") or \
+                any(ip in self_ips for ip in re.findall(r"\d+\.\d+\.\d+\.\d+", host)):
+            host = "local"  # loopback or our own tailscale IP: the same machine
         hostkey = host
         cur = by_host.get(hostkey)
         if cur is None or rank.get(agent["state"], 0) > rank.get(cur["state"], 0):
