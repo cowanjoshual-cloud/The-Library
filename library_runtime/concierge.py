@@ -376,6 +376,15 @@ def _grounded_fallback(desk, text, collected=None):
     return _clip("\n".join(lines), 3200)
 
 
+def _strip_tool_calls(text):
+    """Strip raw 'TOOL: ...' markup so it never shows as her spoken answer."""
+    if not text:
+        return text
+    kept = [ln for ln in text.splitlines()
+            if not re.search(r"\bTOOL:", ln, re.I)]
+    return "\n".join(kept).strip()
+
+
 def _librarian_system():
     from pathlib import Path
     from .clock import now_line
@@ -395,18 +404,16 @@ def _librarian_system():
         "- Memory folios: library/entries/ · letters: library/letters/ · chat history: library/chat_history.json\n"
         "- Trained LoRAs: loras/ (datasets, weights)\n"
         "- Unsloth Studio data: ~/.unsloth (sessions and logs — use the shell tool)\n"
-        "\n## Your hands (tools)\n"
-        "You can act in the Library. When you need to look something up, reply with ONE line and nothing else:\n"
-        'TOOL: library_search {"q": "unsloth history"}\n'
-        'TOOL: find_files {"q": "unsloth"}\n'
-        "TOOL: recent_work {}\n"
-        'TOOL: list_dir {"path": "loras"}\n'
-        'TOOL: read_file {"path": "EVOLUTION.md"}\n'
-        'TOOL: shell {"command": "ls loras"}\n'
-        "TOOL: panel_status {}\n"
-        "You will receive an OBSERVATION line with the real result. Keep using tools until you "
-        "can answer, then answer plainly with no TOOL line. At most two tool rounds per question. "
-        "Never invent file contents or history — if the tools show nothing, say so."
+        "\n## How work flows\n"
+        "You do not run tools yourself in this chat. Never emit TOOL lines. "
+        "Concrete jobs are routed to the Library's panels, whose models do the "
+        "work and return it for you to verify, edit, or send back with notes. "
+        "If Josh asks for actual work (research, reading or writing files, "
+        "code, scanning, anything that needs doing), reply with exactly one "
+        "line — WORK: the task restated — and nothing else; the Library will "
+        "route it to the panels. Otherwise answer conversation directly and "
+        "plainly. Never invent file contents or history — if you do not know, "
+        "say so."
     )
     return base + "\n\n## Clock\n" + now_line() + ("\n\n## Your identity\n" + soul if soul else "") + hands
 
@@ -564,37 +571,39 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
         text = text.strip()
         if not text:
             return {"final_answer": "What have you brought me?"}
+        # Real work goes to the library proper: triage through panels,
+        # models run the jobs, results come back for the librarian to
+        # verify (accept / reject / edit / send back with notes).
+        # Office chat is conversation only — no inline tool poking.
+        work, routed, _co = request_mode(text.strip(), force)
+        if work:
+            return submit(desk, text.strip(), owner, key)
         folio_id = None
         tools_run = []
+        collected: list = []
         with LOCK:
             prior = "\n".join(HISTORY["librarian"])
             prompt = (prior + "\n" if prior else "") + "User: " + text
             system = _librarian_system()
-            convo = prompt
-            collected = []
-            answer = ""
-            deadline = time.time() + TOOL_BUDGET_S
-            rounds = 0
-            while rounds <= TOOL_MAX_ROUNDS and time.time() < deadline:
-                answer = local_reply(desk, system, convo)
-                if not answer:
-                    # Studio is often briefly busy (model swap, background
-                    # download); one retry before degrading so a momentary
-                    # hiccup never decides she is unreachable.
-                    time.sleep(1.0)
-                    answer = local_reply(desk, system, convo)
-                    if not answer:
-                        break
-                call = _parse_tool_call(answer)
-                if not call:
-                    break
-                obs = _librarian_tool(desk, call["name"], call["args"])
-                tools_run.append(call["name"])
-                collected.append(obs)
-                convo += ("\nASSISTANT: " + answer.strip()[:300]
-                          + "\nOBSERVATION: " + obs
-                          + "\n(Continue: use another tool if needed, or answer plainly.)")
-                rounds += 1
+            # One-shot conversation answer. No inline tool loop: concrete
+            # work is routed above to the panels, and lookups belong to the
+            # library's own machinery — the librarian verifies, she does not
+            # poke around herself.
+            answer = local_reply(desk, system, prompt)
+            if not answer:
+                # Studio is often briefly busy (model swap, background
+                # download); one retry before degrading so a momentary
+                # hiccup never decides she is unreachable.
+                time.sleep(1.0)
+                answer = local_reply(desk, system, prompt)
+            if answer:
+                answer = _strip_tool_calls(answer) or answer.strip()
+            # If she asks for real work, hand it to the library proper:
+            # panels triage, models do the jobs, results come back to her
+            # for verification. Never done inline in office chat.
+            m = re.match(r"\s*WORK:\s*(.+)", answer or "", re.I | re.S)
+            if m:
+                return submit(desk, m.group(1).strip(), owner, key)
             degraded = not answer
             if degraded:
                 _note_model_error(desk, "librarian chat degraded")

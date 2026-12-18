@@ -3397,6 +3397,8 @@ function turnPage(dir) {
   page.classList.add(dir === "next" ? "turn-next" : "turn-prev");
   setTimeout(() => page.classList.remove("turn-next", "turn-prev"), 550);
 }
+// Test hook: headless verification drives the reading overlay directly.
+window.__libraryTest = { openReading, turnPage };
 $("#pagePrev").onclick = () => {
   AudioFX.page();
   state.shelfPage = Math.max(1, state.shelfPage - 1);
