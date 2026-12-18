@@ -3331,7 +3331,7 @@ function appendChatBubble(log, msg) {
     const filed = document.createElement("button");
     filed.type = "button";
     filed.className = "con-filed";
-    filed.textContent = `filed as folio #${String(msg.folio_id).slice(-8)}`;
+    filed.textContent = `filed as folio #${folioRef(msg.folio_id).slice(-8)}`;
     filed.title = "Open this conversation in the reading chair";
     filed.onclick = () => openFolio(msg.folio_id);
     wrap.appendChild(filed);
@@ -3341,10 +3341,18 @@ function appendChatBubble(log, msg) {
   return wrap;
 }
 
+function folioRef(folioId) {
+  // Older records stored the .md path; newer ones store the entry id. Reduce
+  // either to the bare entry id the conversations shelf keys on.
+  let id = String(folioId || "");
+  if (id.includes("/")) id = id.split("/").pop().replace(/\.md$/, "");
+  return id;
+}
+
 function openFolio(folioId) {
   try {
     AudioFX.page();
-    openReading("conversations", folioId);
+    openReading("conversations", folioRef(folioId));
   } catch (e) {
     // Fallback mode (no WebGL): the reading overlay needs the 3D state, so
     // send the operator to the reading room instead.

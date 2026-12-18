@@ -229,7 +229,8 @@ def _remember(desk, owner, question, answer, degraded=False):
         entry.complete(answer[:4000], tags=[f"{owner}-conversation"])
         if degraded:
             entry.status = "degraded"
-        return memory.save_entry(entry)
+        memory.save_entry(entry)
+        return entry.id
     except Exception:
         return None
 
