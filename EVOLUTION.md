@@ -145,8 +145,19 @@ writes, and upgrades that compound.
   via openFolio, which no longer redirects to /reading-room — work without
   WebGL. Verified headless: 11 tagged matches for "mailbox", folio page opens,
   chat indicator opens the book in fallback, 0 non-WebGL errors.)
-- [ ] **F6 — Workshop inside the library.** Add/edit panels from a panel room
+- [x] **F6 — Workshop inside the library.** Add/edit panels from a panel room
   (the room *is* the panel's control surface); remove panel = door closes.
+  (Shipped L-35 / 546208f: masthead "Panel Rooms" button + rooms-list overlay;
+  the panel room gains a workshop strip — Save Inscription (PATCH
+  /api/panels/{id}), Add a Panel ("Open the Door", POST /api/panels; hot_panels
+  persists new panels to disk), Close This Room (DELETE, door-swing animation;
+  core panels protected by PanelRegistry.is_core_panel). All wiring above the
+  WebGL throw → works in gallery-fallback mode. Verified headless (Playwright +
+  google-chrome): rooms list opens, a room opens from it, UI edit + UI add
+  landed server-side; delete-via-UI closed with the door swing (f6_ui_added
+  gone from API and room list), core-panel DELETE blocked (ok:false), 0
+  non-WebGL page errors; deletions persisted to disk (hot-panel .py files
+  removed) and panels stayed at 25 across a service restart.)
 - [ ] **F7 — Day-book pulse digest.** The day-book compiler reads the day's
   heartbeat beats + pulse claims and writes one line per state period
   ("08:00–09:40 deep — 3 jobs; 09:40–12:00 idle") so the day-books narrate
@@ -224,6 +235,8 @@ Deferred (deliberate, with reasons):
   A11/F-work so diffs stay reviewable.
 
 ## Log
+
+- 2026-12-17 20:05 — L-37 — F6 confirmed & marked shipped: delete-via-UI browser-proofed in gallery-fallback (Escape → Panel Rooms → room → Close This Room: confirm dialog, door swing, room closed; f6_ui_added gone from /api/panels and the room list; core-panel DELETE blocked ok:false; 0 non-WebGL page errors; screenshots l36_before_delete.png, l36_after_delete.png). Test-panel cleanup done: f6_ui_added (via UI) + f6_persist_check (via API) deleted, hot-panel .py files removed from disk, health back to 25 panels, deletion survived a full service restart. Repo hygiene: found three uncommitted abandoned F5-era writes — desk/scene.html + desk/scene.js were JSON-escaped one-liners from a failed write (contained a stale variant, 204-line drift from HEAD), server.ts had lost GET /api/panels and gained a mismatched /api/global/search (frontend calls /api/search) — all three restored to HEAD; the live UI (world.html/world.js) was untouched and verified. Repo = runtime = GitHub main. Next: F7 day-book pulse digest, M3–M6; X5 awaits Studio idle.
 
 - 2026-12-17 19:52 — L-34 — F5 shipped: global search across all nine shelves (`/api/search` parallel fan-out, 3923493). `/` opens the Search-the-Stacks card; results render as shelf-tagged book pages in the reading area; clicking one opens that volume. `state` hoisted above the WebGL throw + shelf metadata seeded in gallery mode makes the whole reading area fallback-safe — openFolio (F4 indicators) now opens the book in every mode instead of redirecting to /reading-room. Verified headless (gallery-fallback): 11 matches for "mailbox" across 3 shelves with tags, folio page renders (157k chars), Escape closes, chat folio indicator opens the reading overlay on `/`, 0 non-WebGL page errors; `/api/search` live-checked (400 without q). Screenshots: l34_search_results.png, l34_result_opened.png, l34_folio_indicator_fallback.png. Next: F6 workshop, F7 day-book pulse digest, M3–M6; X5 awaits Studio.
 
