@@ -119,7 +119,7 @@ writes, and upgrades that compound.
 ### Functionality
 - [x] **F1 — Panel rooms feel real.** Panel room shows live panel state (running/idle/error badge with timestamp), last run duration, caller; blackboard TO row expands/collapses to full output with a copy-on-double-click button; 2F balcony door plates have glowing state dots (green idle, bright green running, red error) driven by real /api/panel/{id}/activity live state. **Classic view (scene.js) now mirrors all features.** (Shipped in L-18/19 / 6118d4c + f1dfda1.)
 - [x] **F2 — Reading area upgrades.** Date filter, jump-to-day navigation, dossier cross-links inside entries, "open on blackboard" for panel entries. (Shipped in L-20 / 94c50ea.)
-- [ ] **F3 — Office letters → folios.** Unread letters open as folio pages; replying to a letter files the reply as a folio on main (two-way letters).
+- [x] **F3 — Office letters → folios.** Unread letters open as folio pages; replying to a letter files the reply as a folio on main (two-way letters). (Shipped in L-30 / eef2563: the main hall gains a Mailbox masthead button with an unread badge; opening it auto-opens the newest unread letter as an illuminated parchment folio page (`.ob-page` styling, rendered through folio.js) and marks it read; sealing a reply POSTs with `thread_id`+`reply_to`, so the reply files as a Mailroom-shelf folio — two-way, threaded, and addressed to the other side of the thread even when replying to your own letter. Mailbox wiring lives above the WebGL throw, so it works even in gallery-fallback mode. Verified live headless: badge 1→0 after opening, folio pages render, sealed reply `letter_20261217_184308_90a377` linked in-thread, Mailroom shelf 6→10, 0 non-WebGL console errors.)
 - [ ] **F4 — Chat drawer persistence.** Conversation survives reload (stored
   per target: jarvis/librarian), with a "filed as folio #L…" indicator.
 - [ ] **F5 — Global search.** One search box (press `/` in the scene) across
@@ -133,8 +133,13 @@ writes, and upgrades that compound.
 
 ### Magic & feel
 - [x] **M1 — Atmosphere pass.** Dust motes in lamplight (600 motes with per-mote velocity), candle flicker on the concierge desk & chandeliers & hearth (multi-octave Perlin-style flicker), subtle fireplace glow pulse (hearth embers breathe at 3.2Hz), rain on the tall windows (procedural canvas overlay, activates near rear wall), living heartbeat pulse orb in the Librarian's Office (breathing core + shell + halo ring + particle burst, synced to real /api/heartbeat state: phase, interval, beat timing). (Shipped in L-17 / 2a24fcb.)
-- [ ] **M2 — Door opening animation.** Panel door swings open (CSS 3D
+- [x] **M2 — Door opening animation.** Panel door swings open (CSS 3D
   transform) into the room; walking-through feel on view transitions.
+  (Shipped in L-27 / 02fe180 as runtime WIP; verified live 2026-12-17:
+  `scene.css` `.panel-door.opening` leaf swing (rotateY ±82°) +
+  `body.door-walking` approach scale + brass glow, `scene.js` `doorOpening`
+  one-door-at-a-time guard with a reduced-motion bail; repo and runtime are
+  byte-identical and the served CSS/JS carry the animation.)
 - [ ] **M3 — Chalk-writing blackboard.** Blackboard content writes itself in
   when you enter a panel room (staggered reveal, chalk texture).
 - [ ] **M4 — Figures breathe.** Jarvis and the librarian idle-animate: slow
@@ -187,6 +192,8 @@ Deferred (deliberate, with reasons):
   A11/F-work so diffs stay reviewable.
 
 ## Log
+
+- 2026-12-17 18:45 — F3 shipped (eef2563) + M2 marked shipped: mailbox overlay in the main hall — unread letters open as illuminated folio pages; sealed replies file as threaded Mailroom-shelf folios (two-way, other-side addressing); wiring sits above the WebGL throw so the mailbox survives gallery-fallback mode. M2 door animation verified byte-identical repo=runtime and present in served assets. Live proof: badge 1→0 on open, folio pages render, sealed reply `letter_20261217_184308_90a377` linked in-thread, Mailroom shelf 6→10, health ok, world.js 200, 0 tracebacks, chat round-trip answered and filed (`entry_20261217_184426_…`). Bonus discovery: the mailbox→Librarian loop auto-filed a grouped reply (`letter_20261217_183456_9be91e`, 39s after the test letter) — the wake-the-Librarian path works. Next: F4 chat-drawer persistence.
 
 - 2026-12-17 18:30 — R2 shipped (27d1397): Librarian model-check panel (`model_check`) — visible catalog surface + on-demand check. status/check/floor actions all verified live (check queued in 0.029s, non-blocking); auto-trigger (daily/error) already wired via LIBRARY_MODEL_AUDIT=1 in the process env. Repo+runtime at 27d1397, health ok, 0 errors, chat round-trip answered, suite unchanged (zero regressions). Remaining backlog: F3-F7, M2-M6.
 
