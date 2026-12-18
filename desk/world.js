@@ -361,7 +361,9 @@ async function openMailLetter(id) {
     form.hidden = false;
     form.dataset.thread = letter.thread_id || "";
     form.dataset.reply = letter.id;
-    form.dataset.to = letter.from || "Josh";
+    // Two-way letters: a reply Josh seals goes to the OTHER side of the thread,
+    // even when the open letter is his own (then it goes to the Librarian).
+    form.dataset.to = letter.from === "Josh" ? "Librarian" : (letter.from || "Librarian");
     form.dataset.subject = letter.subject || "";
     $("#mailReplyText").value = "";
     $("#mailReplyStatus").textContent = "";
