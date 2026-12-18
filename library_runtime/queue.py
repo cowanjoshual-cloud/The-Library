@@ -317,23 +317,30 @@ class Desk:
                     result = {"final_answer": reply["error"]}
             else:
                 model = payload.get("model") or getattr(self.lib, "chat_model", None)
-                # Per-job model wins over the global default; the
-                # LIBRARY_LIBRARIAN_MODEL env override is applied inside
-                # process_input/director only when no explicit model was given.
-                res = self.lib.process_input(job.get("owner", "jarvis"), payload.get("text", ""),
+                is_idle = job.get("owner") == "idle"
+                root = root_for(self.lib) if is_idle else None
+                text = payload.get("text", "")
+                art = None
+                if is_idle:
+                    # F8: artifact FIRST — a stalled brain lane must never
+                    # starve the tangible result. Deterministic producers write
+                    # it before the model loop even starts.
+                    art = ensure_artifact(text, self.lib)
+                # F8: idle model loop capped at 5 min — a stalled brain chain
+                # (each hop burning 45s timeouts) degrades honestly instead of
+                # holding the worker for up to the job's 1h deadline.
+                deadline = float(job.get("deadline", 0)) or None
+                if is_idle:
+                    cap = time.time() + 300.0
+                    deadline = cap if not deadline or deadline > cap else deadline
+                res = self.lib.process_input(job.get("owner", "jarvis"), text,
                                              model=model or assigned("librarian"), directed=True,
                                              progress=lambda phase: setattr(self, "phase", phase),
-                                             deadline=float(job.get("deadline", 0)) or None)
+                                             deadline=deadline)
                 ok = res.get("status") == "success"
                 result = {k: res[k] for k in ("entry_id", "final_answer", "steps_count") if k in res}
-                # F8: an idle job is only done when it left something tangible.
-                # Deterministic producers write the artifact; project topics
-                # accept a model-written repo file instead. No artifact → fail,
-                # and the folio is moved off the shelf for real below.
-                if job.get("owner") == "idle":
-                    root = root_for(self.lib)
-                    text = payload.get("text", "")
-                    art = ensure_artifact(text, self.lib)
+                if is_idle:
+                    # project topics accept a model-written repo file as the artifact
                     if not art and topic_kind(text) == "project":
                         art = newest_touch(root, float(job.get("created", 0)))
                     if art and os.path.isfile(os.path.join(root, art)):
