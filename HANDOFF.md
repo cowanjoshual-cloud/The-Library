@@ -1,3 +1,5 @@
+
+> **STATE NOTE (2026-12-18 ~11:05):** Library is PAUSED at Josh's request (idle.paused exists; /api/jarvis/idle paused=true) and stays paused until the work is finished. Service is up and healthy; repo = runtime = GitHub main at 048d5a8 (M4 shipped). Next backlog: M5 page turns, M6 scene sounds; X5 awaits Studio restart by Josh.
 Handoff — The Library project (as of 2026-12-18 09:45)
 
 You're continuing work on The Library (Josh's AI librarian desk, repo cowanjoshual-cloud/The-Library).
