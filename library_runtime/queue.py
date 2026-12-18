@@ -333,10 +333,35 @@ class Desk:
                 if is_idle:
                     cap = time.time() + 300.0
                     deadline = cap if not deadline or deadline > cap else deadline
-                res = self.lib.process_input(job.get("owner", "jarvis"), text,
-                                             model=model or assigned("librarian"), directed=True,
-                                             progress=lambda phase: setattr(self, "phase", phase),
-                                             deadline=deadline)
+                    # HARD cap (F8): the brain loop runs in a daemon thread and
+                    # the worker joins it for at most 5 min. The artifact is
+                    # already on disk, so a stalled lane (Studio holds a request
+                    # open 300s+, X5) can only delay the narrative — never the
+                    # tangible result, and never the worker itself.
+                    holder = {}
+
+                    def _brain():
+                        try:
+                            holder["res"] = self.lib.process_input(
+                                "idle", text, model=model or assigned("librarian"),
+                                directed=True, deadline=deadline,
+                                progress=lambda phase: setattr(self, "phase", phase))
+                        except Exception as exc:  # noqa: BLE001
+                            holder["res"] = {"status": "error",
+                                             "final_answer": f"Work interrupted. {exc}"}
+
+                    brain = threading.Thread(target=_brain, daemon=True)
+                    brain.start()
+                    brain.join(300.0)
+                    res = holder.get("res") or {
+                        "status": "capped",
+                        "final_answer": ("Idle brain loop capped at 5 min (stalled lane); "
+                                         "the tangible artifact stands on its own.")}
+                else:
+                    res = self.lib.process_input(job.get("owner", "jarvis"), text,
+                                                 model=model or assigned("librarian"), directed=True,
+                                                 progress=lambda phase: setattr(self, "phase", phase),
+                                                 deadline=deadline)
                 ok = res.get("status") == "success"
                 result = {k: res[k] for k in ("entry_id", "final_answer", "steps_count") if k in res}
                 if is_idle:
