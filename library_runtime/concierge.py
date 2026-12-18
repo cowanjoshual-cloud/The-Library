@@ -1,8 +1,10 @@
 """Jarvis answers directly unless the user explicitly assigns Librarian work."""
+import os
 import re
 import threading
 import time
 from collections import defaultdict, deque
+from pathlib import Path
 from .google_live import chat
 
 HANDOFF = re.compile(
@@ -92,6 +94,82 @@ def _librarian_system():
 HISTORY = defaultdict(lambda: deque(maxlen=4))
 LOCK = threading.RLock()
 
+# F4 — the chat drawer persists. Every exchange is stored per target
+# (jarvis / librarian) in library/chat_history.json so the conversation
+# survives a reload and a restart. The ledger folio filed by _remember is
+# the durable record; this log is the readable drawer history the desk
+# re-renders, and it carries the folio id so the desk can show where each
+# answer was filed.
+CHAT_MAX_MESSAGES = 60
+
+
+def _chat_store():
+    from .json_store import JsonStore
+    home = os.environ.get("LIBRARY_HOME") or str(Path(__file__).resolve().parents[1])
+    return JsonStore(Path(home) / "library" / "chat_history.json")
+
+
+def chat_log(owner):
+    """The persisted drawer history for one target (list of readable records)."""
+    try:
+        data = _chat_store().read(default={})
+    except Exception:
+        return []
+    log = data.get(owner) if isinstance(data, dict) else None
+    return list(log) if isinstance(log, list) else []
+
+
+def _persist_turn(owner, question, answer, folio_id=None):
+    """Store one exchange in the per-target drawer log (atomic, bounded).
+
+    Best effort: the ledger folio is the durable record, so a drawer-log
+    failure never loses or breaks the answer.
+    """
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S")
+    records = [
+        {"role": "user", "sender": None, "text": question[:400], "ts": ts},
+        {"role": "assistant",
+         "sender": "Jarvis" if owner == "jarvis" else "Librarian",
+         "text": answer[:400], "folio_id": folio_id, "ts": ts},
+    ]
+    try:
+        def mut(cur):
+            if not isinstance(cur, dict):
+                cur = {}
+            log = list(cur.get(owner, []))
+            log.extend(records)
+            cur[owner] = log[-CHAT_MAX_MESSAGES:]
+            return cur
+        _chat_store().update(mut, default={})
+    except Exception:
+        pass
+
+
+def load_chat_history():
+    """Restore the prompt-context deque from the persisted drawer log at
+    startup, so Jarvis and the Librarian continue the conversation they show."""
+    for owner in ("jarvis", "librarian"):
+        log = chat_log(owner)
+        if not log:
+            continue
+        lines = []
+        for rec in log[-4:]:
+            text = str(rec.get("text", ""))[:400]
+            if rec.get("role") == "user":
+                lines.append("User: " + text)
+            else:
+                sender = rec.get("sender") or ("Jarvis" if owner == "jarvis" else "Librarian")
+                lines.append(f"{sender}: " + text)
+        if lines:
+            with LOCK:
+                HISTORY[owner].extend(lines)
+
+
+try:
+    load_chat_history()
+except Exception:
+    pass
+
 
 def _trace(panel, action, explanation, output, inputs=None):
     """One panel_trace row, same shape as the legacy lane's (main.py).
@@ -165,6 +243,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
         text = text.strip()
         if not text:
             return {"final_answer": "What have you brought me?"}
+        folio_id = None
         with LOCK:
             prior = "\n".join(HISTORY["librarian"])
             prompt = (prior + "\n" if prior else "") + "User: " + text
@@ -183,7 +262,8 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                           "answer this moment — try me again shortly.")
             HISTORY["librarian"].extend(("User: " + text[:400],
                                          "Librarian: " + answer[:400]))
-            _remember(desk, "librarian", text, answer, degraded=degraded)
+            folio_id = _remember(desk, "librarian", text, answer, degraded=degraded)
+            _persist_turn("librarian", text, answer, folio_id=folio_id)
         # Honesty rule: the trace must not claim a real answer when the
         # model never produced one — a fallback reported as "answered
         # directly (local model)" is the library lying to itself.
@@ -192,6 +272,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                        if degraded else
                        "The Librarian answered directly in her office chat (local model).")
         return {"final_answer": answer,
+                "folio_id": folio_id,
                 "panel_trace": [_trace("librarian", "chat", explanation,
                                        {"answer": answer[:400],
                                         "degraded": degraded}, {"input": text})]}
@@ -234,6 +315,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                                        {"answer": answer}, {"input": text})]}
     # Hold the lock across read+answer+append so concurrent chat requests
     # cannot snapshot the same history and append out of order.
+    folio_id = None
     with LOCK:
         prior = "\n".join(HISTORY[owner])
         try:
@@ -253,8 +335,10 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 answer = ("I couldn't reach my voice lane or my local model "
                           "just now — try me again shortly.")
         HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + answer[:400]))
-        _remember(desk, owner, text, answer)
+        folio_id = _remember(desk, owner, text, answer)
+        _persist_turn(owner, text, answer, folio_id=folio_id)
     return {"final_answer": answer,
+            "folio_id": folio_id,
             "panel_trace": [_trace("jarvis", "chat",
                                    "Jarvis answered on the conversation lane (no panel dispatched).",
                                    {"answer": answer[:400]}, {"input": text})]}

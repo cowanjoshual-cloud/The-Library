@@ -3326,8 +3326,30 @@ function appendChatBubble(log, msg) {
     wrap.appendChild(meta);
   }
 
+  // F4: every filed exchange shows where its folio landed, and opens it.
+  if (!isUser && msg.folio_id) {
+    const filed = document.createElement("button");
+    filed.type = "button";
+    filed.className = "con-filed";
+    filed.textContent = `filed as folio #${String(msg.folio_id).slice(-8)}`;
+    filed.title = "Open this conversation in the reading chair";
+    filed.onclick = () => openFolio(msg.folio_id);
+    wrap.appendChild(filed);
+  }
+
   log.appendChild(wrap);
   return wrap;
+}
+
+function openFolio(folioId) {
+  try {
+    AudioFX.page();
+    openReading("conversations", folioId);
+  } catch (e) {
+    // Fallback mode (no WebGL): the reading overlay needs the 3D state, so
+    // send the operator to the reading room instead.
+    window.location.href = "/reading-room";
+  }
 }
 
 async function openChat() {
@@ -3386,6 +3408,7 @@ $("#chatForm").addEventListener("submit", async (e) => {
       model: r.model,
       difficulty: r.difficulty,
       toolActions: r.toolActions,
+      folio_id: r.folio_id,
     });
     speakText(reply);
     if (Array.isArray(r.toolActions) && r.toolActions.some((a) => a.pendingVerificationId)) {
@@ -3568,6 +3591,7 @@ $("#librarianForm").addEventListener("submit", async (e) => {
       sender: "The Librarian",
       text: r.final_answer,
       model: r.model,
+      folio_id: r.folio_id,
     });
     if (Array.isArray(r.verifications)) renderVerificationQueue(r.verifications);
   } catch (err) {

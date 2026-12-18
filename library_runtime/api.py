@@ -123,18 +123,6 @@ def create(lib):
     def catalog():
         return lib.catalog.snapshot()
 
-    def _chat_history(turns):
-        """Turn concierge HISTORY strings into {role, sender, text} bubbles."""
-        out = []
-        for line in list(turns):
-            is_user = line.startswith("User: ")
-            out.append({
-                "role": "user" if is_user else "assistant",
-                "sender": None if is_user else ("Jarvis" if line.startswith("Jarvis: ") else ""),
-                "text": line.partition(": ")[2] if ": " in line else line,
-            })
-        return out
-
     # -------- First-run setup wizard (desk/setup.js) ------------------------
     from . import setup as setup_mod
 
@@ -164,7 +152,7 @@ def create(lib):
     def jarvis_chat_get():
         from . import concierge
         return {
-            "history": _chat_history(concierge.HISTORY["jarvis"]),
+            "history": concierge.chat_log("jarvis"),
             "router": None,
             "pendingVerifications": desk.verification.summary().get("items", []),
         }
@@ -188,7 +176,7 @@ def create(lib):
         return {
             "model": model,
             "customModelUrl": "",
-            "history": _chat_history(concierge.HISTORY["librarian"]),
+            "history": concierge.chat_log("librarian"),
             "verifications": desk.verification.summary().get("items", []),
         }
 
