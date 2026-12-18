@@ -124,6 +124,91 @@ def _clip(s, n=TOOL_OBS_CAP):
     return s if len(s) <= n else s[:n] + " …[truncated]"
 
 
+# Words that carry no search signal when a question is reduced to keywords.
+_SHELF_STOPWORDS = {
+    "the", "and", "you", "can", "find", "what", "are", "for", "with", "that",
+    "this", "have", "has", "was", "but", "not", "your", "my", "is", "of",
+    "to", "in", "right", "now", "about", "tell", "look", "around", "anything",
+    "please", "how", "does", "did", "there", "here", "when", "out", "all",
+    "one", "just", "like", "some", "them", "they", "their", "will", "would",
+    "could", "should", "been", "getting", "give", "show", "onto", "into",
+}
+_FIND_SKIP_DIRS = {"node_modules", ".git", "__pycache__", "vendor", ".cache",
+                   ".venv", "dist", "build", "target"}
+
+
+def _shelf_lines(q: str, per_shelf: int = 3, max_lines: int = 12) -> list:
+    """Shelf fan-out search. shelf_api matches substrings, so a whole sentence
+    never matches — when the full query returns nothing, retry its individual
+    words (longest first, stopwords dropped) and merge the hits."""
+    from .shelf_api import search_all
+    root = _library_root()
+    lines: list = []
+
+    def run(query, per, tag=""):
+        got = 0
+        try:
+            res = search_all(root, query, per_shelf=per)
+        except Exception as e:
+            return [f"(shelf search unavailable: {e})"], 0
+        for r in res.get("results", []):
+            for m in r.get("matches", [])[:2]:
+                cite = m.get("match_citation") or m.get("citation") or ""
+                title = str(m.get("title", "?"))[:90]
+                lines.append(f"[{r.get('shelf_name')}{tag}] {title} — {cite}")
+                got += 1
+                if got >= max_lines:
+                    return lines, got
+        return lines, got
+
+    _lines, total = run(q, per_shelf)
+    if total == 0:
+        words = [w for w in re.split(r"\W+", q.lower())
+                 if len(w) > 3 and w not in _SHELF_STOPWORDS]
+        for w in sorted(dict.fromkeys(words), key=len, reverse=True)[:4]:
+            if len(lines) >= max_lines:
+                break
+            run(w, 2, tag=f"·{w}")
+    return lines
+
+
+def _find_files(q: str, max_hits: int = 25, max_depth: int = 5) -> str:
+    """Name-based file discovery under the library root and ~/.unsloth.
+    Matches file AND folder names, case-insensitive substring. Bounded walk."""
+    q = str(q).strip().lower()
+    roots = [("library", _library_root())]
+    unsloth = os.path.join(str(Path.home()), ".unsloth")
+    if os.path.isdir(unsloth):
+        roots.append(("~/.unsloth", unsloth))
+    lines: list = []
+    visited = 0
+    for label, root in roots:
+        base = root.rstrip(os.sep).count(os.sep)
+        for dirpath, dirnames, filenames in os.walk(root):
+            visited += 1
+            if visited > 4000 or len(lines) >= max_hits:
+                break
+            depth = dirpath.rstrip(os.sep).count(os.sep) - base
+            if depth >= max_depth:
+                dirnames[:] = []
+            dirnames[:] = [d for d in dirnames
+                           if d not in _FIND_SKIP_DIRS and not d.startswith(".")]
+            for d in dirnames:
+                if q in d.lower():
+                    lines.append(f"{label}: {os.path.relpath(os.path.join(dirpath, d), root)}/")
+                    if len(lines) >= max_hits:
+                        break
+            for f in filenames:
+                if q in f.lower():
+                    lines.append(f"{label}: {os.path.relpath(os.path.join(dirpath, f), root)}")
+                    if len(lines) >= max_hits:
+                        break
+    if not lines:
+        return (f"find_files '{q}': nothing matched under the library root "
+                "or ~/.unsloth.")
+    return _clip(f"find_files '{q}':\n" + "\n".join(lines[:max_hits]), 1400)
+
+
 def _tool_from(name, arg):
     args = {}
     if isinstance(arg, dict):
@@ -189,16 +274,7 @@ def _librarian_tool(desk, name, args):
             q = str(args.get("q") or args.get("query") or "").strip()
             if not q:
                 return "library_search needs a q."
-            lines = []
-            try:
-                from .shelf_api import search_all
-                res = search_all(_library_root(), q, per_shelf=3)
-                for r in res.get("results", []):
-                    for m in r.get("matches", [])[:2]:
-                        cite = m.get("match_citation") or m.get("citation") or ""
-                        lines.append(f"[{r.get('shelf_name')}] {m.get('title', '?')} — {cite}")
-            except Exception as e:
-                lines.append(f"(shelf search unavailable: {e})")
+            lines = _shelf_lines(q)
             try:
                 mem = getattr(lib, "memory", None)
                 if mem is not None:
@@ -225,6 +301,11 @@ def _librarian_tool(desk, name, args):
             except Exception as e:
                 lines.append(f"(could not read: {e})")
             return _clip("\n".join(lines) or "(nothing found)")
+        if name == "find_files":
+            q = str(args.get("q") or args.get("name") or args.get("pattern") or "").strip()
+            if not q:
+                return 'find_files needs a q, e.g. {"q": "unsloth"}.'
+            return _find_files(q)
         if name in ("list_dir", "read_file"):
             path = _guard_path(args.get("path") or args.get("file") or ".")
             if not path:
@@ -255,8 +336,8 @@ def _librarian_tool(desk, name, args):
                 return "panel registry unavailable."
             rows = [f"{p.get('id')}: {p.get('name')}" for p in reg.list_panels()]
             return _clip("Panels:\n" + "\n".join(rows))
-        return (f"Unknown tool '{name}'. Tools: library_search, recent_work, "
-                "list_dir, read_file, shell, panel_status.")
+        return (f"Unknown tool '{name}'. Tools: library_search, find_files, "
+                "recent_work, list_dir, read_file, shell, panel_status.")
     except Exception as e:
         return f"tool error: {e}"
 
@@ -265,22 +346,30 @@ def _grounded_fallback(desk, text, collected=None):
     """Model unreachable: answer from the Library's own records instead of stalling.
 
     Josh asked for library work/files while Studio was down — a degraded turn
-    should still hand him what the stacks actually hold, honestly labelled.
+    should still hand him what the stacks actually hold, honestly labelled:
+    shelf hits (title + citation), real file paths, and recent folios/letters.
     """
     lines = ["My model is unreachable right now, so I read the stacks directly:"]
     if collected:
         lines.extend("Prior observation: " + c for c in collected[-2:])
     try:
-        q = " ".join(w for w in re.split(r"\W+", text.lower()) if len(w) > 3)[:120]
+        q = text.strip()[:160]
         if q:
             lines.append(_librarian_tool(desk, "library_search", {"q": q}))
+    except Exception:
+        pass
+    try:
+        words = [w for w in re.split(r"\W+", text.lower())
+                 if len(w) >= 4 and w not in _SHELF_STOPWORDS]
+        for w in sorted(dict.fromkeys(words), key=len, reverse=True)[:2]:
+            lines.append(_find_files(w, max_hits=8))
     except Exception:
         pass
     try:
         lines.append(_librarian_tool(desk, "recent_work", {}))
     except Exception:
         pass
-    return _clip("\n".join(lines), 1600)
+    return _clip("\n".join(lines), 2400)
 
 
 def _librarian_system():
@@ -305,6 +394,7 @@ def _librarian_system():
         "\n## Your hands (tools)\n"
         "You can act in the Library. When you need to look something up, reply with ONE line and nothing else:\n"
         'TOOL: library_search {"q": "unsloth history"}\n'
+        'TOOL: find_files {"q": "unsloth"}\n'
         "TOOL: recent_work {}\n"
         'TOOL: list_dir {"path": "loras"}\n'
         'TOOL: read_file {"path": "EVOLUTION.md"}\n'
