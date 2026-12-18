@@ -45,6 +45,10 @@ def create(lib):
 
     app = FastAPI(title="The Library", lifespan=lifetime)
     app.state.desk = desk
+    # Panels (e.g. the model-check panel) reach the Desk through the facade so
+    # they can queue an async audit (refresh_requested) instead of blocking the
+    # event loop with a synchronous probe. Set before any request can arrive.
+    lib.desk = desk
     app.mount("/desk", StaticFiles(directory=ROOT / "desk"), name="desk")
     # The hall's house art (murals, stained glass, tapestries) lives under
     # src/assets and is referenced by world.js at /src/assets/... — without

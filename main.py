@@ -85,6 +85,12 @@ class TheLibrary:
         _letters_panel = self.panel_registry.get("letters")
         if _letters_panel is not None:
             _letters_panel.lib = self
+        # The model-check panel reads lib.catalog (attached by Desk.__init__
+        # once the Desk is built); give it the facade back-reference so it can
+        # reach the live catalog. Falls back to building one from storage_dir.
+        _model_check_panel = self.panel_registry.get("model_check")
+        if _model_check_panel is not None:
+            _model_check_panel.lib = self
 
         # 4. Session Manager
         self.session_manager = SessionManager(self.memory)
