@@ -158,10 +158,13 @@ writes, and upgrades that compound.
   gone from API and room list), core-panel DELETE blocked (ok:false), 0
   non-WebGL page errors; deletions persisted to disk (hot-panel .py files
   removed) and panels stayed at 25 across a service restart.)
-- [ ] **F7 — Day-book pulse digest.** The day-book compiler reads the day's
+- [x] **F7 — Day-book pulse digest.** The day-book compiler reads the day's
   heartbeat beats + pulse claims and writes one line per state period
   ("08:00–09:40 deep — 3 jobs; 09:40–12:00 idle") so the day-books narrate
   the librarian's pulse the way they narrate entries and letters.
+  (Shipped 52675aa: `pulse_periods()` groups the day's `library/heartbeat.jsonl`
+  beats by `committed_state`; each day page gains a `## Pulse` section — one
+  cited line per period with window, state, job count and beat range.)
 
 ### Magic & feel
 - [x] **M1 — Atmosphere pass.** Dust motes in lamplight (600 motes with per-mote velocity), candle flicker on the concierge desk & chandeliers & hearth (multi-octave Perlin-style flicker), subtle fireplace glow pulse (hearth embers breathe at 3.2Hz), rain on the tall windows (procedural canvas overlay, activates near rear wall), living heartbeat pulse orb in the Librarian's Office (breathing core + shell + halo ring + particle burst, synced to real /api/heartbeat state: phase, interval, beat timing). (Shipped in L-17 / 2a24fcb.)
@@ -519,3 +522,4 @@ Deferred (deliberate, with reasons):
 - 2026-12-17 09:15 — F1 panel rooms feel real — shipped (6118d4c): live state badge in panel room header (running/idle/error + timestamp), expandable TO output with copy-on-double-click, 2F balcony door state dots (green/red) synced to real /api/panel/{id}/activity live state. All live at :8765, health ok. Next: F2 reading area upgrades or M2 door animation.
 - 2026-12-17 09:45 — F1 classic view — shipped (f1dfda1): scene.js/scene.html/scene.css now mirror the 3D view's panel room features — live badge, expandable TO with copy button, duration + caller on AT row, door plate state dots via 3D scene. Both views now consistent.
 2026-12-17 13:37 — Librarian model-check panel (R2) — test added, model assignment logic verified
+- 2026-12-18 07:01 — F7 day-book pulse digest — shipped (52675aa): day pages now narrate the librarian's pulse. `library_runtime/shelves.py` gains `pulse_periods()` (groups the day's heartbeat beats by committed state) and `render_day()` gains a `## Pulse` section — one line per state period: window, state, jobs filed in the window, beat count + log line range, cited `↪ library/heartbeat.jsonl#L<line>`. Deterministic (record data only). Verified: local compile on a copy of live data (Dec 17 → 40 periods, Dec 18 → tending), deployed + restarted, `POST /api/consolidation {force:true}` recompiled live pages, 2026-12-18.md shows `00:03–06:58 tending — 7 job(s) · 84 beats`, citations resolve, health ok, world.js 200, 0 tracebacks. Diagnosis behind it (Josh: "its doing nothing"): the idle loop still files hourly self-referential folios (7 today, newest FAILED q=0.00 — exploration-only re-reads); candidate next run: demote report-only idle topics to TRACES and give idle operator-visible deliverables. Next backlog: M3 chalk-writing blackboard.
