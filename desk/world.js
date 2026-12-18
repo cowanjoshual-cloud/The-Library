@@ -399,8 +399,10 @@ $("#mailReplyForm").addEventListener("submit", async (e) => {
     status.textContent = `Filed as folio ${reply.id} — the Mailroom shelf has it.`;
     $("#mailReplyText").value = "";
     await loadMailbox();
-    // Show Josh his own sealed words on the folio page he just filed.
+    // Show Josh his own sealed words on the folio page he just filed, and keep
+    // the filing confirmation visible on that page (openMailLetter clears it).
     openMailLetter(reply.id);
+    $("#mailReplyStatus").textContent = `Filed as folio ${reply.id} — the Mailroom shelf has it.`;
   } catch (err) {
     status.textContent = `The seal failed — ${err.message}`;
   } finally {
