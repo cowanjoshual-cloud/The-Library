@@ -46,6 +46,7 @@
     <span class="house-status" id="groundHealth">The house is waking</span>
     <button id="openMailboxBtn" class="brass" type="button" title="The magic mailbox — letters are folios">Mailbox<span id="mailBadge" class="mail-badge" hidden>0</span></button>
     <button id="openSetupBtn" class="brass" type="button">Setup</button>
+    <button id="openPanelRoomsBtn" class="brass" type="button" title="The second-floor panel rooms — the workshop's control surface">Panel Rooms</button>
     <button id="openLibrarianBtn" class="brass" type="button">The Librarian</button>
     <button id="openDeskBtn" class="brass" type="button">Jarvis Desk</button>
   </div>
@@ -177,6 +178,24 @@
         <div id="prHistory" class="pr-history-shelf"></div>
       </aside>
     </div>
+
+    <!-- F6: the room is the panel's control surface — workshop strip -->
+    <footer class="pr-workshop">
+      <div class="pr-workshop-row">
+        <input id="prEditName" type="text" placeholder="Room name…" aria-label="Panel name"/>
+        <input id="prEditDesc" type="text" placeholder="Room description…" aria-label="Panel description"/>
+        <button id="prSaveBtn" class="brass" type="button">Save Inscription</button>
+        <button id="prRemoveBtn" class="brass danger" type="button">Close This Room</button>
+        <button id="prAddBtn" class="brass" type="button">Add a Panel…</button>
+      </div>
+      <div id="prAddForm" class="pr-workshop-row" hidden>
+        <input id="prNewId" type="text" placeholder="panel-id (letters, numbers, hyphens)" aria-label="New panel id"/>
+        <input id="prNewName" type="text" placeholder="Panel name" aria-label="New panel name"/>
+        <input id="prNewDesc" type="text" placeholder="What this panel does…" aria-label="New panel description"/>
+        <button id="prCreateBtn" class="brass" type="button">Open the Door</button>
+      </div>
+      <span id="prWorkshopMsg" class="pr-workshop-msg"></span>
+    </footer>
   </div>
 </section>
 
@@ -219,6 +238,20 @@
       <button type="submit" class="brass">Search</button>
       <button id="globalSearchClose" type="button" class="brass">Close</button>
     </form>
+  </div>
+</section>
+
+<!-- ============================ F6 · PANEL ROOMS (WORKSHOP) ============================ -->
+<section id="panelRooms" class="overlay" aria-label="The second-floor panel rooms">
+  <div class="concierge">
+    <div class="con-head">
+      <div>
+        <h2>Panel Rooms · Second Floor</h2>
+        <p>Every panel is a room with a door. Open one to tend it — or close it for good.</p>
+      </div>
+      <button id="panelRoomsClose" class="brass" type="button">Close</button>
+    </div>
+    <div id="panelRoomsList" class="panel-room-list"></div>
   </div>
 </section>
 

@@ -239,6 +239,22 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 .search-form input{flex:1;min-width:0;font-family:inherit;font-size:14px;color:var(--cream);background:rgba(0,0,0,.25);border:1px solid var(--panel-line);border-radius:4px;padding:9px 12px}
 .search-form input:focus{outline:none;border-color:var(--brass)}
 .search-shelf-tag{display:block;color:var(--brass);font-size:10px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:2px}
+
+/* ---------- F6 PANEL ROOMS LIST + ROOM WORKSHOP STRIP ---------- */
+.panel-room-list{display:flex;flex-direction:column;gap:8px;padding:16px 20px;overflow-y:auto;max-height:60vh}
+.panel-room-item{text-align:left;font-family:inherit;font-size:14px;color:var(--cream);background:rgba(0,0,0,.22);border:1px solid var(--panel-line);border-left:3px solid var(--brass-dim);border-radius:6px;padding:10px 14px;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.panel-room-item:hover{border-left-color:var(--brass);background:rgba(201,162,77,.08)}
+.panel-room-item b{display:block;font-family:var(--plate);letter-spacing:.05em}
+.panel-room-item small{opacity:.75;font-size:11px}
+.pr-workshop{border-top:1px solid rgba(201,162,77,.25);padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+.pr-workshop-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pr-workshop-row input{flex:1;min-width:140px;font-family:inherit;font-size:13px;color:var(--cream);background:rgba(0,0,0,.25);border:1px solid var(--panel-line);border-radius:4px;padding:8px 10px}
+.pr-workshop-row input:focus{outline:none;border-color:var(--brass)}
+.pr-workshop-msg{font-size:12px;font-style:italic;opacity:.85;min-height:14px}
+.pr-workshop-msg.err{color:#e08b8b}
+.pr-workshop-msg.ok{color:#9fd8a8}
+.brass.danger{border-color:#7a4a3a;color:#f0c9b8}
+.brass.danger:hover{border-color:#bf6a4a;color:#fff}
 .con-head{padding:16px 20px;border-bottom:1px solid rgba(201,162,77,.25);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .con-head h2{font-family:var(--plate);font-size:18px;letter-spacing:.1em;color:var(--brass)}
 .con-head p{font-size:14px;font-style:italic;opacity:.82;margin-top:2px}

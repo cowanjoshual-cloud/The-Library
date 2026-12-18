@@ -687,6 +687,139 @@ async function openGlobalSearch(query) {
   }
 }
 
+/* F6 — the panel rooms are the workshop's control surface. The rooms list,
+   the room's edit/add/remove strip, and the door-closing removal all live
+   above the WebGL throw, so the workshop works in gallery-fallback mode.
+   Backend: POST/PATCH/DELETE /api/panels — hot_panels persists new panels to
+   disk and reloads them at boot; core panels are protected from removal by
+   PanelRegistry.is_core_panel. */
+async function refreshPanelRoomsList() {
+  const list = $("#panelRoomsList");
+  if (!list) return;
+  list.innerHTML = '<div class="panel-room-item">Opening the second floor…</div>';
+  try {
+    const panels = await getJSON("/api/panels");
+    state.panels = Array.isArray(panels) ? panels : [];
+    list.innerHTML = "";
+    state.panels.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "panel-room-item";
+      const blurb = p.description ? String(p.description).slice(0, 90) : "";
+      btn.innerHTML = `<b>${esc(p.name || p.id)}</b><small>${esc(p.id)}${blurb ? ` · ${esc(blurb)}` : ""}</small>`;
+      btn.onclick = () => {
+        AudioFX.chime();
+        $("#panelRooms").classList.remove("on");
+        openPanelRoom(p.id);
+      };
+      list.appendChild(btn);
+    });
+    if (!state.panels.length) {
+      list.innerHTML = '<div class="panel-room-item">No panel rooms on the second floor yet.</div>';
+    }
+  } catch (e) {
+    list.innerHTML = `<div class="panel-room-item">The second floor is dark — ${esc(e.message)}</div>`;
+  }
+}
+$("#openPanelRoomsBtn").onclick = () => {
+  AudioFX.chime();
+  closeOverlays();
+  $("#panelRooms").classList.add("on");
+  document.body.classList.add("overlay-open");
+  refreshPanelRoomsList();
+};
+$("#panelRoomsClose").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+
+function prMsg(text, ok = true) {
+  const el = $("#prWorkshopMsg");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "pr-workshop-msg " + (ok ? "ok" : "err");
+}
+function fillWorkshopForm() {
+  const meta = state.panels.find((p) => p.id === state.panelId) || {};
+  $("#prEditName").value = meta.name || "";
+  $("#prEditDesc").value = meta.description || "";
+  $("#prAddForm").hidden = true;
+  prMsg("");
+}
+$("#prAddBtn").onclick = () => {
+  AudioFX.click();
+  const f = $("#prAddForm");
+  f.hidden = !f.hidden;
+  prMsg(f.hidden ? "" : "Give the new panel an id and a name — its door opens on the second floor.");
+};
+$("#prSaveBtn").onclick = async () => {
+  const pid = state.panelId;
+  if (!pid) return;
+  const name = $("#prEditName").value.trim();
+  const description = $("#prEditDesc").value.trim();
+  try {
+    const r = await postJSON(`/api/panels/${encodeURIComponent(pid)}`, { name, description });
+    if (r.ok) {
+      const meta = state.panels.find((p) => p.id === pid);
+      if (meta) { meta.name = name || pid; meta.description = description; }
+      $("#prTitle").textContent = name || pid;
+      $("#prDesc").textContent = description;
+      prMsg("The room's inscription has been re-carved.");
+    } else {
+      prMsg("The ink refused: " + (r.error || "not saved"), false);
+    }
+  } catch (e) {
+    prMsg("Workshop error — " + e.message, false);
+  }
+};
+$("#prCreateBtn").onclick = async () => {
+  const pid = $("#prNewId").value.trim();
+  const name = $("#prNewName").value.trim();
+  const description = $("#prNewDesc").value.trim();
+  if (!pid) { prMsg("The panel needs an id.", false); return; }
+  try {
+    const r = await postJSON("/api/panels", { panel_id: pid, name, description });
+    if (r.ok) {
+      $("#prNewId").value = "";
+      $("#prNewName").value = "";
+      $("#prNewDesc").value = "";
+      prMsg(`Panel '${pid}' is built — its door stands on the second floor.`);
+      await loadPanelsAndBuildGallery(); // rebuilds the bays in 3D; caught internally in fallback
+    } else {
+      prMsg("Could not open that door: " + (r.error || "rejected"), false);
+    }
+  } catch (e) {
+    prMsg("Workshop error — " + e.message, false);
+  }
+};
+$("#prRemoveBtn").onclick = async () => {
+  const pid = state.panelId;
+  if (!pid) return;
+  if (!window.confirm(`Close this room? The panel '${pid}' is removed and its door closes for good.`)) return;
+  AudioFX.page();
+  // The door swings shut before the panel leaves the registry (3D only).
+  const meshes = state.panelDoorMeshes?.get(pid);
+  if (renderer && meshes?.doorPivot) {
+    const from = meshes.doorPivot.rotation.y;
+    tween(460, (v) => { meshes.doorPivot.rotation.y = from * (1 - v); });
+    await new Promise((res) => setTimeout(res, 520));
+  }
+  try {
+    const r = await fetch(`/api/panels/${encodeURIComponent(pid)}`, { method: "DELETE" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || `DELETE → ${r.status}`);
+    if (d.ok) {
+      prMsg(`The door to '${pid}' has closed.`);
+      await loadPanelsAndBuildGallery();
+      closeOverlays();
+    } else {
+      prMsg("This room is load-bearing — core panels cannot be closed.", false);
+    }
+  } catch (e) {
+    prMsg("Workshop error — " + e.message, false);
+  }
+};
+
 /* ------------------------------- three setup ------------------------------ */
 const stage = $("#stage");
 const fallbackEl = $("#stageFallback");
@@ -3287,6 +3420,7 @@ async function openPanelRoom(panelId, initialIndex = 0) {
   $("#prTitle").textContent = meta.name || panelId;
   $("#prDesc").textContent = meta.description || "Panel study room — Magic Blackboard & room memories.";
   $("#prModelTag").textContent = meta.model_name ? `Model: ${meta.model_name}` : "";
+  fillWorkshopForm(); // F6: prefill the room's workshop strip
   $("#panelRoom").classList.add("on");
   document.body.classList.add("overlay-open");
 
