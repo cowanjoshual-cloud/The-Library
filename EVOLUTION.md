@@ -131,7 +131,9 @@ writes, and upgrades that compound.
   history renders with 2 "filed as folio" indicators, a live reply files a
   3rd (#895f448b → entry_20261217_190731_…895f448b on the conversations
   shelf), Escape closes, reload preserves 6 bubbles + 3 indicators, 0
-  non-WebGL console errors.)
+  non-WebGL console errors. Librarian drawer + Setup button fallback-openable
+  in L-33 (224eeac): browser round-trip through the moved form handler filed
+  "filed as folio #313b43cd" (l33_librarian_roundtrip.png).)
 - [ ] **F5 — Global search.** One search box (press `/` in the scene) across
   all nine shelves, results as book pages in the reading area.
 - [ ] **F6 — Workshop inside the library.** Add/edit panels from a panel room
@@ -164,6 +166,17 @@ writes, and upgrades that compound.
 - [x] **X2 — Model discovery resilience.** Studio's `/v1/models` measures 8-15s under load on this host (measured 14.6s, 9.2s, then 0.08s warm), and every resolution paid two 12s attempts then emptied the catalog. Fixed: failure backoff (`LIBRARY_MODEL_DISCOVERY_BACKOFF_S`, 60s) and stale-while-error (`LIBRARY_MODEL_STALE_S`, 600s — serve the last good catalog instead of nothing while the provider is sick). `gpu_broker.attest()` now takes the loaded model's identity from the fast `/v1/status` snapshot (~0.02s measured) and only fetches the slow catalog for a different model, TTL-cached 120s.
 - [x] **X3 — Deployment drift (shipped 02fe180).** The runtime copy was 11 commits behind main with 33 uncommitted modified files. Diagnosed: most of those 33 already matched main's content (deployed-but-never-committed); the real drift was 5 files — `desk/world.js` (376 lines: registry-driven shelves, stacksGroup), `desk/scene.js` + `desk/scene.css` (M2 door-opening animation), `desk/world.html` (favicon link), `scripts/validate_folios.py`. All were uncommitted WIP running in the runtime since this morning. Committed them to main, dropped `library_parts/panel_model_check.py` (158 lines, syntax error at line 32, not wired into panels.py), then `git reset --hard origin/main` in the runtime → clean checkout, gitignored data (library/, config/, sessions/) preserved. Verified: health ok, world.js 200, homepage ok, 0 errors, real chat round-trip answered, GitHub has only `main`.
 - [x] **X4 — Heartbeat hysteresis (shipped).** 905 beats today → 33 transitions → 43 pulse claims (17% of the ledger), mostly one-beat flaps; and "Testing models and assigning panels" matched neither state regex so the pulse read itself as idle while working. Fixed: a derived state must persist `confirm_beats` (default 3, `LIBRARY_HEARTBEAT_CONFIRM_BEATS`) consecutive beats before it is committed — only a committed change files a claim and moves the interval; `self.state` stays committed until confirmed, beat log keeps raw `state` + `committed_state`. Phase regex widened so the catalog-audit phase classifies tending. Also fixed two L-26 regressions the suite caught: discovery failure-backoff returned empty with no good catalog (re-introducing the 2026-12-16 bug), and attest dropped context_length when the status snapshot omitted it (now backfilled from the cached listing). Suite: 295 passed (was 292), 9 failed / 34 errors all pre-existing fastapi-import — zero new failures.
+- [ ] **X5 — Studio /v1 lane stall (environmental; discovered in L-33).** Studio's
+  `/v1/chat/completions` held requests 300s+ (HTTP 499 on client give-up) while
+  llama-server itself was healthy — tasks completed in ~6s at 153 t/s with slots
+  idle. The stall sits in Studio's proxy layer: its own agent session monopolises
+  the single `--parallel 1` slot with an 80k+ token context (Hermes' openai client
+  hit the same wall at 19:32). Library side shipped: `local_reply` now capped
+  (`LIBRARY_LOCAL_REPLY_TIMEOUT_S=60`, attempts=1 — 13ae0af), so a stalled lane
+  degrades honestly in ~2min instead of hanging up to 4×300s (live proof:
+  degraded folio `entry_20261217_194037_…19b668d3392948dd`, honest trace).
+  Retest the Librarian's real answer once Studio's session is idle or Josh
+  restarts Studio.
 
 ## Code upgrades (2026-12-15, Josh-directed: "do all of these")
 
@@ -202,6 +215,8 @@ Deferred (deliberate, with reasons):
   A11/F-work so diffs stay reviewable.
 
 ## Log
+
+- 2026-12-17 19:44 — L-33 — Librarian drawer + Setup button fallback-openable (224eeac): wiring moved above the WebGL throw (pure DOM/fetch handlers; camera jump renderer-guarded). Headless proof in gallery-fallback: drawer opens from the masthead, history + verification queue render, jumpToJarvis/Escape work, setup wizard opens ("Welcome to The Library") and closes, 0 non-WebGL errors. Browser round-trip through the moved form handler: reply filed with "filed as folio #313b43cd" (l33_librarian_roundtrip.png). Mid-run discovery → shipped: Studio's /v1 lane stalls (300s+ holds, 499; llama-server healthy — its own agent session monopolises the single slot; Hermes hit the same wall). `local_reply` capped 60s/attempt (13ae0af): live degrade proven in 2m08s with an honest trace, folio filed on the conversations shelf, persisted to chat_history.json["librarian"]. Jarvis Google lane unaffected (9.5s answer). External restart at 19:40:37 (not mine); current instance healthy (25 panels, 102 entries). Repo = runtime = GitHub main. Next: F5 global search (X5 waits on Studio).
 
 - 2026-12-17 19:08 — L-32 — F4 confirmed & shipped: the Jarvis chat drawer now opens in gallery-fallback mode (wiring moved above the WebGL throw, TDZ-safe state declarations, renderer guards on goToPreset/openFolio/gallery refresh — 7f4b108). Headless proof via Playwright + google-chrome: drawer opens from the masthead, history renders with filed-as-folio indicators, a live reply files #895f448b onto the conversations shelf, Escape closes the drawer, reload persists (6 bubbles, 3 indicators), 0 non-WebGL console errors. Also fixed a boot crash-loop that Josh's 7131cce introduced (dropped panel_id/name from ModelCheckPanel's super().__init__) — restored in 8247cae; panels back to 25, health ok, 0 tracebacks. Repo = runtime = GitHub main at 8247cae. Next candidates: Librarian drawer fallback-openable (its wiring is still below the throw), F5 global search, F6 workshop, F7 day-book pulse digest, M3–M6; optional: 3D-mode UI confirm on Josh's GPU browser.
 
