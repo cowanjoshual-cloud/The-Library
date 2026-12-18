@@ -194,6 +194,8 @@ class Desk:
         return job
 
     def select(self):
+        print(f"[idle] select: now={time.time():.0f} next_idle={self.next_idle:.0f} "
+              f"interval={self.interval} accessed={self.user_accessed()} paused={self.pause_file.exists()}", flush=True)
         jobs = self.jobs()
         pending = [j for j in jobs if j.get("status") == QUEUED
                    and float(j.get("deadline", 0)) > time.time()]
