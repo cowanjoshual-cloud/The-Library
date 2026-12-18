@@ -440,6 +440,86 @@ setInterval(() => {
 let busy = false;
 let activeDoor = null;
 
+/* Chat-drawer wiring lives above the WebGL throw too (same pattern as the
+   mailbox), so the Jarvis desk drawer and its F4 "filed as folio" indicator
+   work in gallery-fallback mode. TDZ rules for this section: every helper the
+   handlers call is a hoisted function declaration, and every piece of state
+   they read (hovered/tooltip/voiceState/voiceSwitches) is declared here.
+   3D-only calls are guarded on `renderer` (goToPreset, openFolio, gallery
+   refresh below). */
+let hovered = null;
+const tooltip = $("#tooltip");
+const voiceState = {
+  sttOn: false,
+  ttsOn: false,
+  rec: null,
+  synth: typeof window !== "undefined" ? window.speechSynthesis : null,
+};
+const voiceSwitches = {};
+
+$("#openDeskBtn").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+  goToPreset("desk");
+  openChat();
+};
+$("#chatClose").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+$("#deskSttToggle").onclick = () => {
+  AudioFX.click();
+  toggleSTT();
+};
+$("#deskTtsToggle").onclick = () => {
+  AudioFX.click();
+  toggleTTS();
+};
+$("#chatMicBtn").onclick = () => {
+  AudioFX.click();
+  if (!voiceState.sttOn) toggleSTT();
+  else startListeningOnce();
+};
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeOverlays();
+  if ((e.key === "h" || e.key === "H") && !anyOverlayOpen() && document.activeElement?.tagName !== "INPUT") {
+    toggleDock();
+  }
+});
+$("#chatForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#chatInput");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  const log = $("#chatLog");
+  appendChatBubble(log, { role: "user", text });
+  const wait = appendChatBubble(log, { role: "assistant", sender: "Jarvis", text: "…routing via Google Free Smart Router." });
+  log.scrollTop = log.scrollHeight;
+  try {
+    const r = await postJSON("/api/jarvis/chat", { input: text, voice: voiceState.sttOn || voiceState.ttsOn });
+    if (r.router) updateRouterBar(r.router, r.routerDecision);
+    const reply = r.final_answer || r.reply || r.text || "";
+    wait.remove();
+    appendChatBubble(log, {
+      role: "assistant",
+      sender: "Jarvis",
+      text: reply,
+      model: r.model,
+      difficulty: r.difficulty,
+      toolActions: r.toolActions,
+      folio_id: r.folio_id,
+    });
+    speakText(reply);
+    if (renderer && Array.isArray(r.toolActions) && r.toolActions.some((a) => a.pendingVerificationId)) {
+      loadPanelsAndBuildGallery();
+    }
+  } catch (err) {
+    wait.firstChild.textContent = `(the desk crackles — ${err.message})`;
+  }
+  log.scrollTop = log.scrollHeight;
+});
+
 /* ------------------------------- three setup ------------------------------ */
 const stage = $("#stage");
 const fallbackEl = $("#stageFallback");
@@ -517,6 +597,9 @@ controls.addEventListener("start", () => {
 });
 
 function goToPreset(name, custom) {
+  // Gallery-fallback mode has no camera/controls/camTransition (all TDZ below
+  // the WebGL throw) — bail before touching them.
+  if (!renderer) return;
   const p = custom || CAM_PRESETS[name] || CAM_PRESETS.hall;
   camTransition = {
     t0: performance.now(),
@@ -1638,7 +1721,7 @@ for (let s = 0; s < 3; s++) {
 }
 
 // ---------- PHYSICAL 3D STT & TTS TOGGLE SWITCHES ON JARVIS'S DESK ----------
-const voiceSwitches = {};
+// (voiceSwitches itself is declared in the chat-wiring section above the throw)
 function makeDeskVoiceToggle(key, x, labelText, tipText) {
   const grp = new THREE.Group();
   grp.position.set(x, 1.45, 0.68);
@@ -2303,8 +2386,6 @@ const heartbeatPulseOrb = (() => {
 /* ------------------------------ interaction -------------------------------- */
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-let hovered = null;
-const tooltip = $("#tooltip");
 let lastMoveRaycast = 0;
 let downPos = { x: 0, y: 0 };
 
@@ -2606,19 +2687,9 @@ $("#prBack").onclick = () => {
   AudioFX.page();
   closeOverlays();
 };
-$("#chatClose").onclick = () => {
-  AudioFX.page();
-  closeOverlays();
-};
 $("#librarianClose").onclick = () => {
   AudioFX.page();
   closeOverlays();
-};
-$("#openDeskBtn").onclick = () => {
-  AudioFX.page();
-  closeOverlays();
-  goToPreset("desk");
-  openChat();
 };
 $("#openLibrarianBtn").onclick = () => {
   AudioFX.chime();
@@ -2640,13 +2711,6 @@ $("#jumpToJarvisBtn").onclick = () => {
   goToPreset("desk");
   openChat();
 };
-window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeOverlays();
-  if ((e.key === "h" || e.key === "H") && !anyOverlayOpen() && document.activeElement?.tagName !== "INPUT") {
-    toggleDock();
-  }
-});
-
 function toggleDock() {
   const wrap = $("#dockWrap");
   const btn = $("#dockToggle");
@@ -2664,13 +2728,7 @@ $("#dockMemories").onclick = () => {
 };
 
 /* ------------------------- STT / TTS VOICE CONTROLS ------------------------ */
-const voiceState = {
-  sttOn: false,
-  ttsOn: false,
-  rec: null,
-  synth: typeof window !== "undefined" ? window.speechSynthesis : null,
-};
-
+// (voiceState itself is declared in the chat-wiring section above the throw)
 function syncVoiceUI() {
   const sttText = voiceState.sttOn ? "STT · Voice In: ON" : "STT · Voice In: OFF";
   const ttsText = voiceState.ttsOn ? "TTS · Voice Out: ON" : "TTS · Voice Out: OFF";
@@ -2812,14 +2870,6 @@ function toggleTTS() {
   syncVoiceUI();
 }
 
-$("#deskSttToggle").onclick = () => {
-  AudioFX.click();
-  toggleSTT();
-};
-$("#deskTtsToggle").onclick = () => {
-  AudioFX.click();
-  toggleTTS();
-};
 $("#dockSttBtn").onclick = () => {
   AudioFX.click();
   toggleSTT();
@@ -2827,11 +2877,6 @@ $("#dockSttBtn").onclick = () => {
 $("#dockTtsBtn").onclick = () => {
   AudioFX.click();
   toggleTTS();
-};
-$("#chatMicBtn").onclick = () => {
-  AudioFX.click();
-  if (!voiceState.sttOn) toggleSTT();
-  else startListeningOnce();
 };
 syncVoiceUI();
 
@@ -3350,14 +3395,16 @@ function folioRef(folioId) {
 }
 
 function openFolio(folioId) {
-  try {
-    AudioFX.page();
-    openReading("conversations", folioRef(folioId));
-  } catch (e) {
-    // Fallback mode (no WebGL): the reading overlay needs the 3D state, so
-    // send the operator to the reading room instead.
+  AudioFX.page();
+  // Fallback mode (no WebGL): the reading overlay needs the 3D state and the
+  // `state` object below the throw, so send the operator to the reading room.
+  if (!renderer) {
     window.location.href = "/reading-room";
+    return;
   }
+  openReading("conversations", folioRef(folioId)).catch(() => {
+    window.location.href = "/reading-room";
+  });
 }
 
 async function openChat() {
@@ -3393,40 +3440,6 @@ async function openChat() {
   }
   $("#chatInput").focus();
 }
-
-$("#chatForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const input = $("#chatInput");
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = "";
-  const log = $("#chatLog");
-  appendChatBubble(log, { role: "user", text });
-  const wait = appendChatBubble(log, { role: "assistant", sender: "Jarvis", text: "…routing via Google Free Smart Router." });
-  log.scrollTop = log.scrollHeight;
-  try {
-    const r = await postJSON("/api/jarvis/chat", { input: text, voice: voiceState.sttOn || voiceState.ttsOn });
-    if (r.router) updateRouterBar(r.router, r.routerDecision);
-    const reply = r.final_answer || r.reply || r.text || "";
-    wait.remove();
-    appendChatBubble(log, {
-      role: "assistant",
-      sender: "Jarvis",
-      text: reply,
-      model: r.model,
-      difficulty: r.difficulty,
-      toolActions: r.toolActions,
-      folio_id: r.folio_id,
-    });
-    speakText(reply);
-    if (Array.isArray(r.toolActions) && r.toolActions.some((a) => a.pendingVerificationId)) {
-      loadPanelsAndBuildGallery();
-    }
-  } catch (err) {
-    wait.firstChild.textContent = `(the desk crackles — ${err.message})`;
-  }
-  log.scrollTop = log.scrollHeight;
-});
 
 /* ------------------------------- THE LIBRARIAN (SEPARATE CHAT & VERIFICATION) */
 async function populateLibrarianModelSelect(activeModel) {
