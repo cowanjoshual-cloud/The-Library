@@ -431,6 +431,11 @@ setInterval(() => {
   else refreshMailBadge();
 }, 20000);
 
+/* Door-tween state lives above the WebGL throw so closeOverlays() is safe
+   in gallery-fallback mode, where the 3D section never runs. */
+let busy = false;
+let activeDoor = null;
+
 /* ------------------------------- three setup ------------------------------ */
 const stage = $("#stage");
 const fallbackEl = $("#stageFallback");
@@ -2394,8 +2399,6 @@ function unhover(mesh) {
   m.emissiveIntensity = mesh.userData._emi;
 }
 
-let busy = false;
-let activeDoor = null;
 
 function enterPanelThroughDoor(data) {
   const refs = state.panelDoorMeshes.get(data.panelId);
