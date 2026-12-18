@@ -352,24 +352,28 @@ def _grounded_fallback(desk, text, collected=None):
     lines = ["My model is unreachable right now, so I read the stacks directly:"]
     if collected:
         lines.extend("Prior observation: " + c for c in collected[-2:])
+    # Balanced budget: a few shelf hits, then file paths, then recent work —
+    # each section gets room so none is clipped away by the others.
     try:
         q = text.strip()[:160]
         if q:
-            lines.append(_librarian_tool(desk, "library_search", {"q": q}))
+            lines.extend(_shelf_lines(q, per_shelf=2, max_lines=6))
     except Exception:
         pass
     try:
         words = [w for w in re.split(r"\W+", text.lower())
                  if len(w) >= 4 and w not in _SHELF_STOPWORDS]
         for w in sorted(dict.fromkeys(words), key=len, reverse=True)[:2]:
-            lines.append(_find_files(w, max_hits=8))
+            obs = _find_files(w, max_hits=6)
+            lines.extend(obs.splitlines()[:7])
     except Exception:
         pass
     try:
-        lines.append(_librarian_tool(desk, "recent_work", {}))
+        obs = _librarian_tool(desk, "recent_work", {})
+        lines.extend(obs.splitlines()[:8])
     except Exception:
         pass
-    return _clip("\n".join(lines), 2400)
+    return _clip("\n".join(lines), 3200)
 
 
 def _librarian_system():
