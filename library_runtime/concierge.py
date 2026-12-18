@@ -1,4 +1,5 @@
 """Jarvis answers directly unless the user explicitly assigns Librarian work."""
+import json
 import os
 import re
 import threading
@@ -82,6 +83,206 @@ def local_reply(desk, system, prompt, num_predict=500):
     return ""
 
 
+# --------------------------------------------------------------------------
+# The Librarian's hands (Josh, 2026-12-17: in office chat she could not find
+# the Library's work, files, or Unsloth history — her lane was a single
+# fire-and-forget completion, so the tool markup she emitted went nowhere and
+# her prompt carried zero library context). She now runs a real tool loop:
+# the model asks for a tool with a TOOL: line, the Library executes it
+# (shelf + memory search, recent work, guarded file access, the terminal
+# panel, panel status), and the observation returns into the conversation.
+# Deterministic, panel-backed, and honest: the trace records what ran.
+# --------------------------------------------------------------------------
+
+TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "150"))
+TOOL_MAX_ROUNDS = 2
+TOOL_OBS_CAP = 1400
+
+
+def _library_root():
+    return os.environ.get("LIBRARY_HOME") or str(Path(__file__).resolve().parents[1])
+
+
+def _guard_path(rel):
+    """Resolve a tool path under the library root or the user's home; refuse escapes."""
+    rel = str(rel or "").strip()
+    if not rel:
+        return None
+    p = Path(rel).expanduser() if rel.startswith("~") else Path(rel)
+    if not p.is_absolute():
+        p = Path(_library_root()) / p
+    full = os.path.realpath(p)
+    for r in (_library_root(), str(Path.home())):
+        rr = os.path.realpath(r)
+        if full == rr or full.startswith(rr + os.sep):
+            return full
+    return None
+
+
+def _clip(s, n=TOOL_OBS_CAP):
+    s = str(s)
+    return s if len(s) <= n else s[:n] + " …[truncated]"
+
+
+def _tool_from(name, arg):
+    args = {}
+    if isinstance(arg, dict):
+        args = arg
+    elif isinstance(arg, str):
+        s = arg.strip()
+        if s.startswith("{"):
+            try:
+                args = json.loads(s)
+            except Exception:
+                args = {}
+        elif s:
+            key = {"shell": "command", "read_file": "path", "list_dir": "path",
+                   "library_search": "q"}.get(name)
+            if key:
+                args = {key: s}
+    return {"name": name, "args": args}
+
+
+def _parse_tool_call(text):
+    """Lenient parse: 'TOOL: name {json}' anywhere in a line, JSON with a
+    tool/function key (nested braces included), or the model's leaked
+    'function=name' tool markup."""
+    if not text:
+        return None
+    for line in text.splitlines():
+        m = re.search(r"\bTOOL:\s*([a-z_]+)\s*(.*)", line, re.I)
+        if m:
+            return _tool_from(m.group(1).lower(), m.group(2))
+    # brace-matched JSON blocks containing a tool/function key
+    i = text.find("{")
+    while i != -1:
+        depth = 0
+        for j in range(i, len(text)):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    chunk = text[i:j + 1]
+                    if '"tool"' in chunk or '"function"' in chunk:
+                        try:
+                            d = json.loads(chunk)
+                            if isinstance(d, dict):
+                                name = str(d.get("tool") or d.get("function") or "").lower()
+                                if name:
+                                    return _tool_from(name, d.get("args") or d.get("arguments") or {})
+                        except Exception:
+                            pass
+                    break
+        i = text.find("{", i + 1)
+    m = re.search(r"function\s*=\s*([a-z_]+)", text, re.I)
+    if m:
+        return _tool_from(m.group(1).lower(), "")
+    return None
+
+
+def _librarian_tool(desk, name, args):
+    """Execute one librarian tool; returns an observation string. Never raises."""
+    try:
+        lib = getattr(desk, "lib", None)
+        if name == "library_search":
+            q = str(args.get("q") or args.get("query") or "").strip()
+            if not q:
+                return "library_search needs a q."
+            lines = []
+            try:
+                from .shelf_api import search_all
+                res = search_all(_library_root(), q, per_shelf=3)
+                for r in res.get("results", []):
+                    for m in r.get("matches", [])[:2]:
+                        cite = m.get("match_citation") or m.get("citation") or ""
+                        lines.append(f"[{r.get('shelf_name')}] {m.get('title', '?')} — {cite}")
+            except Exception as e:
+                lines.append(f"(shelf search unavailable: {e})")
+            try:
+                mem = getattr(lib, "memory", None)
+                if mem is not None:
+                    for h in mem.recall(q, top_k=3):
+                        lines.append(f"[memory] {h.get('title') or h.get('id')}")
+            except Exception:
+                pass
+            return _clip(f"Search '{q}' across shelves + memory:\n" + ("\n".join(lines) or "(no matches)"))
+        if name == "recent_work":
+            lines = []
+            try:
+                storage = getattr(getattr(lib, "memory", None), "storage_dir", None) \
+                    or os.path.join(_library_root(), "library")
+                edir = os.path.join(storage, "entries")
+                if os.path.isdir(edir):
+                    files = sorted((Path(edir).glob("*.md")), key=lambda p: p.stat().st_mtime, reverse=True)
+                    lines.append("Recent folios (library/entries):")
+                    lines += [f.name for f in files[:8]]
+                ldir = os.path.join(storage, "letters")
+                if os.path.isdir(ldir):
+                    files = sorted(Path(ldir).iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
+                    lines.append("Recent letters:")
+                    lines += [f.name for f in files[:4]]
+            except Exception as e:
+                lines.append(f"(could not read: {e})")
+            return _clip("\n".join(lines) or "(nothing found)")
+        if name in ("list_dir", "read_file"):
+            path = _guard_path(args.get("path") or args.get("file") or ".")
+            if not path:
+                return "path must be under the library root or the home directory."
+            if name == "list_dir":
+                p = Path(path)
+                if not p.is_dir():
+                    return f"{path} is not a directory."
+                names = [e.name + ("/" if e.is_dir() else "") for e in sorted(p.iterdir(), key=lambda e: e.name)]
+                return _clip(f"{path}:\n" + "\n".join(names[:80]))
+            if not Path(path).is_file():
+                return f"{path} is not a file."
+            return _clip(f"--- {path} ---\n" + Path(path).read_text(errors="replace")[:4000], 4000)
+        if name == "shell":
+            cmd = str(args.get("command") or args.get("cmd") or "").strip()
+            if not cmd:
+                return "shell needs a command, e.g. {\"command\": \"ls loras\"}."
+            reg = getattr(lib, "panel_registry", None)
+            panel = reg.get("terminal") if reg else None
+            if panel is None:
+                return "terminal panel unavailable."
+            res = panel.execute({"command": cmd, "timeout": 30})
+            out = (res.get("data") or {}).get("result") or res.get("error") or str(res)
+            return _clip(f"$ {cmd}\n{out}")
+        if name == "panel_status":
+            reg = getattr(lib, "panel_registry", None)
+            if reg is None:
+                return "panel registry unavailable."
+            rows = [f"{p.get('id')}: {p.get('name')}" for p in reg.list_panels()]
+            return _clip("Panels:\n" + "\n".join(rows))
+        return (f"Unknown tool '{name}'. Tools: library_search, recent_work, "
+                "list_dir, read_file, shell, panel_status.")
+    except Exception as e:
+        return f"tool error: {e}"
+
+
+def _grounded_fallback(desk, text, collected=None):
+    """Model unreachable: answer from the Library's own records instead of stalling.
+
+    Josh asked for library work/files while Studio was down — a degraded turn
+    should still hand him what the stacks actually hold, honestly labelled.
+    """
+    lines = ["My model is unreachable right now, so I read the stacks directly:"]
+    if collected:
+        lines.extend("Prior observation: " + c for c in collected[-2:])
+    try:
+        q = " ".join(w for w in re.split(r"\W+", text.lower()) if len(w) > 3)[:120]
+        if q:
+            lines.append(_librarian_tool(desk, "library_search", {"q": q}))
+    except Exception:
+        pass
+    try:
+        lines.append(_librarian_tool(desk, "recent_work", {}))
+    except Exception:
+        pass
+    return _clip("\n".join(lines), 1600)
+
+
 def _librarian_system():
     from pathlib import Path
     from .clock import now_line
@@ -95,7 +296,25 @@ def _librarian_system():
             encoding="utf-8").strip()
     except OSError:
         soul = ""
-    return base + "\n\n## Clock\n" + now_line() + ("\n\n## Your identity\n" + soul if soul else "")
+    hands = (
+        "\n\n## Where things live\n"
+        f"- Library root: {_library_root()} — EVOLUTION.md is the standing brief and log.\n"
+        "- Memory folios: library/entries/ · letters: library/letters/ · chat history: library/chat_history.json\n"
+        "- Trained LoRAs: loras/ (datasets, weights)\n"
+        "- Unsloth Studio data: ~/.unsloth (sessions and logs — use the shell tool)\n"
+        "\n## Your hands (tools)\n"
+        "You can act in the Library. When you need to look something up, reply with ONE line and nothing else:\n"
+        'TOOL: library_search {"q": "unsloth history"}\n'
+        "TOOL: recent_work {}\n"
+        'TOOL: list_dir {"path": "loras"}\n'
+        'TOOL: read_file {"path": "EVOLUTION.md"}\n'
+        'TOOL: shell {"command": "ls loras"}\n'
+        "TOOL: panel_status {}\n"
+        "You will receive an OBSERVATION line with the real result. Keep using tools until you "
+        "can answer, then answer plainly with no TOOL line. At most two tool rounds per question. "
+        "Never invent file contents or history — if the tools show nothing, say so."
+    )
+    return base + "\n\n## Clock\n" + now_line() + ("\n\n## Your identity\n" + soul if soul else "") + hands
 
 
 HISTORY = defaultdict(lambda: deque(maxlen=4))
@@ -252,22 +471,40 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
         if not text:
             return {"final_answer": "What have you brought me?"}
         folio_id = None
+        tools_run = []
         with LOCK:
             prior = "\n".join(HISTORY["librarian"])
             prompt = (prior + "\n" if prior else "") + "User: " + text
             system = _librarian_system()
-            answer = local_reply(desk, system, prompt)
-            if not answer:
-                # Studio is often briefly busy (model swap, background
-                # download); one retry before degrading so a momentary
-                # hiccup never decides she is unreachable.
-                time.sleep(1.0)
-                answer = local_reply(desk, system, prompt)
+            convo = prompt
+            collected = []
+            answer = ""
+            deadline = time.time() + TOOL_BUDGET_S
+            rounds = 0
+            while rounds <= TOOL_MAX_ROUNDS and time.time() < deadline:
+                answer = local_reply(desk, system, convo)
+                if not answer:
+                    # Studio is often briefly busy (model swap, background
+                    # download); one retry before degrading so a momentary
+                    # hiccup never decides she is unreachable.
+                    time.sleep(1.0)
+                    answer = local_reply(desk, system, convo)
+                    if not answer:
+                        break
+                call = _parse_tool_call(answer)
+                if not call:
+                    break
+                obs = _librarian_tool(desk, call["name"], call["args"])
+                tools_run.append(call["name"])
+                collected.append(obs)
+                convo += ("\nASSISTANT: " + answer.strip()[:300]
+                          + "\nOBSERVATION: " + obs
+                          + "\n(Continue: use another tool if needed, or answer plainly.)")
+                rounds += 1
             degraded = not answer
             if degraded:
                 _note_model_error(desk, "librarian chat degraded")
-                answer = ("I couldn't reach my model just now, so I can't "
-                          "answer this moment — try me again shortly.")
+                answer = _grounded_fallback(desk, text, collected)
             HISTORY["librarian"].extend(("User: " + text[:400],
                                          "Librarian: " + answer[:400]))
             folio_id = _remember(desk, "librarian", text, answer, degraded=degraded)
@@ -275,15 +512,21 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
         # Honesty rule: the trace must not claim a real answer when the
         # model never produced one — a fallback reported as "answered
         # directly (local model)" is the library lying to itself.
-        explanation = ("The local model did not answer after two tries; the "
-                       "Librarian's fallback was recorded as degraded."
-                       if degraded else
-                       "The Librarian answered directly in her office chat (local model).")
+        if degraded:
+            explanation = ("The local model did not answer; the fallback was "
+                           "grounded in the Library's own records."
+                           + (f" Tools already run: {', '.join(tools_run)}." if tools_run else ""))
+        elif tools_run:
+            explanation = ("The Librarian answered directly (local model) after "
+                           "running: " + ", ".join(tools_run) + ".")
+        else:
+            explanation = "The Librarian answered directly in her office chat (local model)."
         return {"final_answer": answer,
                 "folio_id": folio_id,
                 "panel_trace": [_trace("librarian", "chat", explanation,
                                        {"answer": answer[:400],
-                                        "degraded": degraded}, {"input": text})]}
+                                        "degraded": degraded,
+                                        "tools_run": tools_run}, {"input": text})]}
     work, text, chat_only = request_mode(text.strip(), force)
     if not text:
         return {"final_answer": "What should the Librarian work on?" if work
