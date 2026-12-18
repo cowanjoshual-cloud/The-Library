@@ -104,6 +104,7 @@ class ExpeditionPanel(BasePanel):
     def _recent_log(self, root: str, limit: int) -> list:
         from pathlib import Path
         import json
+        from library_runtime import expedition
         try:
             lines = (Path(root) / expedition.STATE_DIRNAME / expedition.LOG_FILE).read_text(
                 encoding="utf-8").splitlines()[-limit:]
