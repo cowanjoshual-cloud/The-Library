@@ -134,8 +134,17 @@ writes, and upgrades that compound.
   non-WebGL console errors. Librarian drawer + Setup button fallback-openable
   in L-33 (224eeac): browser round-trip through the moved form handler filed
   "filed as folio #313b43cd" (l33_librarian_roundtrip.png).)
-- [ ] **F5 — Global search.** One search box (press `/` in the scene) across
+- [x] **F5 — Global search.** One search box (press `/` in the scene) across
   all nine shelves, results as book pages in the reading area.
+  (Shipped L-34 / 3923493: `GET /api/search?q=` fans out to all nine shelves
+  in parallel (ThreadPoolExecutor, 10 matches/shelf cap, each match tagged
+  with shelf id+label); `/` opens the "Search the Stacks" card; results render
+  as book pages in the reading area with shelf tags, clicking one opens that
+  volume. Fallback-safe: `state` hoisted above the WebGL throw + shelf metadata
+  seeded in gallery mode, so the whole reading area — and F4's folio indicators
+  via openFolio, which no longer redirects to /reading-room — work without
+  WebGL. Verified headless: 11 tagged matches for "mailbox", folio page opens,
+  chat indicator opens the book in fallback, 0 non-WebGL errors.)
 - [ ] **F6 — Workshop inside the library.** Add/edit panels from a panel room
   (the room *is* the panel's control surface); remove panel = door closes.
 - [ ] **F7 — Day-book pulse digest.** The day-book compiler reads the day's
@@ -215,6 +224,8 @@ Deferred (deliberate, with reasons):
   A11/F-work so diffs stay reviewable.
 
 ## Log
+
+- 2026-12-17 19:52 — L-34 — F5 shipped: global search across all nine shelves (`/api/search` parallel fan-out, 3923493). `/` opens the Search-the-Stacks card; results render as shelf-tagged book pages in the reading area; clicking one opens that volume. `state` hoisted above the WebGL throw + shelf metadata seeded in gallery mode makes the whole reading area fallback-safe — openFolio (F4 indicators) now opens the book in every mode instead of redirecting to /reading-room. Verified headless (gallery-fallback): 11 matches for "mailbox" across 3 shelves with tags, folio page renders (157k chars), Escape closes, chat folio indicator opens the reading overlay on `/`, 0 non-WebGL page errors; `/api/search` live-checked (400 without q). Screenshots: l34_search_results.png, l34_result_opened.png, l34_folio_indicator_fallback.png. Next: F6 workshop, F7 day-book pulse digest, M3–M6; X5 awaits Studio.
 
 - 2026-12-17 19:44 — L-33 — Librarian drawer + Setup button fallback-openable (224eeac): wiring moved above the WebGL throw (pure DOM/fetch handlers; camera jump renderer-guarded). Headless proof in gallery-fallback: drawer opens from the masthead, history + verification queue render, jumpToJarvis/Escape work, setup wizard opens ("Welcome to The Library") and closes, 0 non-WebGL errors. Browser round-trip through the moved form handler: reply filed with "filed as folio #313b43cd" (l33_librarian_roundtrip.png). Mid-run discovery → shipped: Studio's /v1 lane stalls (300s+ holds, 499; llama-server healthy — its own agent session monopolises the single slot; Hermes hit the same wall). `local_reply` capped 60s/attempt (13ae0af): live degrade proven in 2m08s with an honest trace, folio filed on the conversations shelf, persisted to chat_history.json["librarian"]. Jarvis Google lane unaffected (9.5s answer). External restart at 19:40:37 (not mine); current instance healthy (25 panels, 102 entries). Repo = runtime = GitHub main. Next: F5 global search (X5 waits on Studio).
 
