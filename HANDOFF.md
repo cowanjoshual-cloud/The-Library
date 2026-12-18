@@ -1,5 +1,5 @@
 
-> **STATE NOTE (2026-12-18 ~11:05):** Library is PAUSED at Josh's request (idle.paused exists; /api/jarvis/idle paused=true) and stays paused until the work is finished. Service is up and healthy; repo = runtime = GitHub main at 048d5a8 (M4 shipped). Next backlog: M5 page turns, M6 scene sounds; X5 awaits Studio restart by Josh.
+> **STATE NOTE (2026-12-18 ~15:20):** Library is RUNNING and ON ITS OWN (idle.paused removed via /api/jarvis/idle; expeditions drive the worker). Repo = runtime = GitHub main at the L-45 docs commit. Expedition engine shipped and live: 12 projects (agent-harvested), steps executing across agents/models/librarian lanes, digest artifacts + letters to Josh. Next backlog: M5 page turns, M6 scene sounds; X5 awaits Studio restart by Josh; home-laptop hermes port dark at probe time (discovery will find it when reachable).
 Handoff — The Library project (as of 2026-12-18 09:45)
 
 You're continuing work on The Library (Josh's AI librarian desk, repo cowanjoshual-cloud/The-Library).
@@ -31,8 +31,11 @@ Verification commands (run after any change):
 
 Immediate next check (time-sensitive): the next idle dispatch is due ~10:27 (3600s rate limit from the 09:27 brief job). When it runs, verify under the restored env (AUDIT=1): the idle job dispatches and completes despite audit passes, its result shows useful:True + artifact, and no duplicate brief is filed when substance is unchanged. Audit passes now run in bounded windows (4 models max per pass, 45s cap each, yield when idle is due); remaining ~11 candidate models get tested across passes (~8min apart) — that is expected, not starvation.
 
+Expeditions (L-45, 2026-12-18): `library_runtime/fleet.py` + `library_runtime/expedition.py` + `library_parts/panel_expedition.py` + queue driver. Worker runs bounded cycles when idle (preempt audits/idle-creation, user jobs outrank). State: `library/expedition/state.json`, log `log.jsonl`, digests in `library/idle_artifacts/expedition-*.md`. Panel actions: status/fleet/seed/ideas/decompose/advance via POST /api/panel/expedition/run. Knobs: LIBRARY_EXPEDITION_INTERVAL_S (1800), LIBRARY_EXPEDITION_CYCLE_CAP_S (300), LIBRARY_EXPEDITION_DECOMPOSE_TIMEOUT_S (60), LIBRARY_FLEET_TTL_S (300), LIBRARY_HERMES_HOME/API_KEY.
+
 Remaining backlog / loose ends:
-- X5 (environmental): Studio /v1 lane stall — awaits Studio restart by Josh. Librarian lane degrades honestly (~2min, LIBRARY_LOCAL_REPLY_TIMEOUT_S=60).
+- X5 (environmental): Studio /v1 lane stall — awaits Studio restart by Josh. Bounded model calls keep expeditions honest while it stalls (template steps, pending steps).
+- Home-laptop hermes gateway dark on ports 8377/9119/8642 at probe time (ping works); agent harvest currently rides the local p920 agent only. Librarian lane degrades honestly (~2min, LIBRARY_LOCAL_REPLY_TIMEOUT_S=60).
 - M3-M6 (magic/feel): chalk-writing blackboard, figures breathe, page turns, scene sounds.
 - Optional observability: day-books or the model-check panel could show measure-cap timeouts (they land in catalog errors rows).
 
