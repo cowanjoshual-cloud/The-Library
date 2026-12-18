@@ -494,6 +494,57 @@ def collect_verification(root: str) -> list[Rec]:
 
 
 # --------------------------------------------------------------------------
+# pulse (F7)
+# --------------------------------------------------------------------------
+
+
+def pulse_periods(root: str, day: str) -> list[dict]:
+    """F7 — group one day's heartbeat beats into per-state periods.
+
+    Reads ``library/heartbeat.jsonl`` (the beat log the pulse thread appends).
+    Consecutive beats sharing a ``committed_state`` form one period. Each
+    period carries start/end clock times, the state, beat count and the
+    1-based line numbers of its first/last beat so day pages can cite the
+    beat log the same way other sections cite their sources.
+
+    Deterministic: record data only, no wall clock.
+    """
+    path = os.path.join(root, "library", "heartbeat.jsonl")
+    if not os.path.isfile(path):
+        return []
+    beats: list[tuple] = []
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for lineno, line in enumerate(fh, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    b = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                ts = str(b.get("ts") or "")
+                if not ts.startswith(day):
+                    continue
+                state = str(b.get("committed_state") or b.get("state") or "unknown")
+                beats.append((ts[11:19], state, lineno, b.get("beat")))
+    except OSError:
+        return []
+    beats.sort(key=lambda x: x[0])
+    periods: list[dict] = []
+    for ts, state, lineno, beat in beats:
+        if periods and periods[-1]["state"] == state:
+            p = periods[-1]
+            p["end"] = ts
+            p["beats"] += 1
+            p["last_line"] = lineno
+        else:
+            periods.append({"start": ts, "end": ts, "state": state,
+                            "beats": 1, "first_line": lineno, "last_line": lineno})
+    return periods
+
+
+# --------------------------------------------------------------------------
 # page renderers
 # --------------------------------------------------------------------------
 
@@ -521,6 +572,24 @@ def render_day(day: str, recs: list[Rec], dossiers: list[Dossier], root: str) ->
     out.append("")
     out.append("Compiled by `library_runtime/shelves.py` — every line cites its source record.")
     out.append("")
+
+    # -- pulse (F7: the day-books narrate the librarian's pulse) -----------
+    periods = pulse_periods(root, day)
+    if periods:
+        out.append("## Pulse")
+        out.append("")
+        out.append("The librarian's heartbeat for this day — one line per state period,")
+        out.append("narrated from the beat log. Jobs counted inside each period's window.")
+        out.append("")
+        for p in periods:
+            n_jobs = sum(1 for r in jobs
+                         if p["start"][:5] <= r.time[:5] <= p["end"][:5])
+            job_s = f"{n_jobs} job(s)" if n_jobs else "no jobs"
+            beat_s = (f"{p['beats']} beat(s), beats "
+                      f"{p['first_line']}–{p['last_line']} of the log")
+            out.append(f"- {p['start'][:5]}–{p['end'][:5]} **{p['state']}** — {job_s} · "
+                       f"{beat_s} ↪ library/heartbeat.jsonl#L{p['first_line']}")
+        out.append("")
 
     # -- tasks -------------------------------------------------------------
     task_recs = [r for r in jobs]
