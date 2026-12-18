@@ -555,6 +555,35 @@ def search_shelf(root: str, shelf_id: str, query: str,
             "pages": pages, "limit": limit, "matches": matches[start:start + limit]}
 
 
+GLOBAL_SEARCH_PER_SHELF = 10
+
+
+def search_all(root: str, query: str, per_shelf: int = GLOBAL_SEARCH_PER_SHELF) -> dict:
+    """F5 — one query across every shelf, fanned out in parallel.
+
+    Each shelf contributes up to ``per_shelf`` matches (tagged with its id
+    and label so the reading area can open the volume in the right place).
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(d: ShelfDef) -> dict:
+        try:
+            r = search_shelf(root, d.id, query, page=1, limit=per_shelf)
+        except Exception:
+            return {"shelf": d.id, "shelf_name": d.label, "total": 0, "matches": []}
+        matches = [dict(m, shelf=d.id, shelf_name=d.label) for m in r.get("matches", [])]
+        return {"shelf": d.id, "shelf_name": d.label, "total": r.get("total", 0),
+                "matches": matches}
+
+    with ThreadPoolExecutor(max_workers=len(SHELF_DEFS)) as ex:
+        results = list(ex.map(run, SHELF_DEFS))
+    return {
+        "query": query,
+        "total": sum(r["total"] for r in results),
+        "results": results,
+    }
+
+
 # --------------------------------------------------------------------------
 # source fetch (the magic book's file manager)
 # --------------------------------------------------------------------------
@@ -732,6 +761,13 @@ def make_shelf_router(root: str) -> APIRouter:
         if not q.strip():
             return JSONResponse({"error": "search needs ?q="}, 400)
         return search_shelf(root, shelf_id, q, page=page, limit=limit)
+
+    @router.get("/api/search")
+    def global_search(q: str = ""):
+        # F5 — one search box across all nine shelves.
+        if not q.strip():
+            return JSONResponse({"error": "search needs ?q="}, 400)
+        return search_all(root, q)
 
     @router.get("/api/shelves/{shelf_id}/source")
     def shelf_source(shelf_id: str, path: str = "",

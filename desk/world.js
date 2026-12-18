@@ -457,6 +457,28 @@ const voiceState = {
 };
 const voiceSwitches = {};
 
+// F5: the reading-area state must exist above the WebGL throw so the global
+// search results — and every reading overlay — work in gallery-fallback
+// mode. Pure data, no 3D references.
+const state = {
+  shelves: [],
+  panels: [],
+  memories: [],
+  shelf: null,
+  shelfPage: 1,
+  shelfPages: 1,
+  shelfQuery: "",
+  activeEntries: [],
+  activeEntryIdx: 0,
+  activeSourcePath: "",
+  folioRequest: 0,
+  panelId: null,
+  bbEvents: [],
+  bbIndex: 0,
+  livePanelState: {},   // F1: live state from _state.json per panel
+  panelDoorMeshes: new Map(), // F1: panelId -> { door, plate, stateDot }
+};
+
 $("#openDeskBtn").onclick = () => {
   AudioFX.page();
   closeOverlays();
@@ -484,6 +506,14 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeOverlays();
   if ((e.key === "h" || e.key === "H") && !anyOverlayOpen() && document.activeElement?.tagName !== "INPUT") {
     toggleDock();
+  }
+  // F5: "/" opens the global search across all nine shelves.
+  if (e.key === "/" && !anyOverlayOpen() &&
+      !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
+    e.preventDefault();
+    $("#globalSearch").classList.add("on");
+    document.body.classList.add("overlay-open");
+    $("#globalSearchInput").focus();
   }
 });
 $("#chatForm").addEventListener("submit", async (e) => {
@@ -586,6 +616,77 @@ $("#librarianForm").addEventListener("submit", async (e) => {
   log.scrollTop = log.scrollHeight;
 });
 
+/* F5 — global search: one box across all nine shelves. The overlay and its
+   wiring live above the WebGL throw; results render as book pages in the
+   reading area (openGlobalSearch), which is fallback-safe now that `state`
+   is declared above the throw. */
+$("#globalSearchClose").onclick = () => {
+  AudioFX.page();
+  closeOverlays();
+};
+$("#globalSearchForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("#globalSearchInput").value.trim();
+  if (!q) return;
+  closeOverlays();
+  openGlobalSearch(q);
+});
+
+async function openGlobalSearch(query) {
+  clearHoverTip();
+  state.shelf = { id: "__search__", name: "All shelves" };
+  state.shelfQuery = query;
+  state.shelfPage = 1;
+  $("#shelfSearch").value = "";
+  $("#readingShelfLabel").textContent = "ALL SHELVES";
+  $("#readingTitle").textContent = `Search: ${query}`;
+  $("#readingDesc").textContent = "One query run across every shelf on the stacks.";
+  $("#reading").classList.add("on");
+  document.body.classList.add("overlay-open");
+  AudioFX.startFire();
+  $("#pagePrev").style.visibility = "hidden";
+  $("#pageNext").style.visibility = "hidden";
+  $("#pageInfo").textContent = "reading the stacks…";
+  const list = $("#readingList");
+  list.innerHTML = '<div class="ob-toc-item"><b>Reading the stacks for your query…</b></div>';
+  try {
+    const d = await getJSON(`/api/search?q=${encodeURIComponent(query)}`);
+    const matches = (d.results || []).flatMap((r) => r.matches || []);
+    state.activeEntries = matches;
+    state.activeEntryIdx = -1;
+    const total = d.total ?? matches.length;
+    $("#pageInfo").textContent = `${total} match${total === 1 ? "" : "es"} across all shelves`;
+    list.innerHTML = "";
+    if (!matches.length) {
+      list.innerHTML = '<div class="ob-toc-item"><b>Nothing on the stacks answers that query.</b></div>';
+      $("#obActiveTitle").textContent = "Blank Folio";
+      $("#obActiveDate").textContent = "";
+      $("#obActiveMeta").textContent = "";
+      $("#obActiveSummary").textContent = "No volume on any shelf carries this word.";
+      $("#obSourceControls").hidden = true;
+      $("#obActiveBody").textContent = "";
+      state.folioRequest += 1;
+      return;
+    }
+    matches.forEach((m, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ob-toc-item";
+      const when = folioDate(m);
+      btn.innerHTML =
+        `<small class="search-shelf-tag">${esc(m.shelf_name || m.shelf)}</small>` +
+        `<b>${esc(folioTitle(m))}</b>` + (when ? `<small>${esc(when)}</small>` : "");
+      btn.onclick = () => {
+        AudioFX.page();
+        selectBookInSpread(idx, m.shelf);
+      };
+      list.appendChild(btn);
+    });
+  } catch (e) {
+    list.innerHTML = `<div class="ob-toc-item"><b>The stacks could not be read</b><small>${esc(e.message)}</small></div>`;
+  }
+}
+
 /* ------------------------------- three setup ------------------------------ */
 const stage = $("#stage");
 const fallbackEl = $("#stageFallback");
@@ -602,6 +703,12 @@ try {
 
 if (!renderer) {
   if (fallbackEl) fallbackEl.hidden = false;
+  // F5: the reading area and global search need shelf metadata even without
+  // WebGL, so seed state.shelves here (fire-and-forget; shelfMeta degrades
+  // to the shelf id if this fails).
+  getJSON("/api/shelves")
+    .then((d) => { state.shelves = d.shelves || d || []; })
+    .catch(() => {});
   throw new Error("WebGL unavailable — showing illustrated gallery view");
 }
 
@@ -2657,7 +2764,7 @@ renderer.domElement.addEventListener("click", (e) => {
 });
 
 function anyOverlayOpen() {
-  return ["#reading", "#panelRoom", "#chat", "#librarianChat", "#mailbox"].some((s) => $(s)?.classList.contains("on"));
+  return ["#reading", "#panelRoom", "#chat", "#librarianChat", "#mailbox", "#globalSearch"].some((s) => $(s)?.classList.contains("on"));
 }
 
 /* --------------------- BOOK FLIGHT -> SEATED READING CHAIR ----------------- */
@@ -2923,24 +3030,8 @@ $("#dockTtsBtn").onclick = () => {
 syncVoiceUI();
 
 /* ===================== SHELVES & SEATED OPEN BOOK VIEW ==================== */
-const state = {
-  shelves: [],
-  panels: [],
-  memories: [],
-  shelf: null,
-  shelfPage: 1,
-  shelfPages: 1,
-  shelfQuery: "",
-  activeEntries: [],
-  activeEntryIdx: 0,
-  activeSourcePath: "",
-  folioRequest: 0,
-  panelId: null,
-  bbEvents: [],
-  bbIndex: 0,
-  livePanelState: {},   // F1: live state from _state.json per panel
-  panelDoorMeshes: new Map(), // F1: panelId -> { door, plate, stateDot }
-};
+// (state itself is declared in the chat-wiring block above the WebGL throw,
+//  so the reading area and global search work in gallery-fallback mode)
 
 async function fetchShelfVolumes(shelf) {
   // The API permits 200 records per page. Follow every page so a large real
@@ -2974,7 +3065,7 @@ async function loadShelvesAndPopulateBooks() {
         }
       })
     );
-    buildFirstFloorStacks(bundles);
+    if (renderer) buildFirstFloorStacks(bundles);
   } catch (e) {
     console.warn("shelves", e);
   }
@@ -3149,8 +3240,14 @@ $("#pageNext").onclick = () => {
   loadShelf(state.shelf.id);
 };
 $("#shelfSearchBtn").onclick = () => {
+  const q = $("#shelfSearch").value.trim();
+  // Global-search mode: re-run the all-shelves query instead of the shelf 404.
+  if (state.shelf?.id === "__search__") {
+    openGlobalSearch(q || state.shelfQuery);
+    return;
+  }
   state.shelfPage = 1;
-  loadShelf(state.shelf.id, $("#shelfSearch").value.trim());
+  loadShelf(state.shelf.id, q);
 };
 $("#shelfSearch").addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("#shelfSearchBtn").click();
@@ -3438,12 +3535,9 @@ function folioRef(folioId) {
 
 function openFolio(folioId) {
   AudioFX.page();
-  // Fallback mode (no WebGL): the reading overlay needs the 3D state and the
-  // `state` object below the throw, so send the operator to the reading room.
-  if (!renderer) {
-    window.location.href = "/reading-room";
-    return;
-  }
+  // The reading overlay is fallback-safe (state is declared above the throw),
+  // so folio indicators open the book in every mode; the reading room is the
+  // last resort if the overlay itself fails.
   openReading("conversations", folioRef(folioId)).catch(() => {
     window.location.href = "/reading-room";
   });

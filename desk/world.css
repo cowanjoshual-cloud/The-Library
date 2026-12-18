@@ -230,6 +230,15 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 /* ---------- JARVIS CONCIERGE DESK ---------- */
 #chat{background:rgba(6,4,10,.68)}
 .concierge{width:min(740px,92vw);max-height:80vh;display:flex;flex-direction:column;background:var(--panel-bg);border:1px solid var(--panel-line);border-radius:8px;box-shadow:var(--shadow);overflow:hidden}
+
+/* ---------- F5 GLOBAL SEARCH CARD ---------- */
+.search-card{width:min(560px,92vw);background:var(--panel-bg);border:1px solid var(--panel-line);border-radius:8px;box-shadow:var(--shadow);padding:22px 24px}
+.search-card h2{font-family:var(--plate);font-size:17px;letter-spacing:.1em;color:var(--brass)}
+.search-card p{font-size:13px;font-style:italic;opacity:.8;margin:4px 0 14px}
+.search-form{display:flex;gap:8px}
+.search-form input{flex:1;min-width:0;font-family:inherit;font-size:14px;color:var(--cream);background:rgba(0,0,0,.25);border:1px solid var(--panel-line);border-radius:4px;padding:9px 12px}
+.search-form input:focus{outline:none;border-color:var(--brass)}
+.search-shelf-tag{display:block;color:var(--brass);font-size:10px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:2px}
 .con-head{padding:16px 20px;border-bottom:1px solid rgba(201,162,77,.25);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .con-head h2{font-family:var(--plate);font-size:18px;letter-spacing:.1em;color:var(--brass)}
 .con-head p{font-size:14px;font-style:italic;opacity:.82;margin-top:2px}
