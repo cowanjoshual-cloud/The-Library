@@ -3388,14 +3388,25 @@ async function selectBookInSpread(idx, shelfId, sourcePath = null) {
   }
 }
 
+// M5: Page turns — the left page physically flips when the pager is used.
+function turnPage(dir) {
+  const page = document.querySelector("#reading .ob-page-left");
+  if (!page || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  page.classList.remove("turn-next", "turn-prev");
+  void page.offsetWidth; // restart the animation
+  page.classList.add(dir === "next" ? "turn-next" : "turn-prev");
+  setTimeout(() => page.classList.remove("turn-next", "turn-prev"), 550);
+}
 $("#pagePrev").onclick = () => {
   AudioFX.page();
   state.shelfPage = Math.max(1, state.shelfPage - 1);
+  turnPage("prev");
   loadShelf(state.shelf.id);
 };
 $("#pageNext").onclick = () => {
   AudioFX.page();
   state.shelfPage = Math.min(state.shelfPages, state.shelfPage + 1);
+  turnPage("next");
   loadShelf(state.shelf.id);
 };
 $("#shelfSearchBtn").onclick = () => {

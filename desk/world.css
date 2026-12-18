@@ -103,6 +103,17 @@ body.overlay-open .dock-wrap{opacity:0;pointer-events:none;transform:translateX(
 
 .ob-page-right{position:relative}
 .ob-page-right>*:not(.ob-folio-emblem){position:relative;z-index:1}
+
+/* M5: Page turns — opening the book and turning pages feel physical. */
+.open-book-spread{perspective:1400px}
+#reading.on .open-book-shell{animation:obBookOpen .55s cubic-bezier(.2,.7,.3,1)}
+@keyframes obBookOpen{0%{transform:scale(.965) rotateX(3deg);opacity:.35}100%{transform:none;opacity:1}}
+.ob-page.turn-next,.ob-page.turn-prev{animation-duration:.5s;animation-timing-function:ease;transform-origin:right center}
+.ob-page.turn-next{animation-name:obTurnNext}
+.ob-page.turn-prev{animation-name:obTurnPrev}
+@keyframes obTurnNext{0%{transform:rotateY(0)}40%{transform:rotateY(-58deg);filter:brightness(.92)}100%{transform:rotateY(0)}}
+@keyframes obTurnPrev{0%{transform:rotateY(0)}40%{transform:rotateY(58deg);filter:brightness(.92)}100%{transform:rotateY(0)}}
+@media (prefers-reduced-motion:reduce){#reading.on .open-book-shell,.ob-page.turn-next,.ob-page.turn-prev{animation:none}}
 .ob-folio-emblem{position:absolute;right:18px;bottom:14px;width:142px;height:142px;opacity:.11;pointer-events:none;z-index:0}
 .ob-folio-emblem img{display:block;width:100%;height:100%}
 #obActiveTitle{font-family:var(--fell);font-size:23px;line-height:1.08;letter-spacing:0;color:#4b2316;text-wrap:pretty}
