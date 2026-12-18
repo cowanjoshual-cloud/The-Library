@@ -14,8 +14,11 @@ A11 (2026-12-17): idle initiative must EARN its folio:
 - Agenda returns "" when ledger has no real material → queue.select stays silent
 """
 from datetime import date, datetime
+import glob
+import json
 import logging
 import os
+import re
 import time
 
 log = logging.getLogger(__name__)
@@ -231,6 +234,295 @@ def agenda(lib, previous):
             "Preserve personal files, unrelated work and power settings. Test code changes before "
             "adopting them. Document failures honestly.\nPage excerpts: " + " | ".join(pages) +
             "\nPrevious results: " + " | ".join(recent))
+
+
+# --------------------------------------------------------------------------
+# F8 (2026-12-18): idle jobs must leave a TANGIBLE ARTIFACT on disk.
+#
+# Diagnosis (Josh: "is it just programmed for bullshit busy work?"): the 2026-12-18
+# idle jobs were model-driven exploration — 61 steps of re-reading EVOLUTION.md,
+# 4 failed / 3 "done" jobs that re-ran the same evaluation or found one paper.
+# Nothing was written, nothing was committed, nothing was researched onto disk.
+# F8 gives every idle run an artifact contract: a deterministic producer writes
+# a real file under library/idle_artifacts/ (research note with a real arXiv
+# abstract, measure report with real metrics, consolidation result, operator
+# notes extracted from real folios, knowledge audit, gap list). A job is only
+# COMPLETED when its artifact exists; otherwise its folio is MOVED to the traces
+# shelf for real (not merely logged).
+# --------------------------------------------------------------------------
+
+ARTIFACT_DIRNAME = "idle_artifacts"
+TRACES_DIRNAME = "traces"
+
+# Directories newest_touch() skips when looking for model-written code changes.
+_TOUCH_SKIP = {".git", "node_modules", "__pycache__", ".pytest_cache", "sessions",
+               "library", "loras", "trials", "evals"}
+
+
+def topic_kind(text) -> str:
+    """Which idle topic a task text belongs to (drives the artifact contract)."""
+    t = str(text)
+    if "agent memory paper" in t:
+        return "research"
+    if "archivist evaluate" in t:
+        return "measure"
+    if "Review memory organization" in t:
+        return "organize"
+    if "Extract any durable" in t:
+        return "operator-notes"
+    if "Name the gaps" in t:
+        return "gaps"
+    if "Audit the newest knowledge" in t:
+        return "audit"
+    if "Choose one useful new project" in t:
+        return "project"
+    return "generic"
+
+
+def root_for(lib) -> str:
+    """Project root inferred from the library storage directory."""
+    sd = getattr(getattr(lib, "memory", None), "storage_dir", None)
+    if sd:
+        return os.path.dirname(os.path.abspath(str(sd)))
+    return os.getcwd()
+
+
+def _write_artifact(root: str, name: str, body: str) -> str:
+    d = os.path.join(root, "library", ARTIFACT_DIRNAME)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, name)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(body)
+    return os.path.relpath(path, root)
+
+
+def _stamp() -> str:
+    return datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def _produce_research(root: str) -> str | None:
+    """Real arXiv search: newest agent-memory paper, abstract filed to disk."""
+    from .tools import papers
+    data = papers("agent memory")
+    hits = data.get("results") or []
+    if not hits:
+        return None
+    h = hits[0]
+    title = " ".join(str(h.get("title", "")).split())[:120] or "untitled"
+    slug = "".join(c if c.isalnum() else "-" for c in title.lower())[:40].strip("-")
+    body = (f"# Research note — {title}\n\n"
+            f"- Source: {h.get('id', '?')}\n- Published: {h.get('published', '?')}\n"
+            f"- Filed by idle initiative ({_stamp()})\n\n## Abstract (verbatim from arXiv)\n\n"
+            f"{h.get('summary', '')}\n")
+    return _write_artifact(root, f"research-{_stamp()}-{slug}.md", body)
+
+
+def _produce_measure(root: str, lib) -> str | None:
+    """Real retrieval-eval run: metrics + weakest sources + reproduce command."""
+    from .evaluation import evaluate
+    res = evaluate(lib)
+    if res.get("error"):
+        return None
+    adir = os.path.join(root, "library", ARTIFACT_DIRNAME)
+    prior = ""
+    if os.path.isdir(adir):
+        olds = sorted(glob.glob(os.path.join(adir, "measure-*.md")))
+        if olds:
+            with open(olds[-1], "r", encoding="utf-8", errors="replace") as fh:
+                prior = fh.read()[:400]
+    body = (f"# Measure report ({_stamp()})\n\n```json\n"
+            f"{json.dumps(res.get('summary', {}), indent=1)[:1200]}\n```\n\n"
+            f"## Weakest sources\n\n"
+            + "\n".join(f"- {w.get('source')} · rank {w.get('rank')} · \"{w.get('query','')[:80]}\""
+                         for w in res.get("weakest", []))
+            + f"\n\n## Reproduce\n\n`{res.get('reproduce', 'retrieval_eval.py')}`\n")
+    if prior:
+        body += "\n## Previous report (head)\n\n" + prior + "\n"
+    return _write_artifact(root, f"measure-{_stamp()}.md", body)
+
+
+def _produce_organize(root: str, lib) -> str | None:
+    """Real consolidation pass: knowledge articles compiled, result filed."""
+    res = lib.consolidate_memory()
+    if not isinstance(res, dict) or res.get("error"):
+        return None
+    body = (f"# Organization pass ({_stamp()})\n\n"
+            f"Consolidation result:\n\n```json\n{json.dumps(res, indent=1)[:1500]}\n```\n")
+    return _write_artifact(root, f"organize-{_stamp()}.md", body)
+
+
+def _operator_messages(root: str, day: str | None = None) -> list[tuple[str, str]]:
+    """Real operator messages lifted from conversation folios (non-idle)."""
+    edir = os.path.join(root, "library", "entries")
+    out: list[tuple[str, str]] = []
+    if not os.path.isdir(edir):
+        return out
+    day = day or date.today().isoformat()
+    for name in sorted(os.listdir(edir)):
+        if not name.endswith(".md") or (day not in name and day.replace("-", "") not in name):
+            continue
+        try:
+            with open(os.path.join(edir, name), "r", encoding="utf-8", errors="replace") as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            continue
+        grab = False
+        for ln in lines:
+            if "**User Input:**" in ln:
+                grab = True
+                continue
+            if grab and ln.startswith("> "):
+                text = ln[2:].strip()
+                if text and "Idle initiative" not in text:
+                    out.append((name, text))
+            elif grab and not ln.startswith("> ") and ln.strip():
+                grab = False
+    return out
+
+
+def _produce_operator_notes(root: str) -> str | None:
+    msgs = _operator_messages(root)
+    if not msgs:
+        return None
+    body = (f"# Operator notes ({_stamp()})\n\nReal operator messages extracted from today's "
+            f"conversation folios — raw material for memory claims:\n\n")
+    for eid, text in msgs:
+        body += f"- `{eid}` — \"{' '.join(text.split())[:200]}\"\n"
+    return _write_artifact(root, f"operator-notes-{_stamp()}.md", body)
+
+
+def _produce_audit(root: str) -> str | None:
+    """Real audit of knowledge docs: sizes/ages, weakest + stalest, concrete fix."""
+    kdir = os.path.join(root, "library", "knowledge")
+    if not os.path.isdir(kdir):
+        return None
+    docs = []
+    for name in sorted(os.listdir(kdir)):
+        if not name.endswith(".md"):
+            continue
+        full = os.path.join(kdir, name)
+        docs.append((name, os.path.getsize(full), os.path.getmtime(full)))
+    if not docs:
+        return None
+    weakest = min(docs, key=lambda d: d[1])
+    stalest = min(docs, key=lambda d: d[2])
+    body = (f"# Knowledge audit ({_stamp()})\n\n{len(docs)} knowledge documents on disk.\n\n"
+            f"## Weakest (smallest)\n\n- `{weakest[0]}` — {weakest[1]} bytes\n"
+            f"- Concrete fix: add a dated summary header and cite its sources.\n\n"
+            f"## Stalest (oldest mtime)\n\n- `{stalest[0]}` — "
+            f"{datetime.fromtimestamp(stalest[2]).strftime('%Y-%m-%d')}\n"
+            f"- Concrete fix: re-verify its claims against current folios.\n")
+    return _write_artifact(root, f"audit-{_stamp()}.md", body)
+
+
+def _produce_gaps(root: str) -> str | None:
+    """Deterministic gap list: folio days vs operator-notes coverage."""
+    edir = os.path.join(root, "library", "entries")
+    days = set()
+    if os.path.isdir(edir):
+        for name in os.listdir(edir):
+            m = re.search(r"(\d{4})-?(\d{2})-?(\d{2})", name)
+            if m:
+                days.add("%s-%s-%s" % m.groups())
+    covered = set()
+    adir = os.path.join(root, "library", ARTIFACT_DIRNAME)
+    if os.path.isdir(adir):
+        for name in os.listdir(adir):
+            m = re.search(r"(\d{4})-?(\d{2})-?(\d{2})", name)
+            if m:
+                covered.add("%s-%s-%s" % m.groups())
+    gaps = sorted(days - covered)
+    body = (f"# Gap list ({_stamp()})\n\nFolio days without an operator-notes artifact:\n\n"
+            + ("\n".join(f"- {d}" for d in gaps) if gaps else "- none — every folio day covered\n")
+            + "\nConcrete next step: file operator-notes for the earliest gap day.\n")
+    return _write_artifact(root, f"gaps-{_stamp()}.md", body)
+
+
+def newest_touch(root: str, since: float) -> str | None:
+    """F8 acceptance signal for project topics: a repo file the model wrote."""
+    best, best_mt = None, 0.0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _TOUCH_SKIP]
+        for fn in filenames:
+            if fn.endswith((".pyc", ".jpg", ".png")):
+                continue
+            full = os.path.join(dirpath, fn)
+            try:
+                mt = os.path.getmtime(full)
+            except OSError:
+                continue
+            if mt >= since and mt > best_mt:
+                best, best_mt = full, mt
+    return os.path.relpath(best, root) if best else None
+
+
+def ensure_artifact(text, lib) -> str | None:
+    """F8: write this idle topic's tangible artifact, or return None.
+
+    Deterministic producers only (network fetch, subprocess eval, file reads) —
+    no model judgment required, so a run always leaves something real on disk.
+    Project topics return None here; the caller checks for model-written files.
+    """
+    kind = topic_kind(text)
+    root = root_for(lib)
+    try:
+        if kind == "research":
+            return _produce_research(root)
+        if kind == "measure":
+            return _produce_measure(root, lib)
+        if kind == "organize":
+            return _produce_organize(root, lib)
+        if kind == "operator-notes":
+            return _produce_operator_notes(root)
+        if kind == "audit":
+            return _produce_audit(root)
+        if kind == "gaps":
+            return _produce_gaps(root)
+    except Exception:
+        log.exception("idle artifact producer %s failed", kind)
+    return None
+
+
+def demote_folio(lib, entry_id: str, reason: str) -> list[str]:
+    """F8: real demotion — move the folio off the conversations shelf.
+
+    The old gate only LOGGED a demotion to traces_demotions.jsonl and left the
+    folio on the shelf. Now the md/json move to library/traces/ so the shelf
+    compiler and the reading area stop showing filler; the log keeps the reason.
+    """
+    sd = str(getattr(getattr(lib, "memory", None), "storage_dir", ""))
+    entries = os.path.join(sd, "entries")
+    traces = os.path.join(sd, TRACES_DIRNAME)
+    os.makedirs(traces, exist_ok=True)
+    moved = []
+    for ext in (".md", ".json"):
+        src = os.path.join(entries, entry_id + ext)
+        if os.path.isfile(src):
+            dst = os.path.join(traces, entry_id + ext)
+            os.replace(src, dst)
+            moved.append(dst)
+    base = os.path.join(sd, "traces_demotions.jsonl")
+    entry = {"entry_id": entry_id, "timestamp": time.time(), "reason": reason,
+             "moved": moved}
+    try:
+        with open(base, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry) + "\n")
+    except OSError:
+        log.exception("traces demotion log write failed")
+    return moved
+
+
+def note_artifact_in_folio(root: str, entry_id: str, artifact: str) -> bool:
+    """Append the artifact line to the folio so readers see what was produced."""
+    path = os.path.join(root, "library", "entries", entry_id + ".md")
+    if not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"\n\n## Tangible artifact (F8)\n\n- `{artifact}`\n")
+        return True
+    except OSError:
+        return False
 
 
 def should_demote_to_traces(result: dict) -> bool:

@@ -15,7 +15,8 @@ import uuid
 from pathlib import Path
 from jobs import JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES
 from . import gpu_broker
-from .idle import agenda, should_demote_to_traces
+from .idle import (agenda, should_demote_to_traces, ensure_artifact, topic_kind,
+                   newest_touch, demote_folio, note_artifact_in_folio, root_for)
 from .heartbeat import Heartbeat
 from .verification import VerificationQueue
 from . import audits
@@ -325,6 +326,25 @@ class Desk:
                                              deadline=float(job.get("deadline", 0)) or None)
                 ok = res.get("status") == "success"
                 result = {k: res[k] for k in ("entry_id", "final_answer", "steps_count") if k in res}
+                # F8: an idle job is only done when it left something tangible.
+                # Deterministic producers write the artifact; project topics
+                # accept a model-written repo file instead. No artifact → fail,
+                # and the folio is moved off the shelf for real below.
+                if job.get("owner") == "idle":
+                    root = root_for(self.lib)
+                    text = payload.get("text", "")
+                    art = ensure_artifact(text, self.lib)
+                    if not art and topic_kind(text) == "project":
+                        art = newest_touch(root, float(job.get("created", 0)))
+                    if art and os.path.isfile(os.path.join(root, art)):
+                        ok = True
+                        result["artifact"] = art
+                        result["final_answer"] = (
+                            (result.get("final_answer") or "")
+                            + f"\nTangible artifact filed: {art}")
+                        note_artifact_in_folio(root, str(result.get("entry_id") or ""), art)
+                    else:
+                        ok = False
         except Exception as exc:
             traceback.print_exc()
             ok, result = False, {"final_answer": f"Work interrupted. {exc}",
@@ -332,12 +352,10 @@ class Desk:
         with self.cv:
             try:
                 (self.store.complete if ok else self.store.fail)(jid, result)
-                # A11: Demote low-value idle results to TRACES shelf instead of folios
-                if ok and job.get("owner") == "idle" and should_demote_to_traces(result):
-                    # Mark the folio for TRACES demotion — the ledger entry
-                    # will be moved by the shelf compiler on next consolidation.
-                    # For now, we log it; the consolidation pass handles the move.
-                    self._log_traces_demotion(jid, result)
+                # F8: real demotion — filler folios leave the conversations shelf.
+                if job.get("owner") == "idle" and not ok and result.get("entry_id"):
+                    demote_folio(self.lib, str(result["entry_id"]),
+                                 "F8: idle job produced no tangible artifact")
             except Exception:
                 traceback.print_exc()
             self.running, self.phase = None, "Ready"
@@ -346,7 +364,7 @@ class Desk:
         return True
 
     def _log_traces_demotion(self, job_id: str, result: dict):
-        """Log that an idle job was demoted to TRACES for audit trail."""
+        """Legacy audit log (F8 demotions are logged by idle.demote_folio)."""
         try:
             base = Path(self.lib.memory.storage_dir)
             traces_log = base / "traces_demotions.jsonl"
