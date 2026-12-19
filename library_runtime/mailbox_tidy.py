@@ -16,7 +16,7 @@ Junk rules (everything else is sacred — morning letters, daily letters,
 Josh's own letters, live threads, the newest expedition note):
 
 * expedition notes older than LIBRARY_MAILBOX_TIDY_EXPEDITION_AGE_H
-  (default 24h) are archived; the NEWEST one is always kept;
+  (default 6h) are archived; the NEWEST one is always kept;
 * verification notices older than LIBRARY_MAILBOX_TIDY_VERIFICATION_AGE_H
   (default 48h) are archived — the verdict itself lives on in the
   verification queue and the LEDGER shelf, the letter was just a ping.
@@ -71,7 +71,9 @@ def min_junk() -> int:
 
 
 def expedition_age_h() -> float:
-    return env_float("LIBRARY_MAILBOX_TIDY_EXPEDITION_AGE_H", 24.0)
+    # Pings arrive roughly every 30 min; 6h keeps a working window without
+    # letting a day of near-identical notes pile up in view.
+    return env_float("LIBRARY_MAILBOX_TIDY_EXPEDITION_AGE_H", 6.0)
 
 
 def verification_age_h() -> float:
