@@ -292,12 +292,46 @@ def _brief_key(text: str) -> str:
     return _norm(" ".join(keep))
 
 
-def collect_weaknesses(lib, root: str) -> str:
-    """F9: real weak-spot signal the librarian can choose to improve.
+# No-delta rotation (2026-12-19): when the last idle run targeted a weak spot
+# and the measured metrics did not move, that spot is annotated and the choice
+# rotates. Observed live: "Retrieval eval" was chosen and "fixed" every hour for
+# 10+ hours with source_at_1 frozen at 15-16 — the loop could not escape.
+_DELTA_ANNOTATIONS = [
+    ("retrieval eval", re.compile(r"retrieval eval", re.I)),
+    ("stale knowledge", re.compile(r"stalest knowledge doc", re.I)),
+    ("idle failure", re.compile(r"recent idle failure", re.I)),
+]
 
-    Reads the latest measure artifact's metrics, the stalest knowledge doc,
-    and recent idle failures — actual records, not boilerplate.
-    """
+
+def _weakness_delta(root: str, prev_text: str) -> dict:
+    """Compare the CURRENT measure/stale signal against the last idle run's.
+
+    Returns {label: "improved"|"unchanged"|"unknown"}. "unknown" means the
+    previous run's text did not carry a comparable signal for that label."""
+    out = {}
+    cur = collect_weaknesses_lines(root)
+    prev = [ln for ln in str(prev_text or "").splitlines() if ln.strip()]
+    for label, pattern in _DELTA_ANNOTATIONS:
+        cur_match = next((ln for ln in cur if pattern.search(ln)), None)
+        prev_match = next((ln for ln in prev if pattern.search(ln)), None)
+        if cur_match is None:
+            continue
+        if prev_match is None:
+            out[label] = "unknown"
+            continue
+        nums_cur = re.findall(r"[a-z_]+=(\d+)", cur_match)
+        nums_prev = re.findall(r"[a-z_]+=(\d+)", prev_match)
+        if nums_cur and nums_prev and nums_cur == nums_prev:
+            out[label] = "unchanged"
+        elif nums_cur and nums_prev:
+            out[label] = "improved"
+        else:
+            out[label] = "unknown"
+    return out
+
+
+def collect_weaknesses_lines(root: str) -> list:
+    """The raw weak-spot lines (shared by collect_weaknesses and the delta)."""
     lines: list[str] = []
     adir = os.path.join(root, "library", ARTIFACT_DIRNAME)
     if os.path.isdir(adir):
@@ -335,6 +369,29 @@ def collect_weaknesses(lib, root: str) -> str:
                              + " ".join(str(j.get("payload", {}).get("text", "")).split())[:80])
     except Exception:
         pass
+    return lines
+
+
+def collect_weaknesses(lib, root: str, previous_idle_text: str = "") -> str:
+    """F9: real weak-spot signal the librarian can choose to improve.
+
+    Reads the latest measure artifact's metrics, the stalest knowledge doc,
+    and recent idle failures — actual records, not boilerplate. When the last
+    idle run targeted a spot and nothing moved, the line is annotated and the
+    choice rotates (2026-12-19).
+    """
+    lines = collect_weaknesses_lines(root)
+    if previous_idle_text.strip():
+        delta = _weakness_delta(root, previous_idle_text)
+        for label, verdict in delta.items():
+            if verdict != "unchanged":
+                continue
+            for i, ln in enumerate(lines):
+                for _lab, pattern in _DELTA_ANNOTATIONS:
+                    if _lab == label and pattern.search(ln):
+                        lines[i] = ln + (" [CHOSEN LAST RUN — NO MEASURED "
+                                         "DELTA; PICK A DIFFERENT SPOT OR A REAL "
+                                         "FIX THIS TIME]")
     return "\n".join(lines) if lines else "nothing measured weak yet"
 
 
@@ -374,6 +431,18 @@ def _produce_brief(root: str, lib) -> str | None:
     msgs = _operator_messages(root)[-3:]
     operator_s = "\n".join(f"- \"{' '.join(t.split())[:120]}\"" for _, t in msgs) \
         if msgs else "(none recorded today)"
+    # No-delta rotation note for the brief too (Josh reads it).
+    try:
+        jpath_b = os.path.join(root, "library", "jobs.json")
+        _jobs = json.load(open(jpath_b, encoding="utf-8")).get("jobs", {})
+        _last_idle = sorted((j for j in _jobs.values() if j.get("owner") == "idle"),
+                            key=lambda j: j.get("updated", 0))[-1]
+        _prev = str((_last_idle.get("payload") or {}).get("text", ""))
+        _delta = _weakness_delta(root, _prev)
+        if any(v == "unchanged" for v in _delta.values()):
+            weaknesses += "\n(note: last run's target showed no measured movement)"
+    except Exception:
+        pass
     first_weak = weaknesses.splitlines()[0] if weaknesses != "nothing measured weak yet" \
         else "Keep tending; no weak spot measured yet."
     body = (f"# Josh Brief — {today}\n\n"

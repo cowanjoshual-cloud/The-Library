@@ -130,7 +130,19 @@ def seed_projects(lib, root: str, state: Dict[str, Any]) -> List[Dict[str, Any]]
     mission. Dropped silently when an equivalent title already exists.
     """
     added = []
-    existing = {_norm_title(p["title"]) for p in state["projects"]}
+    # Registry hygiene (2026-12-19): live state had grown to 90 active projects /
+    # 265 pending steps because weakness lines carry volatile numbers and each
+    # cycle seeded a "new" project. Completed projects are archived out of the
+    # active list, and weak-spot seeds dedupe on substance (first 60 chars),
+    # ignoring metric deltas.
+    for p in state["projects"]:
+        if p.get("status") == "active" and p.get("steps") and all(
+                s.get("status") == "done" for s in p["steps"]):
+            p["status"] = "completed"
+    existing = {_norm_title(p["title"]) for p in state["projects"]
+                if p.get("status") == "active"}
+    weak_keys = {_norm_title(str(p.get("title", "")))[:60]
+                 for p in state["projects"] if p.get("source") == "weakness"}
 
     def propose(title: str, why: str, source: str, steps: Optional[List[str]] = None):
         key = _norm_title(title)
@@ -153,7 +165,12 @@ def seed_projects(lib, root: str, state: Dict[str, Any]) -> List[Dict[str, Any]]
         from .idle import collect_weaknesses
         weaknesses = collect_weaknesses(lib, root)
         for line in [l for l in weaknesses.splitlines() if l.strip()][:3]:
-            propose(f"Weak spot: {line.strip()[:150]}",
+            title = f"Weak spot: {line.strip()[:150]}"
+            key = _norm_title(title)[:60]
+            if key in weak_keys:
+                continue
+            weak_keys.add(key)
+            propose(title,
                     "Named by the library's own weakness scan.", "weakness")
     except Exception:
         log.exception("weakness seed failed")
@@ -199,7 +216,15 @@ def harvest_ideas(lib, root: str, state: Dict[str, Any], max_agents: int = 2) ->
     agents = [a for a in fleet.discover(root=root)
               if a.get("state") == "online" and (a.get("features") or {}).get("chat_completions")]
     result = {"interviewed": [], "new_projects": 0, "errors": []}
-    existing = {_norm_title(p["title"]) for p in state["projects"]}
+    # Registry hygiene: only active projects count as duplicates; completed
+    # ones are archived out so a re-suggested idea is a fresh project, not a
+    # blocked one. Live 2026-12-19: 105 projects had accumulated.
+    for p in state["projects"]:
+        if p.get("status") == "active" and p.get("steps") and all(
+                s.get("status") == "done" for s in p["steps"]):
+            p["status"] = "completed"
+    existing = {_norm_title(p["title"]) for p in state["projects"]
+                if p.get("status") == "active"}
     for agent in agents[:max_agents]:
         reply = fleet.ask_agent(agent, HARVEST_PROMPT, timeout=HARVEST_AGENT_TIMEOUT_S,
                                 session_key="library-expedition-ideas")

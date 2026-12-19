@@ -65,8 +65,20 @@ def main() -> int:
         print("no folios found", file=sys.stderr)
         return 2
 
-    step = max(1, len(entries) // args.limit)
-    sample = entries[::step][: args.limit]
+    # One representative per normalized title family (2026-12-19). The live
+    # ledger held 15 identical "Idle Initiative 20261218..." folios; sampling
+    # them all spent 15 of 20 case slots demanding indistinguishable entry_ids
+    # — a duplicate artifact, not a weak spot. Families: newest representative
+    # wins (the one recall should actually return).
+    families: dict[str, dict] = {}
+    for entry in entries:
+        fam = norm_title(entry["title"])
+        cur = families.get(fam)
+        if cur is None or entry["entry_id"] > cur["entry_id"]:
+            families[fam] = entry
+    representatives = sorted(families.values(), key=lambda x: x["entry_id"])
+    step = max(1, len(representatives) // args.limit)
+    sample = representatives[::step][: args.limit]
 
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):

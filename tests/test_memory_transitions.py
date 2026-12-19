@@ -14,17 +14,23 @@ from session_manager import SessionManager
 
 
 def test_repeated_prompts_and_interrupted_restart(tmp_path):
+    """Same-day same-prompt repeats fold into ONE folio (2026-12-19 identity
+    fold): a repeat is a checkpoint of the same episode, not a sibling. The
+    fold must survive a restart, and distinct prompts stay distinct."""
     memory = TheLibraryMemory(str(tmp_path))
     first, second = [memory.create_entry("quartz " * 100) for _ in range(2)]
-    assert first.id != second.id
+    assert first.id == second.id  # folded: one episode
+    other = memory.create_entry("a different question entirely")
+    assert other.id != first.id
     second.save(memory.entries_dir)
     first.complete(synthesis="finished", tags=[])
     for _ in range(4):
         memory.save_entry(first)
     restored = TheLibraryMemory(str(tmp_path))
-    assert [n["entry_id"] for n in restored.nodes] == [first.id]
+    ids = [n["entry_id"] for n in restored.nodes]
+    assert ids.count(first.id) == 1  # no sibling duplicates
     assert restored.nodes[0]["access_count"] == 1
-    assert (tmp_path / "entries" / f"{second.id}.json").exists()
+    assert (tmp_path / "entries" / f"{first.id}.json").exists()
 
 
 def test_graph_exclusion_applies_and_normal_recall_is_read_only(tmp_path):
