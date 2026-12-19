@@ -1,5 +1,6 @@
 """The Librarian directs work. A fresh review is mandatory after each concrete action."""
 import copy
+import json
 import os
 import re
 import time
@@ -31,7 +32,8 @@ Return exactly one short JSON decision. Keep task under 90 words. For external p
 Only accept once there is concrete successful evidence for the goal. Review results critically.
 If a proposed appearance matches the request, accept and it will be applied immediately.
 Do not repeat a successful action. Never claim a failed action succeeded.
-A failed tool with a cause outside the work itself (a missing binary, no network, a provider outage) is not the work failing: report what you can verify, state the cause, and accept or block decisively."""
+A failed tool with a cause outside the work itself (a missing binary, no network, a provider outage) is not the work failing: report what you can verify, state the cause, and accept or block decisively.
+A verified negative is a real result: when successful tool evidence shows something is absent (0 rows, empty directories, no matching logs), state that finding explicitly with its evidence and accept — do not keep searching forever for data that is not there."""
 
 
 def _review_rounds(rounds):
@@ -190,7 +192,21 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             if progress:
                 progress("Librarian review" if evidence else "Librarian planning")
             state = book.enter("librarian", entry.user_prompt)
-            recent = "\n".join(compact(x, 2200 if x == evidence[-1] else 800) for x in evidence[-4:])
+
+            def _excerpt(x):
+                # A file_read of a persisted evidence file IS the model's read
+                # of the full evidence: show its content nearly whole instead of
+                # clipping it like any other row. Observed live 2026-12-18: the
+                # model read the evidence file but the 2200-char excerpt hid
+                # the data it needed and it reported "truncated".
+                if isinstance(x, dict) and x.get("tool") == "file_read":
+                    res = x.get("result")
+                    if (isinstance(res, dict) and isinstance(res.get("data"), str)
+                            and "library/evidence/" in str(res.get("path", "")).replace(os.sep, "/")):
+                        return compact(res["data"], 20000)
+                return compact(x, 2200 if x == evidence[-1] else 800)
+
+            recent = "\n".join(_excerpt(x) for x in evidence[-4:])
             prompt = (RULES + "\nPanels: " + ", ".join(panels) + "\n" + state +
                       "\nPanel evidence (oldest first):\n" + (recent or "None yet. Dispatch first.") +
                       "\n" + hint)
@@ -200,6 +216,17 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             # measured now, not recalled — do not contradict them.
             prompt += ("\nProbed host facts (verified by filesystem probe just "
                        "now; trust over assumptions):\n" + compact(host_facts(lib), 700))
+            # Truncated-evidence escape hatch (Josh, 2026-12-18): evidence rows
+            # over the prompt budget are persisted in full under
+            # library/evidence/ — the decision model reads the whole output with
+            # file_read instead of reporting "queries were truncated".
+            newest_file = evidence[-1].get("evidence_file") if evidence else None
+            if newest_file:
+                prompt += ("\nThe newest evidence row above is an excerpt; the FULL "
+                           "output is at " + str(newest_file) +
+                           " — read it ONCE with file_read and decide from what "
+                           "you read; do not re-read it or read other evidence "
+                           "files just to check.")
             if not style:
                 prompt += "\nDelegate host tools through systems, source edits through coding and web through research."
             if style:
@@ -360,6 +387,34 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             # sqlite3 binary) as 9 identical evidence rounds burning every
             # round.
             row = {"panel": role, "tool": tool, "ok": success(result), "result": result}
+            # Persist oversized evidence in full so the decision model (and the
+            # exhaustion review) can reach the whole output via file_read. The
+            # prompt only carries an excerpt (compact above), which is how a
+            # correct-but-long result got reported as "truncated" (2026-12-18).
+            try:
+                full = json.dumps(row["result"], ensure_ascii=False, default=str)
+                if len(full) > 2400:
+                    res = row["result"]
+                    src = res.get("path") if isinstance(res, dict) else None
+                    # Recursion guard: a file_read of an already-persisted
+                    # evidence file is a copy of existing evidence, not new
+                    # evidence. Observed live 2026-12-18: the model read each
+                    # evidence file, the read result got persisted as the next
+                    # row, and the prompt pointed at that nested copy forever
+                    # ("self-referential nesting"). Point back at the original.
+                    if (src and "library/evidence/" in str(src).replace(os.sep, "/")
+                            and os.path.isfile(str(src))):
+                        row["evidence_file"] = str(src)
+                    else:
+                        ev_dir = os.path.join(str(getattr(lib, "base_dir", "") or "."),
+                                              "library", "evidence")
+                        os.makedirs(ev_dir, exist_ok=True)
+                        path = os.path.join(ev_dir, f"{entry.id}_{len(evidence):03d}.json")
+                        with open(path, "w", encoding="utf-8") as fh:
+                            fh.write(full)
+                        row["evidence_file"] = path
+            except Exception:
+                pass  # persistence failure only costs the escape hatch
             if evidence and row["result"] == evidence[-1]["result"] and row["tool"] == evidence[-1]["tool"]:
                 repeat = row.get("repeat", 1) + 1
                 row = dict(row, repeat=repeat)

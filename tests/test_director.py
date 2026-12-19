@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import time
 import pytest
 from librarian import TheLibrarian
@@ -568,3 +569,72 @@ def test_librarian_submit_returns_real_result_not_filler(desk, monkeypatch):
     log = concierge.chat_log("librarian")
     assert any(rec.get("role") == "assistant" and rec.get("text") == "the real result"
                for rec in log)
+
+
+def test_oversized_evidence_is_persisted_and_reachable(desk, monkeypatch):
+    """Evidence rows over the prompt budget are written in full under
+    library/evidence/ and the decision prompt points at the file, so the
+    model can file_read the whole output instead of reporting correct
+    evidence as "truncated" (observed live 2026-12-18)."""
+    monkeypatch.setenv("LIBRARY_SYSTEMS_MODEL", "check")
+    sample = Path(desk.lib.base_dir) / "big.txt"
+    sample.write_text("y" * 5000)
+    calls = []
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            return {"decision": "dispatch", "panel": "systems", "task": "read the big sample"}
+        return {"decision": "accept", "report": "verified from the full output"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k:
+                            {"tool": "file_read", "args": {"path": str(sample)}})
+    result = run(desk, "read the big sample")
+    assert result["status"] == "success"
+    rows = [s for s in result["panel_trace"] if s["action"] == "evidence"]
+    row = rows[-1]["output_data"]
+    path = row.get("evidence_file")
+    assert path and Path(path).is_file()
+    assert "y" * 5000 in Path(path).read_text()
+
+
+def test_reading_an_evidence_file_does_not_nest(desk, monkeypatch):
+    """A file_read of an already-persisted evidence file is a copy, not new
+    evidence: it must point back at the original instead of creating a nested
+    row (observed live 2026-12-18 — the model read each evidence file and the
+    loop persisted the reads forever)."""
+    monkeypatch.setenv("LIBRARY_SYSTEMS_MODEL", "check")
+    sample = Path(desk.lib.base_dir) / "big.txt"
+    sample.write_text("y" * 5000)
+    prompts = []
+
+    def brain(lib_, chief, prompt, *args, **kwargs):
+        prompts.append(str(prompt))
+        if len(prompts) == 1:
+            return {"decision": "dispatch", "panel": "systems", "task": "read the big sample"}
+        if len(prompts) == 2:
+            return {"decision": "dispatch", "panel": "systems", "task": "read the evidence file"}
+        return {"decision": "accept", "report": "verified from the full output"}
+
+    def ask(*args, **kwargs):
+        # Simulate the model reading the persisted evidence file once it exists.
+        ev_dir = Path(desk.lib.base_dir) / "library" / "evidence"
+        files = sorted(ev_dir.glob("*.json")) if ev_dir.is_dir() else []
+        if files:
+            return {"tool": "file_read", "args": {"path": str(files[0])}}
+        return {"tool": "file_read", "args": {"path": str(sample)}}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", ask)
+    result = run(desk, "read the big sample")
+    assert result["status"] == "success"
+    ev_dir = Path(desk.lib.base_dir) / "library" / "evidence"
+    files = sorted(ev_dir.glob("*.json"))
+    assert len(files) == 1  # the read of the evidence file created no second file
+    rows = [s for s in result["panel_trace"] if s["action"] == "evidence"]
+    assert rows[-1]["output_data"].get("evidence_file") == str(files[0])
+    # The read of the evidence file must reach the decision prompt nearly
+    # whole (the 2200-char general excerpt hid the data and the model
+    # reported "truncated" — observed live 2026-12-18).
+    assert "y" * 5000 in prompts[2]
