@@ -277,7 +277,19 @@ class Heartbeat:
         # A7: the nightly consolidation pass once its hour has passed.
         # Never fatal — the pass must not kill the pulse either.
         self._tend_consolidation()
+        # A11: the drift watchdog — runtime/repo/GitHub sync is checked every
+        # beat; the safe case (runtime behind, clean) heals itself, and a
+        # detached restart follows only when code changed and no job is
+        # working. Never fatal — the watchdog must not kill the pulse either.
+        self._tend_drift()
         return record
+
+    def _tend_drift(self) -> None:
+        from . import deploy_drift
+        try:
+            deploy_drift.tend(self.desk)
+        except Exception:
+            pass
 
     def _tend_mailbox(self) -> None:
         from . import mailbox_tidy
