@@ -49,6 +49,9 @@ class BasePanel:
         self.name = name
         self.description = description
         self.capabilities = capabilities or []
+        # Declarative mini-agent contract (REDESIGN L1). Set by
+        # PanelRegistry.register() via ManifestRegistry; None until registered.
+        self.manifest = None
 
     def execute(self, input_data: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         raise NotImplementedError("Subclasses must implement execute()")
@@ -66,7 +69,8 @@ class BasePanel:
             "id": self.id,
             "name": self.name,
             "description": self.description,
-            "capabilities": self.capabilities
+            "capabilities": self.capabilities,
+            "manifest": self.manifest.to_dict() if self.manifest is not None else None,
         }
 
     def __repr__(self) -> str:

@@ -5,6 +5,7 @@ from gateway import ToolGateway
 
 
 from .panel_base import BasePanel
+from .panel_manifest import PanelManifest
 
 class LibrarianPanel(BasePanel):
     """
@@ -12,6 +13,14 @@ class LibrarianPanel(BasePanel):
     Autonomous memory consolidation, thematic synthesis into library/knowledge/,
     and LoRA dataset preparation.
     """
+    # REDESIGN L1: the Librarian is Josh's stand-alone agent with full access
+    # (computer, internet, library tools) — unrestricted scope by design.
+    MANIFEST = PanelManifest(
+        panel_id="librarian",
+        task="Librarian — stand-alone agent: research, memory consolidation, synthesis, and user assistance with full library access",
+        scope=["*"], folio_role="librarian", enforce_scope=True, standalone=True,
+    )
+
     def __init__(self, memory, gateway: ToolGateway):
         super().__init__(
             panel_id="librarian",

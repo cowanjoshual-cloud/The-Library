@@ -122,6 +122,14 @@ def load_all(registry, namespace_ctx: dict):
         registry._panels[pid] = inst
         for cap in getattr(inst, "capabilities", []) or []:
             registry.gateway.grant_permission(pid, cap)
+        # Mini-agent contract (REDESIGN L1): hot panels load a manifest too
+        # (observe-only), so every panel in the registry has one.
+        if hasattr(registry, "attach_manifest"):
+            try:
+                registry.attach_manifest(inst)
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "manifest load failed for hot panel %s", pid, exc_info=True)
         model = saved_models.get(pid, old_model)
         if model is not None and hasattr(inst, "model_name"):
             inst.model_name = model

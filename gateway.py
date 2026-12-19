@@ -27,6 +27,9 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
     def __init__(self):
         # Open access: no path sandbox, wildcard permissions honored.
         self.open_access = os.environ.get("LIBRARY_OPEN_ACCESS", "0") != "0"
+        # Panel mini-agent manifests (REDESIGN L1), attached by PanelRegistry.
+        # None = no contract layer yet; scope checks are skipped.
+        self.manifests = None
         # Internal registry of permissions
         # Key: panel_id, Value: list of allowed action slugs
         self._permissions = {
@@ -51,6 +54,10 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
             self._permissions[panel_id] = []
         if action not in self._permissions[panel_id]:
             self._permissions[panel_id].append(action)
+
+    def permissions_for(self, panel_id: str):
+        """The actions currently granted to a panel (historical contract floor)."""
+        return list(self._permissions.get(panel_id, []))
 
     def grant_all(self, panel_id: str):
         """Grants a panel unrestricted access to every gateway action ('*')."""
@@ -110,6 +117,23 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
 
     def _dispatch(self, panel_id: str, action: str, params: Dict[str, Any]) -> Dict[str, Any]:
         """Routes an authorized action to its implementation."""
+        # 0. Mini-agent task scope (REDESIGN L1). Independent of open access:
+        #    open access widens what an action may touch; the manifest narrows
+        #    which actions a panel may call at all. Enforced manifests refuse
+        #    out-of-scope actions; observe-only ones record and pass.
+        manifests = self.manifests
+        if manifests is not None:
+            manifest = manifests.get(panel_id)
+            if manifest is not None and not manifests.check(panel_id, action):
+                if manifest.enforce_scope:
+                    self._audit(panel_id, action, params or {},
+                                {"scope_violation": True, "task": manifest.task})
+                    return {
+                        "error": "ScopeViolation", "code": 403, "panel_id": panel_id,
+                        "action": action, "task": manifest.task,
+                        "allowed_scope": manifest.scope,
+                    }
+                # Observe-only (hot/custom panels): deviation recorded, call proceeds.
         # 1. Authorization Check (wildcard '*' grants everything; in open-access
         #    mode the gateway does not gate actions, only mediates them).
         allowed = self._permissions.get(panel_id, [])

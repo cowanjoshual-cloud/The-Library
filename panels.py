@@ -6,6 +6,7 @@ from gateway import ToolGateway
 from model_registry import ModelRegistry
 
 from library_parts.panel_base import BasePanel
+from library_parts.panel_manifest import ManifestRegistry, PanelManifest
 from library_parts.panel_prompt_optimizer import PromptOptimizerPanel
 from library_parts.panel_search import SearchPanel
 from library_parts.panel_code_runner import CodeRunnerPanel
@@ -41,6 +42,16 @@ class PanelRegistry:
         self.document_rag = document_rag
         self._panels: Dict[str, BasePanel] = {}
         self.routing_trace: List[Dict[str, Any]] = []
+        # Mini-agent contracts (REDESIGN L1): every registered panel loads a
+        # manifest; the gateway enforces task scope from it.
+        self.manifests = ManifestRegistry()
+        self.gateway.manifests = self.manifests
+        # Virtual panel ids that are not panel classes but do call the gateway.
+        self.manifests.add(PanelManifest(
+            panel_id="library_core",
+            task="Library core executor — LLM completions and tool actions for the router, runtime, and GUI",
+            scope=["*"], folio_role="core", enforce_scope=True,
+        ))
 
         # Register default core functional panels
         self.register(PromptOptimizerPanel(self.model_registry, self.gateway, memory=self.memory, document_rag=self.document_rag))
@@ -102,6 +113,11 @@ class PanelRegistry:
                         continue
                     if pid in self._panels and hasattr(self._panels[pid], "model_name"):
                         self._panels[pid].model_name = m
+                        # Keep the manifest's declared model in sync with the
+                        # live GUI selection so the contract stays honest.
+                        manifest = self.manifests.get(pid)
+                        if manifest is not None:
+                            manifest.model = m
         except Exception:
             pass
 
@@ -127,13 +143,25 @@ class PanelRegistry:
             return inst, None
         return None, err
 
+    def attach_manifest(self, panel: BasePanel):
+        """Load the mini-agent contract for a panel inserted into the registry
+        outside register() — the hot-load path (live_panels/) bypasses
+        register(), so it calls this instead. Hot panels are observe-only
+        (ManifestRegistry decides via _is_builtin)."""
+        return self.manifests.load(panel, historical=self.gateway.permissions_for(panel.id))
+
     def register(self, panel: BasePanel):
-        """Adds a panel to the registry."""
+        """Adds a panel to the registry and loads its mini-agent manifest
+        (REDESIGN L1): explicit MANIFEST when the panel declares one, else a
+        baseline from its capabilities plus the gateway's historical grants.
+        Gateway permissions are granted from the manifest scope — the
+        manifest is the single source of truth for what a panel may call."""
+        manifest = self.manifests.load(panel, historical=self.gateway.permissions_for(panel.id))
         self._panels[panel.id] = panel
-        for cap in panel.capabilities:
-            self.gateway.grant_permission(panel.id, cap)
+        for action in manifest.scope:
+            self.gateway.grant_permission(panel.id, action)
         if os.environ.get("LIBRARY_DEBUG"):
-            print(f" [PanelRegistry] Registered panel: '{panel.name}' (`{panel.id}`)")
+            print(f" [PanelRegistry] Registered panel: '{panel.name}' (`{panel.id}`, scope={manifest.scope})")
 
     def modify(self, panel_id: str, **updates) -> bool:
         """Modifies an existing panel dynamically."""
