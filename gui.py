@@ -90,6 +90,21 @@ def health():
     return {"status": "ok", "panels": len(_panels()), "entries": len(_entries())}
 
 
+@app.get("/status", response_class=HTMLResponse)
+def status_page():
+    """Fleet status board: live probes of the Library's world (L-53)."""
+    return (Path(BASE) / "desk/status.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/status")
+async def api_status(force: int = 0):
+    """Aggregated probes: the-library.service, world_model_api :8000,
+    Studio :8888, GPU memory (nvidia-smi), tailscale peers. Each probe is
+    bounded and degrades honestly; results cached ~10s (LIBRARY_STATUS_TTL_S)."""
+    from library_runtime.status_probes import collect
+    return await asyncio.to_thread(collect, bool(force))
+
+
 @app.get("/api/panels")
 def api_panels():
     return _panels()

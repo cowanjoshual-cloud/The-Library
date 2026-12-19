@@ -1,0 +1,224 @@
+"""Aggregated host + fleet probes for the GUI /status page (L-53, 2026-12-19).
+
+One request answers "is the Library's world alive right now?":
+
+  - the-library.service    systemctl --user is-active / is-enabled
+  - world_model_api :8000  HTTP GET /health          (ant-e-api.service)
+  - Unsloth Studio :8888   HTTP GET /v1/models       (+ loaded model id)
+  - GPU memory             nvidia-smi csv            (per-GPU used/total/util)
+  - tailscale peers        tailscale status --json   (self + peer list)
+
+Every probe is bounded (its own timeout) and degrades honestly: a missing
+binary, a dark port or a non-2xx answer is recorded with the reason, never
+a hang and never a silent "ok". Stdlib only, so the module also runs from
+scripts outside the service venv.
+
+Results are cached for STATUS_TTL_S (default 10s) so page polling does not
+spawn processes on every request; pass force=True to bypass the cache.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+STATUS_TTL_S = float(os.getenv("LIBRARY_STATUS_TTL_S", "10"))
+
+WORLD_MODEL_URL = os.getenv("LIBRARY_WORLD_MODEL_URL", "http://127.0.0.1:8000/health")
+STUDIO_URL = os.getenv("LIBRARY_STUDIO_URL", "http://127.0.0.1:8888/v1/models")
+
+_cache: Dict[str, Any] = {"at": 0.0, "data": None}
+
+
+def _run(cmd: List[str], timeout: float) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def _http_get(url: str, timeout: float = 4.0) -> Dict[str, Any]:
+    """One GET -> {ok, status, body, latency_ms, error}. Never raises."""
+    started = time.time()
+    req = urllib.request.Request(url, headers={"User-Agent": "library-status-probe"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            # 5KB: enough for /v1/models (loaded-model parse) and health bodies;
+            # display snippets are truncated separately.
+            body = resp.read(5000).decode("utf-8", "replace").strip()
+            return {"ok": 200 <= resp.status < 300, "status": resp.status,
+                    "body": body[:200], "full": body,
+                    "latency_ms": int((time.time() - started) * 1000),
+                    "error": None}
+    except urllib.error.HTTPError as exc:
+        return {"ok": False, "status": exc.code, "body": "", "full": "",
+                "latency_ms": int((time.time() - started) * 1000),
+                "error": f"HTTP {exc.code}"}
+    except Exception as exc:
+        return {"ok": False, "status": None, "body": "", "full": "",
+                "latency_ms": None, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def probe_service() -> Dict[str, Any]:
+    """the-library.service: active state + boot persistence (is-enabled).
+
+    Both are reported because active-but-disabled dies on reboot (a recorded
+    regression from 2026-12-18) — 'running' alone is not healthy.
+    """
+    out: Dict[str, Any] = {"state": "unknown", "active": None, "enabled": None,
+                           "error": None}
+    try:
+        act = _run(["systemctl", "--user", "is-active", "the-library.service"], 5)
+        out["active"] = act.stdout.strip() or "unknown"
+        out["state"] = "ok" if out["active"] == "active" else "down"
+        if out["state"] == "ok":
+            en = _run(["systemctl", "--user", "is-enabled", "the-library.service"], 5)
+            out["enabled"] = en.stdout.strip() or "unknown"
+            if out["enabled"] != "enabled":
+                out["state"] = "degraded"
+                out["error"] = f"active but is-enabled={out['enabled']} (dies on reboot)"
+    except FileNotFoundError:
+        out.update(state="unavailable", error="systemctl not found")
+    except Exception as exc:
+        out.update(state="error", error=f"{type(exc).__name__}: {exc}")
+    return out
+
+
+def probe_world_model() -> Dict[str, Any]:
+    """world_model_api on :8000 (ant-e-api.service)."""
+    res = _http_get(WORLD_MODEL_URL, 3.0)
+    return {"state": "ok" if res["ok"] else "down", "url": WORLD_MODEL_URL,
+            "status": res["status"], "latency_ms": res["latency_ms"],
+            "detail": res["body"], "error": res["error"]}
+
+
+def probe_studio() -> Dict[str, Any]:
+    """Unsloth Studio on :8888 — liveness plus the currently loaded model id."""
+    res = _http_get(STUDIO_URL, 5.0)
+    out = {"state": "ok" if res["ok"] else "down", "url": STUDIO_URL,
+           "status": res["status"], "latency_ms": res["latency_ms"],
+           "loaded_model": None, "error": res["error"]}
+    if res["ok"]:
+        try:
+            data = json.loads(res["full"])
+            models = data.get("data") or []
+            # Studio lists every registered model with a loaded flag; the
+            # brain lane is whichever one is actually resident.
+            loaded = [m for m in models
+                      if isinstance(m, dict) and m.get("loaded")]
+            if loaded:
+                out["loaded_model"] = loaded[0].get("id")
+        except ValueError:
+            pass  # body was not JSON — liveness still stands
+    return out
+
+
+def probe_gpu() -> Dict[str, Any]:
+    """GPU memory + utilisation via nvidia-smi (MiB, per GPU)."""
+    out: Dict[str, Any] = {"state": "ok", "gpus": [], "error": None}
+    try:
+        cp = _run(["nvidia-smi",
+                   "--query-gpu=index,name,memory.used,memory.total,utilization.gpu",
+                   "--format=csv,noheader,nounits"], 8)
+    except FileNotFoundError:
+        return {"state": "unavailable", "gpus": [], "error": "nvidia-smi not found"}
+    except Exception as exc:
+        return {"state": "error", "gpus": [], "error": f"{type(exc).__name__}: {exc}"}
+    if cp.returncode != 0:
+        return {"state": "error", "gpus": [],
+                "error": (cp.stderr or cp.stdout).strip()[:200]}
+    for line in cp.stdout.strip().splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 5:
+            continue
+        try:
+            used, total = int(parts[2]), int(parts[3])
+        except ValueError:
+            continue
+        out["gpus"].append({"index": parts[0], "name": parts[1],
+                            "mem_used_mib": used, "mem_total_mib": total,
+                            "mem_pct": round(100.0 * used / total, 1) if total else None,
+                            "util_pct": parts[4]})
+    if not out["gpus"]:
+        out.update(state="error", error="nvidia-smi returned no parsable rows")
+    return out
+
+
+def probe_tailscale() -> Dict[str, Any]:
+    """Self + peers from `tailscale status --json` (stdlib parse, no deps)."""
+    out: Dict[str, Any] = {"state": "ok", "self": None, "peers": [],
+                           "online_peers": 0, "error": None}
+    try:
+        cp = _run(["tailscale", "status", "--json"], 10)
+    except FileNotFoundError:
+        return {"state": "unavailable", "self": None, "peers": [],
+                "online_peers": 0, "error": "tailscale not found"}
+    except Exception as exc:
+        return {"state": "error", "self": None, "peers": [],
+                "online_peers": 0, "error": f"{type(exc).__name__}: {exc}"}
+    if cp.returncode != 0:
+        return {"state": "error", "self": None, "peers": [], "online_peers": 0,
+                "error": (cp.stderr or cp.stdout).strip()[:200] or "tailscale status failed"}
+    try:
+        data = json.loads(cp.stdout)
+    except ValueError:
+        return {"state": "error", "self": None, "peers": [], "online_peers": 0,
+                "error": "unparsable tailscale JSON"}
+    self_node = data.get("Self") or {}
+    if self_node:
+        out["self"] = {
+            "name": self_node.get("HostName") or self_node.get("DNSName") or "?",
+            "ips": [ip.split("/")[0] for ip in (self_node.get("TailscaleIPs") or [])],
+            "online": bool(self_node.get("Online")),
+        }
+    for node in (data.get("Peer") or {}).values():
+        if not isinstance(node, dict):
+            continue
+        peer = {
+            "name": node.get("HostName") or node.get("DNSName") or "?",
+            "os": node.get("OS") or "?",
+            "online": bool(node.get("Online")),
+            "ips": [ip.split("/")[0] for ip in (node.get("TailscaleIPs") or [])],
+            "last_seen": node.get("LastSeen"),
+        }
+        out["peers"].append(peer)
+        if peer["online"]:
+            out["online_peers"] += 1
+    out["peers"].sort(key=lambda p: (not p["online"], p["name"]))
+    return out
+
+
+_PROBES = [
+    ("service", probe_service),
+    ("world_model_api", probe_world_model),
+    ("studio", probe_studio),
+    ("gpu", probe_gpu),
+    ("tailscale", probe_tailscale),
+]
+
+
+def collect(force: bool = False) -> Dict[str, Any]:
+    """All probes in parallel, each bounded by its own timeout. Cached."""
+    if not force and _cache["data"] is not None \
+            and time.time() - _cache["at"] < STATUS_TTL_S:
+        return _cache["data"]
+    results: Dict[str, Any] = {}
+    with ThreadPoolExecutor(max_workers=len(_PROBES)) as pool:
+        futures = {}
+        for name, fn in _PROBES:
+            futures[name] = pool.submit(fn)
+        for name, fut in futures.items():
+            try:
+                results[name] = fut.result()
+            except Exception as exc:  # a probe must never kill the page
+                results[name] = {"state": "error", "error": f"{type(exc).__name__}: {exc}"}
+    data = {"at": time.time(), "probes": results}
+    _cache.update(at=time.time(), data=data)
+    return data
+
+
+if __name__ == "__main__":
+    print(json.dumps(collect(force=True), indent=2))
