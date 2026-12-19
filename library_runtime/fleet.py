@@ -194,6 +194,52 @@ def _ipv4_first(ips: List[str]) -> List[str]:
     return v4 or ips
 
 
+
+def _machine_id() -> str:
+    """Stable machine identifier: based on Tailscale identity, persisted across reboots."""
+    machine_id_path = Path(".hermes/machine-id")
+    # Expand from the library root or HERMES_HOME
+    candidates = []
+    env = os.getenv("LIBRARY_HERMES_HOME")
+    if env:
+        candidates.append(Path(env) / "machine-id")
+    candidates.append(Path("~/.hermes/machine-id").expanduser())
+    candidates.append(Path("/home/josh/.hermes/machine-id"))
+    for p in candidates:
+        if p.is_file():
+            try:
+                return p.read_text(encoding="utf-8").strip()
+            except OSError:
+                continue
+    # Generate and persist new one
+    try:
+        out = subprocess.run(["tailscale", "status", "--json"], capture_output=True,
+                             text=True, timeout=10)
+        import json
+        data = json.loads(out.stdout)
+        hostname = data.get('Self', {}).get('HostName', 'unknown')
+        ips = [ip.split('/')[0] for ip in (data.get('Self', {})).get('TailscaleIPs', [])]
+        primary_ip = ips[0] if ips else 'none'
+        raw = f"{hostname}:{primary_ip}"
+        mid = hashlib.sha256(raw.encode()).hexdigest()[:16]
+        # Persist to first candidate
+        p = candidates[0]
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(mid, encoding="utf-8")
+        return mid
+    except Exception:
+        return "unknown"
+
+
+def get_machine_id() -> str:
+    """Return the stable machine identifier for the current host.
+    
+    This is the same ID used by fleet discovery for deduplication.
+    Generated from Tailscale identity and persisted in ~/.hermes/machine-id.
+    """
+    from .fleet import _machine_id
+    return _machine_id()
+
 def _self_ips() -> set:
     """This machine's own tailscale IPs — a peer with one of them IS us."""
     try:
@@ -273,7 +319,13 @@ def discover(force: bool = False, root: Optional[str] = None) -> List[Dict[str, 
         if host in ("127.0.0.1", "localhost") or \
                 any(ip in self_ips for ip in re.findall(r"\d+\.\d+\.\d+\.\d+", host)):
             host = "local"  # loopback or our own tailscale IP: the same machine
-        hostkey = host
+        # Use machine ID as hostkey for local agents to avoid duplicate/loopback collisions
+        # (the original code set host="local" for all loopback/self-IP agents, causing
+        # different machines to share the "local" key and get deduplicated incorrectly)
+        if host == "local":
+            hostkey = _machine_id()  # each physical machine gets a unique key
+        else:
+            hostkey = host
         cur = by_host.get(hostkey)
         if cur is None or rank.get(agent["state"], 0) > rank.get(cur["state"], 0):
             by_host[hostkey] = agent
