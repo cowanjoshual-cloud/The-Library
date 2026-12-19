@@ -1,13 +1,12 @@
 {
-  "at": 1797674492.932572,
+  "at": 1797686823.3000321,
   "agents": [
     {
       "name": "josh-ThinkStation-P920 (local)",
       "base": "http://127.0.0.1:8377",
-      "os": "local",
-      "online": true,
+      "online": false,
       "kind": "hermes-agent",
-      "state": "online",
+      "state": "offline",
       "version": "1.0.4",
       "features": {
         "chat_completions": true,
