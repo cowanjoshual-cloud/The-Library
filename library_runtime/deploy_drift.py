@@ -132,17 +132,15 @@ def _is_code(path: str) -> bool:
 def _blob_identical(cwd: str, path: str, ref: str) -> bool:
     """True when the working-tree file at `path` is byte-identical to the
     version of it at `ref` (works for tracked and untracked paths alike).
-    The X5 pattern: files copied to the runtime are exactly what a later
-    commit carries — the 'conflict' is fake and the heal is safe."""
-    rc, out, _ = _git(cwd, "show", f"{ref}:{path}", timeout=20.0)
-    if rc != 0:
+    Compared by blob SHA (hash-object vs the committed blob) — exact, no
+    newline/encoding ambiguity. The X5 pattern: files copied to the runtime
+    are exactly what a later commit carries — the 'conflict' is fake and the
+    heal is safe."""
+    rc, blob, _ = _git(cwd, "rev-parse", f"{ref}:{path}", timeout=20.0)
+    if rc != 0 or not blob:
         return False
-    try:
-        with open(Path(cwd, path), "rb") as f:
-            local = f.read()
-    except OSError:
-        return False
-    return local.decode("utf-8", errors="replace") == out
+    rc2, local_hash, _ = _git(cwd, "hash-object", "--", path, timeout=20.0)
+    return rc2 == 0 and local_hash.strip() == blob.strip()
 
 
 # ------------------------------------------------------------------ classification
