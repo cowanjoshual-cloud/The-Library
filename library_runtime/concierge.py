@@ -84,6 +84,109 @@ def local_reply(desk, system, prompt, num_predict=500):
 
 
 # --------------------------------------------------------------------------
+# Native function calling (Josh, 2026-12-19): the old text TOOL protocol made
+# the model *write* its tool calls as markup and hope the parser caught them —
+# fragile, and it leaked raw calls into the chat. Studio's :8888 (llama.cpp
+# --jinja) returns structured tool_calls, so the Librarian now uses real
+# OpenAI-style function calling: schemas below, the model emits tool_calls,
+# the Library executes each and feeds observations back as tool messages.
+# --------------------------------------------------------------------------
+
+TOOL_SCHEMAS = [
+    {"type": "function", "function": {
+        "name": "library_search",
+        "description": "Search the Library's shelves and memory for a topic.",
+        "parameters": {"type": "object", "properties": {
+            "q": {"type": "string", "description": "what to search for"}},
+            "required": ["q"]}}},
+    {"type": "function", "function": {
+        "name": "recent_work",
+        "description": "List the most recent folios and letters the Library has produced.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "studio_sessions",
+        "description": "Pull Unsloth Studio's session memory: stored learned memories and recent chat sessions (titles, timestamps, message counts). Use this for anything about prior Studio sessions or memory.",
+        "parameters": {"type": "object", "properties": {
+            "q": {"type": "string", "description": "optional filter; empty = everything"},
+            "limit": {"type": "integer", "description": "max sessions to list (default 8)"}}}}},
+    {"type": "function", "function": {
+        "name": "find_files",
+        "description": "Find files under the library root or home by name.",
+        "parameters": {"type": "object", "properties": {
+            "q": {"type": "string", "description": "name or pattern to find"}},
+            "required": ["q"]}}},
+    {"type": "function", "function": {
+        "name": "list_dir",
+        "description": "List the contents of a directory (library root or home).",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "directory path"}},
+            "required": ["path"]}}},
+    {"type": "function", "function": {
+        "name": "read_file",
+        "description": "Read a file (library root or home).",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "file path"}},
+            "required": ["path"]}}},
+    {"type": "function", "function": {
+        "name": "shell",
+        "description": "Run a shell command via the Terminal panel and return its output.",
+        "parameters": {"type": "object", "properties": {
+            "command": {"type": "string", "description": "the command to run"}},
+            "required": ["command"]}}},
+    {"type": "function", "function": {
+        "name": "panel_status",
+        "description": "List the Library's panels and their ids.",
+        "parameters": {"type": "object", "properties": {}}}},
+]
+
+
+def _local_chat(desk, system, messages, tools=None, num_predict=500):
+    """One completion with native function calling. Returns (text, tool_calls).
+
+    tool_calls is a list of {name, args} dicts when the model asked for a tool,
+    else []. text is the model's plain content (may be empty when it chose a
+    tool). Never raises — returns ("", []) on any failure.
+    """
+    lib = getattr(desk, "lib", None)
+    if lib is None:
+        return "", []
+    try:
+        gateway = getattr(lib, "gateway", None)
+        execute = getattr(gateway, "execute", None) if gateway is not None else None
+        params = {
+            "messages": [{"role": "system", "content": system}] + list(messages),
+            "num_predict": num_predict, "temperature": 0.4,
+            "timeout_s": local_reply_timeout_s(), "attempts": 1,
+        }
+        if tools:
+            params["tools"] = tools
+        if execute is not None:
+            result = execute("library_core", "ai_completion", params)
+        else:
+            fn = getattr(lib, "_do_ai_completion", None) or getattr(gateway, "_do_ai_completion", None)
+            if not fn:
+                return "", []
+            result = fn(params)
+    except Exception:
+        return "", []
+    if not isinstance(result, dict):
+        return "", []
+    text = str(result.get("response") or "").strip()
+    calls = []
+    for tc in (result.get("tool_calls") or []):
+        try:
+            fn = tc.get("function") or {}
+            name = str(fn.get("name") or "").strip()
+            raw = fn.get("arguments") or "{}"
+            args = json.loads(raw) if isinstance(raw, str) else (raw if isinstance(raw, dict) else {})
+            if name:
+                calls.append({"name": name, "args": args, "id": tc.get("id")})
+        except Exception:
+            continue
+    return text, calls
+
+
+# --------------------------------------------------------------------------
 # The Librarian's hands (Josh, 2026-12-17: in office chat she could not find
 # the Library's work, files, or Unsloth history — her lane was a single
 # fire-and-forget completion, so the tool markup she emitted went nowhere and
@@ -493,33 +596,23 @@ def _librarian_system():
         "- Trained LoRAs: loras/ (datasets, weights)\n"
         "- Unsloth Studio session memory: ~/.unsloth/studio/studio.db is a "
         "SQLite DB (chat_threads, chat_messages, learned_memory) — do not "
-        "guess at it with the shell tool. Use TOOL: studio_sessions {\"q\": "
-        "\"...\"} to pull real sessions and stored memories.\n"
+        "guess at it with the shell tool. Use the studio_sessions tool to "
+        "pull real sessions and stored memories.\n"
         "\n## How work flows\n"
-        "You do the work yourself, two ways:\n"
-        "- Quick lookups (list or read a file, search the shelves or memory, "
-        "run a shell command, check panel status): emit one TOOL line per "
-        "call, exactly like:\n"
-        'TOOL: library_search {"q": "..."}\n'
-        "TOOL: recent_work {}\n"
-        'TOOL: list_dir {"path": "..."}\n'
-        'TOOL: read_file {"path": "..."}\n'
-        'TOOL: shell {"command": "..."}\n'
-        'TOOL: studio_sessions {"q": "..."}\n'
-        "TOOL: panel_status {}\n"
-        "The Library runs each line and returns an OBSERVATION with the real "
-        "result inside this same turn. Keep using tools until you can answer, "
-        "then answer plainly with no TOOL line. At most two tool rounds per "
-        "question.\n"
+        "You have real tools (search, files, shell, Studio sessions, panel "
+        "status). Call them directly — the Library runs them and returns the "
+        "real result inside this same turn. Use them whenever you need to "
+        "look something up; keep calling until you can answer, then answer "
+        "plainly. At most two tool rounds per question.\n"
         "Do NOT narrate plans instead of acting: never write \"I'll check…\" "
-        "or \"let me look…\" with nothing after it — emit the TOOL line and "
-        "let it run. Your reply is the finished answer built from real "
-        "observations, never a promise to do the work later.\n"
-        "- Bigger jobs (research, writing files, code, scanning, anything "
-        "multi-step): include one line — WORK: the task restated — with any "
+        "or \"let me look…\" with nothing after it — call the tool and let it "
+        "run. Your reply is the finished answer built from real results, "
+        "never a promise to do the work later.\n"
+        "For bigger jobs (research, writing files, code, scanning, anything "
+        "multi-step) include one line — WORK: the task restated — with any "
         "short framing you want; the Library routes it to the panels and the "
         "verified result comes back to you here.\n"
-        "Never invent file contents or history — run a tool, route the job, "
+        "Never invent file contents or history — use a tool, route the job, "
         "or say you do not know."
     )
     return base + "\n\n## Clock\n" + now_line() + ("\n\n## Your identity\n" + soul if soul else "") + hands
@@ -689,60 +782,68 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
         tools_run = []
         collected: list = []
         with LOCK:
-            prior = "\n".join(HISTORY["librarian"])
-            prompt = (prior + "\n" if prior else "") + "User: " + text
             system = _librarian_system()
-            # Real hands in office chat (Josh, 2026-12-19: "they are just
-            # texting me their tool calls and doing nothing"). Two ways she
-            # works, both executed: TOOL lines run here in-turn (bounded
-            # rounds + wall-clock budget) with observations fed back into
-            # the conversation; a WORK line routes the job to the panels.
+            # Native function calling (Josh, 2026-12-19): the model emits
+            # structured tool_calls, the Library executes each and feeds the
+            # observation back as a tool message. No markup parsing, no
+            # keyword guessing, no raw calls leaking into the chat. A WORK
+            # line in the final text still routes the job to the panels.
+            messages = []
+            for item in list(HISTORY["librarian"])[-8:]:
+                s = str(item)
+                if s.startswith("User: "):
+                    messages.append({"role": "user", "content": s[6:]})
+                elif s.startswith("Librarian: "):
+                    messages.append({"role": "assistant", "content": s[11:]})
+            messages.append({"role": "user", "content": text})
             answer = ""
             deadline = time.time() + TOOL_BUDGET_S
             rounds = 0
-            nudged = False
             while rounds < TOOL_MAX_ROUNDS and time.time() < deadline:
-                answer = local_reply(desk, system, prompt)
-                if not answer:
-                    # Studio is often briefly busy (model swap, background
-                    # download); one retry before degrading so a momentary
-                    # hiccup never decides she is unreachable.
+                text_out, calls = _local_chat(desk, system, messages, tools=TOOL_SCHEMAS)
+                if not text_out and not calls:
+                    # Studio often briefly busy (model swap, download); one
+                    # retry before degrading so a hiccup never decides she is
+                    # unreachable.
                     time.sleep(1.0)
-                    answer = local_reply(desk, system, prompt)
-                    if not answer:
+                    text_out, calls = _local_chat(desk, system, messages, tools=TOOL_SCHEMAS)
+                    if not text_out and not calls:
                         break
-                # WORK anywhere in the answer — the old anchored re.match
-                # only saw a WORK line at the very start, so any preamble
-                # ("Josh, you're right...\n\nWORK: ...") was shown as text
-                # and no job ever ran.
+                if calls:
+                    # Record the assistant's tool request, then run each tool
+                    # and append its observation as a tool message.
+                    messages.append({
+                        "role": "assistant", "content": text_out or None,
+                        "tool_calls": [
+                            {"id": c.get("id") or f"call_{i}", "type": "function",
+                             "function": {"name": c["name"],
+                                          "arguments": json.dumps(c["args"])}}
+                            for i, c in enumerate(calls)]})
+                    for i, c in enumerate(calls):
+                        obs = _librarian_tool(desk, c["name"], c["args"])
+                        tools_run.append(c["name"])
+                        collected.append(obs)
+                        messages.append({"role": "tool",
+                                         "tool_call_id": c.get("id") or f"call_{i}",
+                                         "content": obs})
+                    rounds += 1
+                    continue
+                # No tool requested: this is her answer.
+                answer = text_out
+                # WORK anywhere in the answer routes the job to the panels.
                 m = re.search(r"\bWORK:\s*(.+)", answer, re.I)
                 if m and m.group(1).strip():
                     return submit(desk, m.group(1).strip(), owner, key)
-                call = _parse_tool_call(answer)
-                if not call:
-                    # She announced intent instead of acting ("I'll read the
-                    # logs and report back") — that is chatter, not work.
-                    # Nudge once with the tool list, then let it stand.
-                    if not nudged and _is_promise(answer):
-                        nudged = True
-                        prompt += ("\n(Do not promise the work — emit the TOOL "
-                                   "line now, or give the finished answer.)")
-                        continue
-                    break
-                obs = _librarian_tool(desk, call["name"], call["args"])
-                tools_run.append(call["name"])
-                collected.append(obs)
-                prompt += ("\nASSISTANT: " + answer.strip()[:300]
-                           + "\nOBSERVATION: " + obs
-                           + "\n(Continue: use another tool if needed, or answer plainly.)")
-                rounds += 1
-            cleaned = _strip_tool_calls(answer).strip() if answer else ""
-            if not cleaned and tools_run:
-                # Rounds exhausted on TOOL lines: one plain-answer try so
-                # the observations she already ran still reach Josh as words.
-                extra = local_reply(desk, system, prompt + "\nAnswer Josh plainly in one short paragraph. No TOOL lines.")
-                cleaned = _strip_tool_calls(extra).strip() if extra else ""
-            answer = cleaned
+                break
+            if not answer and tools_run:
+                # Rounds exhausted on tool calls: one plain-answer pass so the
+                # observations already run still reach Josh as words.
+                text_out, _ = _local_chat(
+                    desk, system,
+                    messages + [{"role": "user",
+                                 "content": "Answer Josh plainly in one short "
+                                            "paragraph from what you found. No tools."}])
+                answer = text_out
             degraded = not answer
             if degraded:
                 _note_model_error(desk, "librarian chat degraded")

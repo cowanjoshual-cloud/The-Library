@@ -35,13 +35,23 @@ class Completion:
             if compatible_base:
                 if not model:
                     return {"error": "No model is available from the configured OpenAI-compatible provider.", "fallback": False}
+                # Native function calling (Josh, 2026-12-19): callers may pass
+                # a real message array and tool schemas instead of a bare
+                # prompt + text TOOL protocol. Studio's :8888 (llama.cpp --jinja)
+                # returns structured tool_calls, so the caller executes them and
+                # feeds observations back — no markup parsing, no keyword guessing.
+                messages = params.get("messages") or [{"role": "user", "content": prompt}]
                 body = {
                     "model": model,
-                    "messages": [{"role": "user", "content": prompt}],
+                    "messages": messages,
                     "temperature": temperature,
                     "max_tokens": num_predict,
                     "stream": False,
                 }
+                tools = params.get("tools")
+                if tools:
+                    body["tools"] = tools
+                    body["tool_choice"] = params.get("tool_choice", "auto")
                 # Qwen3/Qwen4-family Jinja templates reason by default; the
                 # OpenAI-compatible path has no `think` param, so the template
                 # knob is the only reliable suppressor (verified 2026-12-12:
@@ -83,11 +93,14 @@ class Completion:
                         str(part.get("text", "")) for part in answer if isinstance(part, dict)
                     )
                 answer = str(answer).strip()
-                if not answer:
+                tool_calls = message.get("tool_calls") or []
+                # A tool call is a valid turn even with empty text content.
+                if not answer and not tool_calls:
                     return {"error": "Provider returned no final content.", "fallback": False}
                 return {
                     "status": "success", "provider": "openai-compatible",
                     "model": payload.get("model") or model, "response": answer,
+                    "tool_calls": tool_calls,
                 }
 
             # Default provider remains Ollama unless an OpenAI-compatible URL is set.

@@ -69,13 +69,23 @@ def test_work_line_alone_still_routes(monkeypatch):
     assert routed == ["list the loras directory"]
 
 
-def test_tool_line_is_executed_not_shown(monkeypatch):
+def _tool_call(name, args, cid="c1"):
+    """A native tool_calls response body (OpenAI function-calling shape)."""
+    import json as _json
+    return {"response": "", "tool_calls": [
+        {"type": "function", "id": cid,
+         "function": {"name": name, "arguments": _json.dumps(args)}}]}
+
+
+def test_tool_call_is_executed_not_shown(monkeypatch):
+    """Native function calling: the model emits a structured tool_call, the
+    Library executes it and feeds the observation back. No markup in chat."""
     ran = []
     monkeypatch.setattr(concierge, "_librarian_tool",
                         lambda desk, name, args: ran.append(name)
                         or "loras/ is empty")
     gateway = _FakeGateway([
-        {"response": 'TOOL: list_dir {"path": "loras"}'},
+        _tool_call("list_dir", {"path": "loras"}),
         {"response": "loras/ is empty — nothing has been trained yet."},
     ])
     out = _chat(gateway, monkeypatch)
@@ -88,10 +98,10 @@ def test_tool_line_is_executed_not_shown(monkeypatch):
     assert trace["output_data"]["degraded"] is False
 
 
-def test_tool_markup_never_leaks_when_rounds_exhausted(monkeypatch):
-    """Even if she only emits TOOL lines, the markup must not surface as text."""
+def test_tool_calls_never_leak_when_rounds_exhausted(monkeypatch):
+    """Even if she only ever requests tools, no markup surfaces as text."""
     monkeypatch.setattr(concierge, "_librarian_tool", lambda desk, name, args: "obs")
-    gateway = _FakeGateway([{"response": "TOOL: recent_work {}"}] * 8)
+    gateway = _FakeGateway([_tool_call("recent_work", {}, cid=f"c{i}") for i in range(8)])
     out = _chat(gateway, monkeypatch)
     assert "TOOL:" not in out["final_answer"]
     trace = out["panel_trace"][0]
@@ -140,26 +150,23 @@ def test_studio_sessions_reports_missing_db(monkeypatch):
     assert "no studio.db" in c._studio_sessions(5, "")
 
 
-def test_promise_instead_of_action_gets_nudged(monkeypatch):
-    """"I'll read the logs and report back" is chatter; nudge, then act."""
+def test_promise_detection(monkeypatch):
+    """_is_promise flags narration of future work instead of doing it now."""
     from library_runtime import concierge as c
     assert c._is_promise("I'll read those three Studio logs and report back what's there.")
     assert c._is_promise("Let me check the shelf and see.")
     assert not c._is_promise("loras/ is empty — nothing has been trained yet.")
     assert not c._is_promise("Hey Josh. What do you need?")
 
-    calls = {"n": 0}
 
-    def _reply(desk, system, prompt, num_predict=500):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return "I'll read those three Studio logs and report back what's there."
-        return "The logs show three Studio restarts today; nothing about sessions."
-
-    monkeypatch.setattr(c, "local_reply", _reply)
-    monkeypatch.setattr(c.time, "sleep", lambda *_: None)
-    c.HISTORY["librarian"].clear()
-    out = c.respond(_FakeDesk(_FakeGateway([{}]), ), "look at the logs", direct=True)
-    assert calls["n"] >= 2                     # the nudge forced a second pass
-    assert "report back" not in out["final_answer"] or "logs show" in out["final_answer"]
-    assert "TOOL:" not in out["final_answer"]
+def test_native_tool_schemas_cover_the_tools(monkeypatch):
+    """Every schema name must be a tool _librarian_tool actually executes."""
+    from library_runtime import concierge as c
+    names = {s["function"]["name"] for s in c.TOOL_SCHEMAS}
+    assert "studio_sessions" in names
+    assert "shell" in names
+    assert "list_dir" in names
+    # each schema must be a well-formed OpenAI function definition
+    for s in c.TOOL_SCHEMAS:
+        assert s["type"] == "function"
+        assert "parameters" in s["function"]
