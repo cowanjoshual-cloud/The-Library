@@ -405,15 +405,26 @@ def _librarian_system():
         "- Trained LoRAs: loras/ (datasets, weights)\n"
         "- Unsloth Studio data: ~/.unsloth (sessions and logs — use the shell tool)\n"
         "\n## How work flows\n"
-        "You do not run tools yourself in this chat. Never emit TOOL lines. "
-        "Concrete jobs are routed to the Library's panels, whose models do the "
-        "work and return it for you to verify, edit, or send back with notes. "
-        "If Josh asks for actual work (research, reading or writing files, "
-        "code, scanning, anything that needs doing), reply with exactly one "
-        "line — WORK: the task restated — and nothing else; the Library will "
-        "route it to the panels. Otherwise answer conversation directly and "
-        "plainly. Never invent file contents or history — if you do not know, "
-        "say so."
+        "You do the work yourself, two ways:\n"
+        "- Quick lookups (list or read a file, search the shelves or memory, "
+        "run a shell command, check panel status): emit one TOOL line per "
+        "call, exactly like:\n"
+        'TOOL: library_search {"q": "..."}\n'
+        "TOOL: recent_work {}\n"
+        'TOOL: list_dir {"path": "..."}\n'
+        'TOOL: read_file {"path": "..."}\n'
+        'TOOL: shell {"command": "..."}\n'
+        "TOOL: panel_status {}\n"
+        "The Library runs each line and returns an OBSERVATION with the real "
+        "result inside this same turn. Keep using tools until you can answer, "
+        "then answer plainly with no TOOL line. At most two tool rounds per "
+        "question.\n"
+        "- Bigger jobs (research, writing files, code, scanning, anything "
+        "multi-step): include one line — WORK: the task restated — with any "
+        "short framing you want; the Library routes it to the panels and the "
+        "verified result comes back to you here.\n"
+        "Never invent file contents or history — run a tool, route the job, "
+        "or say you do not know."
     )
     return base + "\n\n## Clock\n" + now_line() + ("\n\n## Your identity\n" + soul if soul else "") + hands
 
@@ -573,8 +584,8 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             return {"final_answer": "What have you brought me?"}
         # Real work goes to the library proper: triage through panels,
         # models run the jobs, results come back for the librarian to
-        # verify (accept / reject / edit / send back with notes).
-        # Office chat is conversation only — no inline tool poking.
+        # verify (accept / reject / edit / send back with notes). Quick
+        # lookups she runs herself with TOOL lines; bigger jobs go to panels.
         work, routed, _co = request_mode(text.strip(), force)
         if work:
             return submit(desk, text.strip(), owner, key)
@@ -585,25 +596,48 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             prior = "\n".join(HISTORY["librarian"])
             prompt = (prior + "\n" if prior else "") + "User: " + text
             system = _librarian_system()
-            # One-shot conversation answer. No inline tool loop: concrete
-            # work is routed above to the panels, and lookups belong to the
-            # library's own machinery — the librarian verifies, she does not
-            # poke around herself.
-            answer = local_reply(desk, system, prompt)
-            if not answer:
-                # Studio is often briefly busy (model swap, background
-                # download); one retry before degrading so a momentary
-                # hiccup never decides she is unreachable.
-                time.sleep(1.0)
+            # Real hands in office chat (Josh, 2026-12-19: "they are just
+            # texting me their tool calls and doing nothing"). Two ways she
+            # works, both executed: TOOL lines run here in-turn (bounded
+            # rounds + wall-clock budget) with observations fed back into
+            # the conversation; a WORK line routes the job to the panels.
+            answer = ""
+            deadline = time.time() + TOOL_BUDGET_S
+            rounds = 0
+            while rounds < TOOL_MAX_ROUNDS and time.time() < deadline:
                 answer = local_reply(desk, system, prompt)
-            if answer:
-                answer = _strip_tool_calls(answer) or answer.strip()
-            # If she asks for real work, hand it to the library proper:
-            # panels triage, models do the jobs, results come back to her
-            # for verification. Never done inline in office chat.
-            m = re.match(r"\s*WORK:\s*(.+)", answer or "", re.I | re.S)
-            if m:
-                return submit(desk, m.group(1).strip(), owner, key)
+                if not answer:
+                    # Studio is often briefly busy (model swap, background
+                    # download); one retry before degrading so a momentary
+                    # hiccup never decides she is unreachable.
+                    time.sleep(1.0)
+                    answer = local_reply(desk, system, prompt)
+                    if not answer:
+                        break
+                # WORK anywhere in the answer — the old anchored re.match
+                # only saw a WORK line at the very start, so any preamble
+                # ("Josh, you're right...\n\nWORK: ...") was shown as text
+                # and no job ever ran.
+                m = re.search(r"\bWORK:\s*(.+)", answer, re.I)
+                if m and m.group(1).strip():
+                    return submit(desk, m.group(1).strip(), owner, key)
+                call = _parse_tool_call(answer)
+                if not call:
+                    break
+                obs = _librarian_tool(desk, call["name"], call["args"])
+                tools_run.append(call["name"])
+                collected.append(obs)
+                prompt += ("\nASSISTANT: " + answer.strip()[:300]
+                           + "\nOBSERVATION: " + obs
+                           + "\n(Continue: use another tool if needed, or answer plainly.)")
+                rounds += 1
+            cleaned = _strip_tool_calls(answer).strip() if answer else ""
+            if not cleaned and tools_run:
+                # Rounds exhausted on TOOL lines: one plain-answer try so
+                # the observations she already ran still reach Josh as words.
+                extra = local_reply(desk, system, prompt + "\nAnswer Josh plainly in one short paragraph. No TOOL lines.")
+                cleaned = _strip_tool_calls(extra).strip() if extra else ""
+            answer = cleaned
             degraded = not answer
             if degraded:
                 _note_model_error(desk, "librarian chat degraded")
