@@ -1,0 +1,16 @@
+[Unit]
+Description=The Library post-boot fleet probe (GUI :8765 + world model :8000 -> fleet status board)
+After=the-library.service
+# No Requires=/BindsTo=: the probe must run — and record honestly — even
+# when the-library.service failed to start. That failure is the probe's job.
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/library_project
+Environment=LIBRARY_HOME=%h/library_project
+# System python on purpose: the probe must survive a broken library venv.
+ExecStart=/usr/bin/python3 %h/library_project/scripts/postboot_probe.py --trigger postboot
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
