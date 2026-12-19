@@ -147,6 +147,28 @@ def _ledger(desk, lib=None) -> Any:
         return None
 
 
+def _capture_routes(desk, lib=None) -> Dict[str, Any]:
+    """RD-L4: file completed folio routes into tiered memory (best effort).
+
+    Never fatal — consolidation must not die over route capture. The
+    orchestrator (L2) may also call ``route_recorder.capture_routes``
+    directly at completion; the sweep is idempotent per folio either way.
+    """
+    if lib is None:
+        lib = getattr(desk, "lib", None)
+    if lib is None:
+        return {"error": "no lib"}
+    try:
+        memory = lib.memory
+    except AttributeError:
+        return {"error": "no memory"}
+    try:
+        from library_parts import route_recorder
+        return route_recorder.capture_routes(memory)
+    except Exception as exc:
+        return {"error": str(exc)[:200]}
+
+
 def _parse_iso(value: Any) -> Optional[dt.datetime]:
     try:
         aware = dt.datetime.fromisoformat(str(value))
@@ -393,6 +415,12 @@ def run(desk, lib=None, force: bool = False) -> Dict[str, Any]:
     rollup = ledger_rollup(desk, lib)
     stale = stale_sweep(desk, lib)
 
+    # RD-L4: route capture — every completed folio's full route lands in
+    # tiered memory (idempotent per folio; the orchestrator may also call
+    # route_recorder.capture_routes directly at completion — same route_id,
+    # never double-filed).
+    routes = _capture_routes(desk, lib)
+
     # 1+2: shelves compiler refresh (and the dossier stitching it performs).
     compile_result, compile_error = None, ""
     try:
@@ -433,6 +461,7 @@ def run(desk, lib=None, force: bool = False) -> Dict[str, Any]:
                    "filed": bool(rollup_claim.get("filed")),
                    "memory_id": rollup_claim.get("memory_id")},
         "pulse_beats": pulse.get("beats", 0),
+        "routes": routes,
     }
     state = _load_state(root)
     state["last_run"] = summary

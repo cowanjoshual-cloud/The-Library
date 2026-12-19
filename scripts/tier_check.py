@@ -115,6 +115,43 @@ def main():
     check("stats: tagged + route counts sane",
           st["tagged"] >= 8 and st["routes"] == 1 and st["untagged_read_as"] == "library")
 
+    # 8. route recorder: completed folio -> tiered route, idempotent
+    import json as _json
+    from library_parts import route_recorder
+    entries_dir = os.path.join(tmp, "entries")
+    os.makedirs(entries_dir, exist_ok=True)
+    folio = {
+        "id": "entry_proof_001", "status": "completed",
+        "user_prompt": "What is the greenhouse status?",
+        "steps": [{"panel_id": "search", "action": "find",
+                   "functioning_explanation": "Found greenhouse logs."}],
+        "synthesis": "Greenhouse nominal.",
+    }
+    with open(os.path.join(entries_dir, "entry_proof_001.json"), "w") as fh:
+        _json.dump(folio, fh)
+    with open(os.path.join(entries_dir, "entry_proof_002.json"), "w") as fh:
+        _json.dump(dict(folio, id="entry_proof_002", status="failed"), fh)
+
+    class FakeMemory:
+        pass
+    fm = FakeMemory()
+    fm.tiers = tiers
+    fm.entries_dir = entries_dir
+    fm.archive_dir = None
+
+    res1 = route_recorder.capture_routes(fm)
+    check("recorder files the completed folio's route",
+          res1["filed"] == 1 and "entry_proof_001" in res1["new_route_ids"])
+    check("recorder skips failed folios",
+          all(r != "entry_proof_002" for r in res1["new_route_ids"]))
+    res2 = route_recorder.capture_routes(fm)
+    check("recorder is idempotent (second pass files nothing new)",
+          res2["filed"] == 0 and res2["skipped_existing"] >= 1)
+    rt_hits = [r for r in tiers.recall("greenhouse status route",
+                                       perspective="library", k=20)
+               if r["route_id"] == "entry_proof_001"]
+    check("recorded route retrievable via recall", len(rt_hits) >= 1)
+
     print(f"\n{passed} passed, {failed} failed  (scratch: {tmp})")
     return 1 if failed else 0
 
