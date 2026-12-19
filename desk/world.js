@@ -602,10 +602,27 @@ $("#librarianForm").addEventListener("submit", async (e) => {
   inp.value = "";
   const log = $("#librarianLog");
   appendChatBubble(log, { role: "user", text });
-  const wait = appendChatBubble(log, { role: "assistant", sender: "The Librarian", text: "…consulting The Librarian's model." });
+  // Live thinking display: poll the Desk while the work runs and render the
+  // current phase + the evidence files the panels have persisted so far.
+  const wait = appendChatBubble(log, { role: "assistant", sender: "The Librarian", text: "…working on it." });
+  let thinking = true;
+  const poll = setInterval(async () => {
+    if (!thinking) return;
+    try {
+      const s = await (await fetch("/api/jarvis/status")).json();
+      const ev = Array.isArray(s.evidence) ? s.evidence : [];
+      const lines = [s.phase || "working…"];
+      ev.slice(0, 5).forEach((x) => lines.push("· " + (x.label || x.file)));
+      const el = wait.querySelector("div");
+      if (el) el.textContent = "…" + lines.join("\n");
+      log.scrollTop = log.scrollHeight;
+    } catch {}
+  }, 1500);
   log.scrollTop = log.scrollHeight;
   try {
     const r = await postJSON("/api/librarian/chat", { input: text });
+    thinking = false;
+    clearInterval(poll);
     wait.remove();
     appendChatBubble(log, {
       role: "assistant",
@@ -616,6 +633,8 @@ $("#librarianForm").addEventListener("submit", async (e) => {
     });
     if (Array.isArray(r.verifications)) renderVerificationQueue(r.verifications);
   } catch (err) {
+    thinking = false;
+    clearInterval(poll);
     wait.firstChild.textContent = `(workroom error — ${err.message})`;
   }
   log.scrollTop = log.scrollHeight;

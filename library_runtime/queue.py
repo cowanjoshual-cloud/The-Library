@@ -184,6 +184,39 @@ class Desk:
             self.cv.notify_all()
             return job
 
+    def wait_job_live(self, job_id, timeout=180.0):
+        """wait_job plus the job's live phase and persisted evidence files.
+
+        Office chat shows the thinking: the director updates self.phase per
+        round and persists evidence under library/evidence/ — both are read
+        here so the chat drawer can render them while the job runs.
+        Returns (job, {phase, evidence}).
+        """
+        import os
+        job = self.wait_job(job_id, timeout=timeout)
+        base = str(getattr(self.lib, "base_dir", "") or ".")
+        evidence = []
+        if job:
+            # Evidence files are named <entry_id>_<n>.json; find the job's
+            # folio by its user prompt instead of guessing a name link.
+            want = str((job.get("payload") or {}).get("text", ""))[:120]
+            ent_dir = os.path.join(base, "library", "entries")
+            ev_dir = os.path.join(base, "library", "evidence")
+            try:
+                import json as _json
+                for name in os.listdir(ent_dir):
+                    if not name.endswith(".json"):
+                        continue
+                    with open(os.path.join(ent_dir, name), encoding="utf-8") as fh:
+                        if str(_json.load(fh).get("user_prompt", ""))[:120] != want:
+                            continue
+                    prefix = name[:-5]
+                    evidence = sorted(f for f in os.listdir(ev_dir) if f.startswith(prefix + "_"))
+                    break
+            except Exception:
+                pass
+        return job, {"phase": self.phase, "evidence": evidence}
+
     def wait_job(self, job_id, timeout=180.0):
         """Bounded wait for one job to reach a terminal status.
 

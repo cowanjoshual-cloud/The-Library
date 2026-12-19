@@ -211,6 +211,7 @@ def create(lib):
                 "interval": desk.interval, "next_idle": desk.next_idle,
                 "queue": sum(j["status"] == "queued" for j in jobs),
                 "jobs": jobs[-30:], "appearance": Theme(lib).read(),
+                "evidence": _recent_evidence(lib),
                 "letters": letters_summary(),
                 "voice": voice.brief(),
                 "gpu": desk.broker.brief(),
@@ -393,3 +394,25 @@ def create(lib):
         return result
 
     return app
+
+
+def _recent_evidence(lib, limit=8):
+    """Newest persisted evidence rows, for the live thinking display."""
+    import os
+    ev_dir = os.path.join(str(getattr(lib, "base_dir", "") or "."), "library", "evidence")
+    try:
+        files = sorted((f for f in os.listdir(ev_dir) if f.endswith(".json")),
+                       key=lambda f: os.path.getmtime(os.path.join(ev_dir, f)), reverse=True)
+    except OSError:
+        return []
+    out = []
+    for f in files[:limit]:
+        try:
+            import json as _json
+            with open(os.path.join(ev_dir, f), encoding="utf-8") as fh:
+                data = _json.load(fh)
+            label = data.get("command") or data.get("path") or f
+            out.append({"file": f, "label": str(label)[:140]})
+        except Exception:
+            out.append({"file": f, "label": f})
+    return out

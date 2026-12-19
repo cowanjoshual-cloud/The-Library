@@ -712,19 +712,34 @@ def submit(desk, text, owner, key):
     # Office chat waits (bounded) for the REAL result instead of echoing the
     # canned "I've sent that to the Librarian" filler (Josh, 2026-12-18: the
     # filler hid both the verified answer and silent job failures).
+    progress = []
+    live = getattr(desk, "wait_job_live", None) if owner == "librarian" else None
     if owner == "librarian" and pre_status in ("queued", "dispatched", "working"):
         try:
             wait_s = float(os.environ.get("LIBRARY_LIBRARIAN_CHAT_WAIT_S", "180"))
         except ValueError:
             wait_s = 180.0
-        waiter = getattr(desk, "wait_job", None)
-        if waiter:
+        if live:
             try:
-                job = waiter(job["id"], timeout=wait_s) or job
+                job, live_info = live(job["id"], timeout=wait_s) or (job, {})
+                if isinstance(live_info, dict):
+                    progress = [str(live_info.get("phase") or "")]
+                    progress += [str(e) for e in (live_info.get("evidence") or [])]
+                else:
+                    progress = [str(live_info)]
             except Exception:
-                pass
+                job = getattr(desk, "wait_job", lambda *_a, **_k: None)(job["id"], timeout=wait_s) or job
+        else:
+            waiter = getattr(desk, "wait_job", None)
+            if waiter:
+                try:
+                    job = waiter(job["id"], timeout=wait_s) or job
+                except Exception:
+                    pass
     status = job.get("status")
     result = job.get("result") or {}
+    if isinstance(result.get("evidence_files"), list):
+        progress = [str(e) for e in result["evidence_files"]] + progress
     folio_id = None
     if status == "done" and pre_status == "done":
         message = "That work already completed. I've kept the earlier result."
@@ -756,6 +771,7 @@ def submit(desk, text, owner, key):
                                          "Librarian: " + message[:400]))
     who = "librarian" if owner == "librarian" else "jarvis"
     return {"job": job["id"], "final_answer": message, "folio_id": folio_id,
+            "progress": progress,
             "panel_trace": [
                 _trace(who, "route_work",
                        "The work was submitted to the Librarian's queue"

@@ -403,6 +403,9 @@ class TheLibrary:
             result["memory_candidate"] = memory_candidate
         if memory_capture_error:
             result["memory_capture_error"] = memory_capture_error
+        # Evidence files this job persisted (live thinking display + drawer).
+        if isinstance(coord_result.get("evidence_files"), list):
+            result["evidence_files"] = coord_result["evidence_files"]
         # Surface the raw panel output alongside the synthesized answer so the
         # user can see exactly what the panels produced (full transparency).
         if coord_result.get("raw_final"):

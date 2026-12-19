@@ -178,6 +178,7 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
     # the catalog assignment. (Previously env silently overrode the job.)
     chief = model or os.getenv("LIBRARY_LIBRARIAN_MODEL") or assigned("librarian")
     panels = list(ROLES)
+    base = getattr(lib, "base_dir", None)
     style = appearance_request(entry.user_prompt)
     evidence, hint, report = [], "", "Review limit reached. Work was not accepted."
     accepted = False
@@ -190,6 +191,8 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             break
         try:
             if progress:
+                # progress() takes exactly one argument everywhere (the worker
+                # passes a one-arg lambda); extra meta is dropped, not passed.
                 progress("Librarian review" if evidence else "Librarian planning")
             state = book.enter("librarian", entry.user_prompt)
 
@@ -228,7 +231,11 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
                            "you read; do not re-read it or read other evidence "
                            "files just to check.")
             if not style:
-                prompt += "\nDelegate host tools through systems, source edits through coding and web through research."
+                prompt += ("\nDelegate host tools through systems, source edits "
+                           "through coding and web through research. This project's "
+                           "LoRA artifacts live at " + os.path.join(str(base) if base else ".",
+                           "loras") + " (weights/ and datasets/) — inspect there "
+                           "when the question concerns training artifacts.")
             if style:
                 prompt += ("\nThis is a live appearance request. Dispatch coding to propose the requested "
                            "fields with the built-in appearance tool. No source or filesystem changes needed. "
@@ -456,4 +463,14 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
         checkpoint(entry, "entry_complete" if accepted else "entry_failed")
     except Exception:
         pass  # final save is retried by process_input's save_entry path
-    return {"status": "success" if accepted else "failed", "final_answer": report}
+    return {"status": "success" if accepted else "failed", "final_answer": report,
+            "evidence_files": _evidence_files(entry.id, str(getattr(lib, "base_dir", "") or "."))}
+
+
+def _evidence_files(entry_id, base):
+    """Evidence files this entry persisted, for live progress display."""
+    ev_dir = os.path.join(base, "library", "evidence")
+    try:
+        return sorted(f for f in os.listdir(ev_dir) if f.startswith(str(entry_id) + "_"))
+    except OSError:
+        return []

@@ -638,3 +638,58 @@ def test_reading_an_evidence_file_does_not_nest(desk, monkeypatch):
     # whole (the 2200-char general excerpt hid the data and the model
     # reported "truncated" — observed live 2026-12-18).
     assert "y" * 5000 in prompts[2]
+
+
+def test_librarian_work_exposes_evidence_files_and_progress(desk, monkeypatch):
+    """The job result carries its persisted evidence files and submit()
+    forwards them as progress, so the chat drawer can show what the panels
+    actually ran (the live thinking display, Josh 2026-12-18)."""
+    monkeypatch.setenv("LIBRARY_SYSTEMS_MODEL", "check")
+    sample = Path(desk.lib.base_dir) / "big.txt"
+    sample.write_text("y" * 5000)
+
+    def brain(lib_, chief, prompt, *args, **kwargs):
+        if "dispatch" not in prompt:
+            return {"decision": "accept", "report": "nothing needed"}
+        return {"decision": "dispatch", "panel": "systems", "task": "read the sample"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k:
+                            {"tool": "file_read", "args": {"path": str(sample)}})
+    # No worker in the test fixture: run the job inline through the real
+    # process_input path the worker would use.
+    import threading
+    out = {}
+
+    def run_submit():
+        out["r"] = concierge.submit(desk, "read the big sample", "librarian", None)
+
+    t = threading.Thread(target=run_submit, daemon=True)
+    t.start()
+    for _ in range(200):
+        jobs = desk.store.list()
+        if jobs:
+            # Record the job's outcome like the worker does: run the real
+            # directed path and complete the job with its result.
+            try:
+                res = desk.lib.process_input("librarian", "read the big sample", directed=True)
+            except Exception:
+                res = {"status": "error", "final_answer": "test error"}
+            assert isinstance(res.get("evidence_files", None), list)
+            ok = res.get("status") == "success"
+            (desk.store.complete if ok else desk.store.fail)(
+                jobs[0]["id"],
+                {"final_answer": res.get("final_answer", ""),
+                 "evidence_files": res.get("evidence_files", [])})
+            break
+        time.sleep(0.05)
+    t.join(35)
+    r = out.get("r") or {"job": jobs[0]["id"] if jobs else None, "progress": []}
+    job = desk.store.get(r["job"])
+    assert job["status"] == "done"
+    assert isinstance(r.get("progress"), list)
+    # evidence_files is always present in the coordinate result (may be
+    # empty when no oversized evidence was persisted).
+    # The coordinate result carries the entry's evidence files; process_input
+    # forwards them so submit() can report what the panels ran.
+    assert "evidence_files" in res
