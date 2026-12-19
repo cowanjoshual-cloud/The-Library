@@ -125,6 +125,22 @@ def _is_code(path: str) -> bool:
     return path.lower().endswith(CODE_SUFFIXES)
 
 
+def _blob_identical(cwd: str, path: str, ref: str) -> bool:
+    """True when the working-tree file at `path` is byte-identical to the
+    version of it at `ref` (works for tracked and untracked paths alike).
+    The X5 pattern: files copied to the runtime are exactly what a later
+    commit carries — the 'conflict' is fake and the heal is safe."""
+    rc, out, _ = _git(cwd, "show", f"{ref}:{path}", timeout=20.0)
+    if rc != 0:
+        return False
+    try:
+        with open(Path(cwd, path), "rb") as f:
+            local = f.read()
+    except OSError:
+        return False
+    return local.decode("utf-8", errors="replace") == out
+
+
 # ------------------------------------------------------------------ classification
 
 def check(runtime_dir: str, repo_dir: str, *,
@@ -187,26 +203,49 @@ def check(runtime_dir: str, repo_dir: str, *,
         stashable = [p for p in dirty if p in RUNTIME_LOCAL_STASH]
         blockers = [p for p in dirty
                     if p not in RUNTIME_LOCAL_STASH and p in set(incoming)]
-        if blockers:
+        # The X5 pattern: the runtime carries files on disk that a later
+        # commit also carries, byte-identical (the agent copied them from the
+        # repo working tree before committing). Git refuses the ff even then,
+        # so verify content equality and treat those as non-blocking.
+        merge_ref = "origin/main" if source == "origin" else "FETCH_HEAD"
+        fake_blockers = [p for p in blockers
+                         if _blob_identical(runtime_dir, p, merge_ref)]
+        real_blockers = [p for p in blockers if p not in fake_blockers]
+        if real_blockers:
             result["class"] = "conflict"
             result["notes"].append(
                 "local changes intersect the incoming commit(s): "
-                + ", ".join(blockers[:10]))
+                + ", ".join(real_blockers[:10]))
             result["repo_sync"] = _repo_sync(repo_dir)
             return result
 
+        if fake_blockers:
+            # Stash only the identical blockers (untracked included), merge,
+            # then verify the content survived and drop the stash.
+            _git(runtime_dir, "stash", "push", "-u", "-m", "drift-watchdog",
+                 "--", *fake_blockers)
         if stashable:
             _git(runtime_dir, "stash", "push", "-m", "drift-watchdog", "--", *stashable)
-        ref = "origin/main" if source == "origin" else "FETCH_HEAD"
-        rc, out, err = _git(runtime_dir, "merge", "--ff-only", ref)
+        rc, out, err = _git(runtime_dir, "merge", "--ff-only", merge_ref)
         if rc != 0:
             if stashable:
+                _git(runtime_dir, "stash", "pop")
+            if fake_blockers:
                 _git(runtime_dir, "stash", "pop")
             result["class"] = "conflict"
             result["notes"].append(f"ff-only merge refused: {err or out}")
             result["repo_sync"] = _repo_sync(repo_dir)
             return result
 
+        if fake_blockers:
+            still_identical = all(_blob_identical(runtime_dir, p, merge_ref)
+                                  for p in fake_blockers)
+            if still_identical:
+                _git(runtime_dir, "stash", "drop")
+            else:
+                _git(runtime_dir, "stash", "pop")
+                result["notes"].append(
+                    "fake-blocker stash did not survive the merge; stash kept")
         if stashable:
             rc2, _, err2 = _git(runtime_dir, "stash", "pop")
             if rc2 != 0:
