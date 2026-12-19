@@ -29,6 +29,7 @@ from library_parts.recall import Recall
 from library_parts.graph_links import GraphLinks
 from library_parts.graph_evidence import GraphEvidence
 from library_parts.memory_stats import MemoryStats
+from library_parts.memory_tiers import TieredMemory
 
 class TheLibraryMemory(GraphStorage, GraphWrites, Recall, GraphLinks, GraphEvidence, MemoryStats):
     """Persistent folio index with optional legacy graph exploration.
@@ -45,6 +46,9 @@ class TheLibraryMemory(GraphStorage, GraphWrites, Recall, GraphLinks, GraphEvide
         archive/          <- cold folios and JSON sidecars, still searchable
         graph_state.json  <- node metadata and legacy association edges
         memory_records.jsonl <- typed-claim lifecycle events
+        memory_tiers.jsonl   <- RD-L4 tiered ownership index (library /
+                                librarian / concierge); untagged records
+                                read as library tier
     """
 
     # Recency tie-break half-life for episode search. This does not expire
@@ -83,6 +87,10 @@ class TheLibraryMemory(GraphStorage, GraphWrites, Recall, GraphLinks, GraphEvide
         self.archive_dir = os.path.join(self.storage_dir, "archive")
         self.graph_state_path = os.path.join(self.storage_dir, "graph_state.json")
         self.ledger = MemoryLedger(os.path.join(self.storage_dir, "memory_records.jsonl"))
+        # RD-L4: tiered ownership overlay (library / librarian / concierge) —
+        # a sidecar index over the ledger; recall(perspective=...) is the
+        # context feed for the orchestrator's atomic calls.
+        self.tiers = TieredMemory(self.ledger, self.storage_dir)
 
         self.HALF_LIFE_HOURS = half_life_hours
 

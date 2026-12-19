@@ -277,6 +277,24 @@ def create(lib):
             return JSONResponse(result, 502)
         return result
 
+    # -------- RD-L4: tiered memory — who owns what, visible to whom -------
+
+    @app.get("/api/memory/tiers")
+    def memory_tiers_status():
+        memory = getattr(lib, "memory", None)
+        tiers = getattr(memory, "tiers", None)
+        if tiers is None:
+            return JSONResponse({"error": "tiered memory not wired"}, status_code=502)
+        return tiers.stats()
+
+    @app.get("/api/memory/tiers/recall")
+    def memory_tiers_recall(q: str, perspective: str = "library", k: int = 8):
+        memory = getattr(lib, "memory", None)
+        tiers = getattr(memory, "tiers", None)
+        if tiers is None:
+            return JSONResponse({"error": "tiered memory not wired"}, status_code=502)
+        return {"query": q, "perspective": perspective, "results": tiers.recall(q, perspective=perspective, k=k)}
+
     # -------- A4: the verification loop — submitted work awaits a verdict ----
 
     @app.get("/api/verification")
