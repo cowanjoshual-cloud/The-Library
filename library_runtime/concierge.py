@@ -266,6 +266,91 @@ def _parse_tool_call(text):
     return None
 
 
+_PROMISE_RE = re.compile(
+    r"\b(i(?:'|wi)?ll|let me|i(?:'| a)m going to|i need to|i should|i(?:'| a)m about to)\b[^.!?]{0,80}"
+    r"\b(check|look|read|scan|find|pull|run|inspect|see|report|review|verify)\b", re.I)
+
+
+def _is_promise(text):
+    """True when she narrates future work instead of doing it now.
+
+    Observed 2026-12-19: asked for the Unsloth sessions she answered "I'll read
+    those three Studio logs … and report back what's there" — with no TOOL line
+    and nothing after it, so the turn ended on a promise and Josh got chatter.
+    """
+    if not text:
+        return False
+    tail = text.strip().splitlines()[-1] if text.strip() else ""
+    return bool(_PROMISE_RE.search(tail)) or bool(_PROMISE_RE.search(text[-220:]))
+
+
+def _studio_sessions(limit=8, query=""):
+    """Read Unsloth Studio's own session memory straight out of studio.db.
+
+    Josh, 2026-12-19: asked for the Unsloth memories, the Librarian shelled
+    around ~/.unsloth, found only logs, and reported "no conversation
+    records" — the sessions live in a SQLite DB, not loose files, and no tool
+    could reach them. Read-only; the auth/ credential dirs stay untouched.
+    """
+    db = os.path.expanduser("~/.unsloth/studio/studio.db")
+    if not os.path.isfile(db):
+        return f"no studio.db at {db} — Studio has no session database yet."
+    import sqlite3
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+    lines = []
+    try:
+        rows = con.execute(
+            "select scope, entries FROM learned_memory").fetchall()
+        found = False
+        for scope, entries in rows:
+            try:
+                mem = json.loads(entries or "{}")
+            except Exception:
+                continue
+            for key, item in (mem or {}).items():
+                val = str((item or {}).get("value") or "").strip()
+                if not val:
+                    continue
+                if query and query.lower() not in val.lower():
+                    continue
+                lines.append(f"[memory:{scope}] {key}: {val}")
+                found = True
+        if not found:
+            lines.append("(learned_memory: nothing stored)")
+        try:
+            n = int(limit)
+        except (TypeError, ValueError):
+            n = 8
+        n = max(1, min(n, 25))
+        like = f"%{query.strip()}%" if query.strip() else "%"
+        threads = con.execute(
+            "select t.title, t.model_id, t.updated_at,"
+            " (select count(*) from chat_messages m where m.thread_id = t.id)"
+            " FROM chat_threads t WHERE t.title LIKE ? ORDER BY t.updated_at DESC"
+            " LIMIT ?", (like, n)).fetchall()
+        if threads:
+            lines.append(f"\nStudio sessions ({len(threads)} of the newest):")
+            for title, model, updated, msgs in threads:
+                when = ""
+                try:
+                    when = time.strftime("%Y-%m-%d %H:%M",
+                                         time.localtime(float(updated) / 1000))
+                except Exception:
+                    pass
+                lines.append(f"- [{when}] ({msgs} msgs) {str(title)[:90]}"
+                             + (f" — {model}" if model else ""))
+        else:
+            lines.append("\n(no matching Studio sessions)")
+    except Exception as e:
+        lines.append(f"studio.db read failed: {e}")
+    finally:
+        try:
+            con.close()
+        except Exception:
+            pass
+    return _clip("\n".join(lines))
+
+
 def _librarian_tool(desk, name, args):
     """Execute one librarian tool; returns an observation string. Never raises."""
     try:
@@ -330,6 +415,8 @@ def _librarian_tool(desk, name, args):
             res = panel.execute({"command": cmd, "timeout": 30})
             out = (res.get("data") or {}).get("result") or res.get("error") or str(res)
             return _clip(f"$ {cmd}\n{out}")
+        if name == "studio_sessions":
+            return _studio_sessions(args.get("limit", 8), str(args.get("q") or args.get("query") or ""))
         if name == "panel_status":
             reg = getattr(lib, "panel_registry", None)
             if reg is None:
@@ -337,7 +424,8 @@ def _librarian_tool(desk, name, args):
             rows = [f"{p.get('id')}: {p.get('name')}" for p in reg.list_panels()]
             return _clip("Panels:\n" + "\n".join(rows))
         return (f"Unknown tool '{name}'. Tools: library_search, find_files, "
-                "recent_work, list_dir, read_file, shell, panel_status.")
+                "recent_work, studio_sessions, list_dir, read_file, shell, "
+                "panel_status.")
     except Exception as e:
         return f"tool error: {e}"
 
@@ -403,7 +491,10 @@ def _librarian_system():
         f"- Library root: {_library_root()} — EVOLUTION.md is the standing brief and log.\n"
         "- Memory folios: library/entries/ · letters: library/letters/ · chat history: library/chat_history.json\n"
         "- Trained LoRAs: loras/ (datasets, weights)\n"
-        "- Unsloth Studio data: ~/.unsloth (sessions and logs — use the shell tool)\n"
+        "- Unsloth Studio session memory: ~/.unsloth/studio/studio.db is a "
+        "SQLite DB (chat_threads, chat_messages, learned_memory) — do not "
+        "guess at it with the shell tool. Use TOOL: studio_sessions {\"q\": "
+        "\"...\"} to pull real sessions and stored memories.\n"
         "\n## How work flows\n"
         "You do the work yourself, two ways:\n"
         "- Quick lookups (list or read a file, search the shelves or memory, "
@@ -414,11 +505,16 @@ def _librarian_system():
         'TOOL: list_dir {"path": "..."}\n'
         'TOOL: read_file {"path": "..."}\n'
         'TOOL: shell {"command": "..."}\n'
+        'TOOL: studio_sessions {"q": "..."}\n'
         "TOOL: panel_status {}\n"
         "The Library runs each line and returns an OBSERVATION with the real "
         "result inside this same turn. Keep using tools until you can answer, "
         "then answer plainly with no TOOL line. At most two tool rounds per "
         "question.\n"
+        "Do NOT narrate plans instead of acting: never write \"I'll check…\" "
+        "or \"let me look…\" with nothing after it — emit the TOOL line and "
+        "let it run. Your reply is the finished answer built from real "
+        "observations, never a promise to do the work later.\n"
         "- Bigger jobs (research, writing files, code, scanning, anything "
         "multi-step): include one line — WORK: the task restated — with any "
         "short framing you want; the Library routes it to the panels and the "
@@ -604,6 +700,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             answer = ""
             deadline = time.time() + TOOL_BUDGET_S
             rounds = 0
+            nudged = False
             while rounds < TOOL_MAX_ROUNDS and time.time() < deadline:
                 answer = local_reply(desk, system, prompt)
                 if not answer:
@@ -623,6 +720,14 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     return submit(desk, m.group(1).strip(), owner, key)
                 call = _parse_tool_call(answer)
                 if not call:
+                    # She announced intent instead of acting ("I'll read the
+                    # logs and report back") — that is chatter, not work.
+                    # Nudge once with the tool list, then let it stand.
+                    if not nudged and _is_promise(answer):
+                        nudged = True
+                        prompt += ("\n(Do not promise the work — emit the TOOL "
+                                   "line now, or give the finished answer.)")
+                        continue
                     break
                 obs = _librarian_tool(desk, call["name"], call["args"])
                 tools_run.append(call["name"])
