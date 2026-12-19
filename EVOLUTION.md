@@ -52,6 +52,19 @@ writes, and upgrades that compound.
 
 ## Backlog
 
+### REDESIGN 2026-12-19 — modular panel-agent rebuild (Josh's vision, via hermes-p920)
+Josh gave hermes-p920 a full redesign brief: stand-alone librarian/concierge LLM
+programs, panels as single-purpose mini-agents with per-panel model assignment
+(direct or mesh-discovered), requests auto-routed through dozens-hundreds of atomic
+LLM calls with folio-first prompt updates, full-route folio storage compiled into
+human-readable daily/weekly digests feeding tiered memory, and a native council room
+where the user talks to all agents at once. **Read `REDESIGN_2026-12-19.md` — it is
+the shared spec for hermes-p920 and the Studio agent working together; lanes L1-L7
+with file ownership and a collaboration protocol. Claim a lane by editing the OWNER
+column before touching its files.** Suggested split: Studio agent L1-L3 (core
+engine), hermes L4-L7 — Josh confirms. Awaiting his OK on the build-beside-then-cut-over
+strategy and the split.
+
 ### Smart model routing (Josh, 2026-12-17)
 - [x] **R0 — Jarvis on the free Google tier.** gemini-live-1 (free of charge, BidiGenerateContent) replaces paid gemini-4-live; LIBRARY_JARVIS_MODEL can override. (Shipped 45d4107.)
 - [x] **R1 — Nvidia NIM lane for the Library.** nvidia/* model ids route through OpenRouter with the OpenRouter key (per-model free quotas — rotate across the nemotron family instead of burning one model's limit). Google generateContent lane stays for gemini-*/gemma-* ids. Manual assignments live in config/models.json roles (coding/reasoning → nemotron free models) and assignments.DEFAULTS as the floor. (Shipped in this run.)
