@@ -1,6 +1,8 @@
 """Small HTTP surface shared by the desktop, live UI and room bridge."""
 import asyncio
+import json
 import os
+import threading
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -95,7 +97,8 @@ def create(lib):
         path = request.url.path
         if request.method == "POST" and (
                 path in ("/api/jarvis", "/api/chat",
-                         "/api/jarvis/chat", "/api/librarian/chat")
+                         "/api/jarvis/chat", "/api/librarian/chat",
+                         "/api/council/message")
                 or path.endswith("/run")
                 or path.startswith("/api/letters")):
             note = getattr(getattr(request.app.state, "desk", None), "note_access", None)
@@ -189,6 +192,62 @@ def create(lib):
             return respond(desk, text, owner="librarian", direct=True)
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 503)
+
+    # -------- L5 council room (REDESIGN_2026-12-19) ------------------------
+    from . import council as council_mod
+
+    @app.get("/api/council")
+    def council_state():
+        return {
+            "enabled": council_mod.enabled(),
+            "members": council_mod.DEFAULT_MEMBERS,
+            "seatable": council_mod.seatable_panels(getattr(desk, "lib", None)),
+            "rounds": council_mod.default_rounds(),
+            "history": council_mod.history(),
+        }
+
+    @app.post("/api/council/message")
+    async def council_message(req: Request):
+        from fastapi.responses import StreamingResponse
+        data = await req.json()
+        text = str(data.get("input") or "").strip()
+        members = data.get("members") or None
+        rounds = data.get("rounds")
+        if not text:
+            return JSONResponse({"error": "Empty request"}, status_code=400)
+        if not council_mod.enabled():
+            return JSONResponse({"error": "Council room disabled (LIBRARY_COUNCIL=0)"}, status_code=400)
+        if isinstance(rounds, str) and rounds.strip().isdigit():
+            rounds = int(rounds)
+
+        def gen():
+            import queue as _q
+            events: _q.Queue = _q.Queue()
+            yield ("event: status\ndata: " + json.dumps(
+                {"stage": "convened", "members": [_label(m) for m in (members or council_mod.DEFAULT_MEMBERS)]}) + "\n\n")
+
+            def on_reply(rec):
+                events.put(rec)
+
+            def run():
+                try:
+                    result = council_mod.convene(desk, text, members=members,
+                                                rounds=rounds, on_reply=on_reply)
+                    events.put({"_final": result})
+                except Exception as exc:
+                    events.put({"_final": {"error": str(exc)[:300]}})
+
+            threading.Thread(target=run, daemon=True).start()
+            final = None
+            while final is None:
+                item = events.get()
+                if "_final" in item:
+                    final = item.pop("_final")
+                    break
+                yield "event: reply\ndata: " + json.dumps(item, default=str) + "\n\n"
+            yield "event: done\ndata: " + json.dumps(final, default=str) + "\n\n"
+
+        return StreamingResponse(gen(), media_type="text/event-stream")
 
     @app.post("/api/jarvis/models")
     def refresh():

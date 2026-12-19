@@ -11,6 +11,11 @@ const choices = {
     place: 'THE WORKROOM', title: 'The Librarian', icon: '#quill',
     greeting: 'Confer directly with The Librarian.', byline: 'Dedicated model · Code & folio verification',
     label: 'Message for The Librarian', placeholder: 'Ask The Librarian or review pending Jarvis proposals…', send: 'Send to Librarian'
+  },
+  council: {
+    place: 'THE COUNCIL ROOM', title: 'The Council', icon: '#council',
+    greeting: 'Everyone is at the table. Speak, and the room answers together.', byline: 'Jarvis · The Librarian · panel agents — all at once',
+    label: 'Message for the Council', placeholder: 'Speak to the whole room…', send: 'Convene the Council'
   }
 };
 let mode = 'chat';
@@ -26,6 +31,7 @@ let chosenLetter = null;
 let renderedMailbox = '';
 let jarvisHistory = [];
 let librarianHistory = [];
+let councilHistory = [];
 let currentLibrarianModel = 'gemini-4-hydrogen';
 let currentRouterSnap = null;
 const requested = new Set();
@@ -37,17 +43,24 @@ function renderActiveTranscript() {
   const list = $('messages');
   const note = $('welcomeNote');
   list.querySelectorAll('.bubble').forEach(el => el.remove());
-  const hist = mode === 'work' ? librarianHistory : jarvisHistory;
+  const hist = mode === 'council' ? councilHistory : (mode === 'work' ? librarianHistory : jarvisHistory);
   note.hidden = hist.length > 0;
   for (const m of hist) {
-    appendMessage(m.text, m.role === 'user' ? 'You' : (m.sender || (mode === 'work' ? 'The Librarian' : 'Jarvis')), m.role === 'user' ? 'user' : 'assist', m.toolActions, m.model);
+    if (mode === 'council') {
+      appendMessage(m.text, m.role === 'user' ? 'You' : (m.sender || 'Council'), m.role === 'user' ? 'user' : 'assist', null, m.role !== 'user' && m.status === 'aligned' ? 'aligned' : null);
+    } else {
+      appendMessage(m.text, m.role === 'user' ? 'You' : (m.sender || (mode === 'work' ? 'The Librarian' : 'Jarvis')), m.role === 'user' ? 'user' : 'assist', m.toolActions, m.model);
+    }
   }
 }
 
 function updateModeMeta() {
   const meta = $('deskModelMeta');
   const sel = $('rrLibrarianModel');
-  if (mode === 'work') {
+  if (mode === 'council') {
+    if (meta) meta.textContent = 'Council room · all members answer at once';
+    if (sel) sel.hidden = true;
+  } else if (mode === 'work') {
     if (meta) meta.textContent = `Model: ${currentLibrarianModel}`;
     if (sel) sel.hidden = false;
   } else {
@@ -118,11 +131,13 @@ async function request(path, input) {
 
 async function loadSeparatedHistories() {
   try {
-    const [jRes, lRes, mRes] = await Promise.all([
+    const [jRes, lRes, mRes, cRes] = await Promise.all([
       fetch('/api/jarvis/chat').then(r => r.ok ? r.json() : null),
       fetch('/api/librarian/chat').then(r => r.ok ? r.json() : null),
-      fetch('/api/models').then(r => r.ok ? r.json() : [])
+      fetch('/api/models').then(r => r.ok ? r.json() : []),
+      fetch('/api/council').then(r => r.ok ? r.json() : null)
     ]);
+    if (cRes && Array.isArray(cRes.history)) councilHistory = cRes.history;
     if (jRes) {
       jarvisHistory = jRes.history || [];
       currentRouterSnap = jRes.router || null;
@@ -160,7 +175,41 @@ async function sendJarvis(text, work = false) {
   appendMessage(text, 'You', 'user');
   try {
     const voiceOn = typeof mic !== 'undefined' && mic && !muted;
-    if (targetMode === 'work') {
+    if (targetMode === 'council') {
+      const resp = await fetch('/api/council/message', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ input: text })
+      });
+      if (!resp.ok || !resp.body) throw new Error('Council request failed');
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let sep;
+        while ((sep = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, sep);
+          buf = buf.slice(sep + 2);
+          let ev = '';
+          let data = '';
+          for (const line of chunk.split('\n')) {
+            if (line.startsWith('event:')) ev = line.slice(6).trim();
+            else if (line.startsWith('data:')) data += line.slice(5).trim();
+          }
+          if (!data) continue;
+          let payload;
+          try { payload = JSON.parse(data); } catch { continue; }
+          if (ev === 'reply') {
+            appendMessage(payload.text, payload.sender || 'Council', 'assist', null,
+              payload.status === 'aligned' ? 'aligned' : null);
+          } else if (ev === 'done' && payload.error) {
+            appendMessage(payload.error, 'Council', 'notice');
+          }
+        }
+      }
+    } else if (targetMode === 'work') {
       const resp = await fetch('/api/librarian/chat', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
