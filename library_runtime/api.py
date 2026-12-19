@@ -224,7 +224,7 @@ def create(lib):
             import queue as _q
             events: _q.Queue = _q.Queue()
             yield ("event: status\ndata: " + json.dumps(
-                {"stage": "convened", "members": [_label(m) for m in (members or council_mod.DEFAULT_MEMBERS)]}) + "\n\n")
+                {"stage": "convened", "members": [council_mod._label(m) for m in (members or council_mod.DEFAULT_MEMBERS)]}) + "\n\n")
 
             def on_reply(rec):
                 events.put(rec)
