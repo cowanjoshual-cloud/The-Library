@@ -66,7 +66,6 @@ def status_payload() -> Dict[str, Any]:
         "setupCompleted": bool(data.get("setup_completed")) or _already_configured(),
         "userName": data.get("user_name") or "",
         "customModelUrl": data.get("custom_model_url") or "",
-        "ollamaUrl": data.get("ollama_url") or "",
         "librarianModel": data.get("librarian_model") or "",
         "librarianFallbackGemini": bool(data.get("librarian_fallback_gemini", True)),
         "geminiConfigured": bool(str(secret("GEMINI_API_KEY") or "").strip()),
@@ -93,22 +92,10 @@ def _scan_openai_endpoint(base: str) -> tuple[List[Dict[str, str]], bool]:
         return [], False
 
 
-def _scan_ollama(base: str) -> tuple[List[Dict[str, str]], bool]:
-    try:
-        data = _get_json(base.rstrip("/") + "/api/tags")
-        entries = [{"id": str(m.get("name", "")), "label": str(m.get("name", "")),
-                    "provider": "ollama"} for m in data.get("models", []) if m.get("name")]
-        return entries, True
-    except Exception:
-        return [], False
-
-
 def discover(payload: Dict[str, Any]) -> Dict[str, Any]:
     data = load()
     if str(payload.get("customModelUrl") or "").strip():
         data["custom_model_url"] = str(payload["customModelUrl"]).strip().rstrip("/")
-    if str(payload.get("ollamaUrl") or "").strip():
-        data["ollama_url"] = str(payload["ollamaUrl"]).strip().rstrip("/")
     keys = data.get("provider_keys") or {}
     for k, v in (payload.get("keys") or {}).items():
         if k in KEY_NAMES and str(v or "").strip():
@@ -129,10 +116,6 @@ def discover(payload: Dict[str, Any]) -> Dict[str, Any]:
         entries, reachable = _scan_openai_endpoint(base)
         endpoints.append({"url": base, "reachable": reachable, "kind": "openai"})
         models.extend(entries)
-    if data.get("ollama_url"):
-        entries, reachable = _scan_ollama(data["ollama_url"])
-        endpoints.append({"url": data["ollama_url"], "reachable": reachable, "kind": "ollama"})
-        models.extend(entries)
     seen, uniq = set(), []
     for m in models:
         if m["id"] and m["id"] not in seen:
@@ -149,8 +132,6 @@ def complete(payload: Dict[str, Any]) -> Dict[str, Any]:
         data["user_name"] = str(payload["userName"]).strip()
     if str(payload.get("customModelUrl") or "").strip():
         data["custom_model_url"] = str(payload["customModelUrl"]).strip().rstrip("/")
-    if str(payload.get("ollamaUrl") or "").strip():
-        data["ollama_url"] = str(payload["ollamaUrl"]).strip().rstrip("/")
     if str(payload.get("librarianModel") or "").strip():
         data["librarian_model"] = str(payload["librarianModel"]).strip()
     if isinstance(payload.get("librarianFallbackGemini"), bool):

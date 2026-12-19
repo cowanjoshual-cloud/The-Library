@@ -81,6 +81,10 @@ def test_gateway_and_legacy_session_boundaries(tmp_path, monkeypatch):
 
 
 def test_stateless_request_through_real_panels(tmp_path, monkeypatch):
+    # Ollama removed 2026-12-19: the fake provider is now the configured
+    # OpenAI-compatible lane (/chat/completions), not localhost:11434.
+    monkeypatch.setenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("LIBRARY_OPENAI_COMPATIBLE_MODEL", "test-model")
     monkeypatch.setattr(ModelRegistry, "load_models", lambda self: None)
     monkeypatch.setattr(TheLibrarian, "start_background", lambda *args: None)
     monkeypatch.setattr(TheLibrarian, "schedule_maintenance", lambda *args: None)
@@ -101,7 +105,7 @@ def test_stateless_request_through_real_panels(tmp_path, monkeypatch):
     def respond(request, timeout):
         body = json.loads(request.data)
         requests.append(body)
-        return BytesIO(json.dumps({"message": {"content": next(answers)}}).encode())
+        return BytesIO(json.dumps({"choices": [{"message": {"content": next(answers)}}]}).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", respond)
     result = lib.process_input("demo", "inspect collection")

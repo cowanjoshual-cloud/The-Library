@@ -14,18 +14,21 @@ class _Response:
         return False
 
     def read(self):
+        # OpenAI-compatible shape (Ollama removed 2026-12-19): the router's
+        # reflection lane goes through the configured provider's /chat/completions.
         return json.dumps({
-            "message": {"content": json.dumps({
+            "choices": [{"message": {"content": json.dumps({
                 "reflection": "Use the memory panel.",
                 "is_complete": False,
                 "next_panel": "memory",
                 "action": "answer",
                 "input_payload": {"query": "current question"},
-            })}
+            })}}]
         }).encode("utf-8")
 
 
 def test_router_makes_a_fresh_single_turn_model_request_each_transition(monkeypatch):
+    monkeypatch.setenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:9/v1")
     bodies = []
 
     def fake_urlopen(request, timeout):

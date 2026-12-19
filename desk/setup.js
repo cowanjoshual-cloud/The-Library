@@ -303,16 +303,14 @@
       scanBtn.disabled = true;
       scanBtn.textContent = "Scanning…";
     }
-    if (sum) sum.textContent = "Scanning local and cloud endpoints, Ollama, and Google Gemini free router…";
+    if (sum) sum.textContent = "Scanning local and cloud endpoints and Google Gemini free router…";
     try {
       const customUrl = document.getElementById("setupCustomUrl")?.value.trim();
-      const ollamaUrl = document.getElementById("setupOllamaUrl")?.value.trim();
       const r = await fetch("/api/setup/discover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customModelUrl: customUrl || undefined,
-          ollamaUrl: ollamaUrl || undefined,
           keys: collectKeys(),
         }),
       });
@@ -347,12 +345,10 @@
       const u = document.getElementById("setupUserName");
       const lm = document.getElementById("setupLibrarianModel");
       const cu = document.getElementById("setupCustomUrl");
-      const ol = document.getElementById("setupOllamaUrl");
       const fb = document.getElementById("setupLibFallback");
       if (u && st.userName) u.value = st.userName;
       if (lm) lm.value = st.librarianModel || DEFAULT_LIBRARIAN_MODEL;
       if (cu) cu.value = st.customModelUrl || "";
-      if (ol) ol.value = st.ollamaUrl || "http://127.0.0.1:11434";
       if (fb) fb.checked = st.librarianFallbackGemini !== false;
     }
     const gemEl = document.getElementById("setupGeminiState");
@@ -391,7 +387,6 @@
       const userName = document.getElementById("setupUserName")?.value.trim() || "Operator";
       const librarianModel = document.getElementById("setupLibrarianModel")?.value.trim() || DEFAULT_LIBRARIAN_MODEL;
       const customModelUrl = document.getElementById("setupCustomUrl")?.value.trim() || "";
-      const ollamaUrl = document.getElementById("setupOllamaUrl")?.value.trim() || "http://127.0.0.1:11434";
       const librarianFallbackGemini = Boolean(document.getElementById("setupLibFallback")?.checked);
       const enabledRouterModels = Array.from(document.querySelectorAll(".setup-router-chk"))
         .filter((c) => c.checked)
@@ -404,7 +399,6 @@
           userName,
           librarianModel,
           customModelUrl,
-          ollamaUrl,
           librarianFallbackGemini,
           enabledRouterModels,
           keys: collectKeys(),

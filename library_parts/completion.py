@@ -103,36 +103,12 @@ class Completion:
                     "tool_calls": tool_calls,
                 }
 
-            # Default provider remains Ollama unless an OpenAI-compatible URL is set.
-            options = {"temperature": temperature, "num_predict": num_predict}
-            if "num_ctx" in params and params["num_ctx"]:
-                options["num_ctx"] = int(params["num_ctx"])
-            body = {
-                "model": model,
-                "stream": False,
-                "think": params.get("think", False),
-                "options": options,
-                "messages": [{"role": "user", "content": prompt}],
-            }
-            if params.get("json"):
-                body["format"] = "json"
-            from library_runtime.http_client import post_json
-            from library_runtime import settings
-            payload = post_json(
-                "http://localhost:11434/api/chat", body,
-                timeout=settings.completion_timeout_s(), attempts=1)
-            message = payload.get("message", {})
-            answer = (message.get("content") or "").strip()
-            thinking = (message.get("thinking") or "").strip()
-            if not answer and thinking:
-                lines = [line.strip() for line in thinking.split("\n") if line.strip()]
-                answer = lines[-1] if lines else thinking
-            if "<think>" in answer:
-                answer = re.sub(r'<think>.*?</think>', '', answer, flags=re.DOTALL).strip()
-            return {"status": "success", "provider": "ollama", "model": model, "response": answer}
+            # No OpenAI-compatible provider configured (Ollama was removed
+            # 2026-12-19, Josh): fail honestly instead of dialing a dead port.
+            return {"error": "No OpenAI-compatible provider configured "
+                             "(set LIBRARY_OPENAI_COMPATIBLE_BASE_URL).", "fallback": False}
         except Exception as exc:
-            provider = "OpenAI-compatible" if compatible_base_url() else "Ollama"
-            return {"error": f"{provider} completion failed: {exc}", "fallback": False}
+            return {"error": f"OpenAI-compatible completion failed: {exc}", "fallback": False}
 
     def _do_google_completion(self, model, prompt, temperature, num_predict, params):
         """Google generateContent lane: the free-tier everyday API for the

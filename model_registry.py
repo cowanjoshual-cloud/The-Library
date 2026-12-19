@@ -45,32 +45,8 @@ class ModelRegistry:
         self._models = []
         self._loaded = True
 
-        # 1. Discover Ollama models
-        try:
-            from library_runtime.http_client import get_json
-            data = get_json(f"{self.ollama_url}/api/tags", timeout=5)
-            for m in data.get("models", []) if isinstance(data, dict) else []:
-                name = m.get("name", "")
-                details = m.get("details", {})
-                param_size = details.get("parameter_size", "")
-                quant = details.get("quantization_level", "")
-                ctx_len = details.get("context_length", 262144)
-                size_gb = round(m.get("size", 0) / (1024**3), 2)
-                caps = self._infer_ollama_capabilities(name, param_size, details.get("families", []))
-
-                self._models.append({
-                    "name": name,
-                    "source": "ollama",
-                    "path": f"ollama://{name}",
-                    "parameter_size": param_size,
-                    "quantization": quant,
-                    "native_context": ctx_len,
-                    "size_gb": size_gb,
-                    "capabilities": caps,
-                    "details": details
-                })
-        except Exception as e:
-            log.warning("Could not reach Ollama at %s: %s", self.ollama_url, e)
+        # 1. Ollama removed 2026-12-19 (Josh): gone from the host; the
+        # ollama_url knob stays for compatibility but is never dialed.
 
         # 2. Discover explicitly configured OpenAI-compatible models.
         compatible_base = compatible_base_url()

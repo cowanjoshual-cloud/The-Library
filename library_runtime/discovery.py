@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
-from .catalog_sources import additional, google, local, routed, row, RATE
+from .catalog_sources import additional, google, routed, row, RATE
 from .google_live import MODEL
 
 
@@ -29,7 +29,8 @@ def peers():
 
 
 def scan():
-    loaders = {"google": google, "openrouter": lambda: routed("openrouter"), "ollama": local,
+    # Ollama removed 2026-12-19 (Josh): gone from the host, no local scan.
+    loaders = {"google": google, "openrouter": lambda: routed("openrouter"),
                "nous": lambda: routed("nous"), "mesh": peers}
     for name in ("groq", "cerebras", "mistral", "ollama-cloud"):
         loaders[name] = lambda name=name: additional(name)

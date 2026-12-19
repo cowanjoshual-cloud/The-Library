@@ -161,11 +161,9 @@ def google():
 
 
 def local():
-    api = "http://127.0.0.1:11434/api/"
-    loaded = {x["name"] for x in request(api + "ps")["models"]}
-    return [row("ollama", i["name"], "candidate" if i["name"] in loaded else "installed, unloaded",
-                "Local resources, no API quota", api + "tags") for i in request(api + "tags")["models"]
-            if free_id(i["name"]) and not i.get("remote_host") and not i["name"].endswith("cloud")]
+    """Removed 2026-12-19 (Josh): Ollama is gone from the host. Kept as a
+    seam for catalog callers; always empty."""
+    return []
 
 
 def additional(provider):

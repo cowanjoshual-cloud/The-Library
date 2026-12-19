@@ -8,7 +8,7 @@ from .credentials import secret
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta"
 BASE = {"openrouter": "https://openrouter.ai/api/v1", "nous": "https://inference-api.nousresearch.com/v1",
         "groq": "https://api.groq.com/openai/v1", "cerebras": "https://api.cerebras.ai/v1",
-        "mistral": "https://api.mistral.ai/v1", "ollama": "http://127.0.0.1:11434/v1",
+        "mistral": "https://api.mistral.ai/v1",
         "ollama-cloud": "https://ollama.com/v1"}
 KEYS = {"google": "GEMINI_API_KEY", "ollama-cloud": "OLLAMA_API_KEY"}
 FIELDS = ("x-ratelimit-limit-requests", "x-ratelimit-remaining-requests",

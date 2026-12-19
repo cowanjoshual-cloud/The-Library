@@ -174,40 +174,20 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
 
 
 def _ollama_models(refresh: bool = False) -> List[str]:
-    """Ollama model names (embeddings filtered), TTL-cached."""
-    cache_key = "ollama_models"
-    if not refresh and _cache_fresh(cache_key, _settings.model_list_ttl_s()):
-        return list(_cache[cache_key])
-    names: List[str] = []
-    try:
-        from library_runtime.http_client import get_json
-        data = get_json("http://localhost:11434/api/tags", timeout=10)
-        names = [
-            model["name"]
-            for model in (data.get("models", []) if isinstance(data, dict) else [])
-            if "embed" not in model["name"].lower() and "bge" not in model["name"].lower()
-        ]
-    except Exception as exc:
-        log.warning("Ollama discovery at localhost:11434 failed: %s", exc)
-    _cache_put(cache_key, names)
-    return list(names)
+    """Removed 2026-12-19 (Josh): Ollama is gone from the host. Kept as a
+    seam so callers don't break; always empty."""
+    return []
 
 
 def default_model(refresh: bool = False) -> Optional[str]:
-    """Select from the configured provider, or Ollama when none is configured."""
+    """Select from the configured provider (Ollama removed 2026-12-19)."""
     if compatible_base_url():
         explicit = os.getenv("LIBRARY_LIBRARIAN_MODEL") or os.environ.get(_COMPAT_MODEL_ENV, "").strip()
         if explicit:
             return explicit
         models = _compatible_model_ids(refresh=refresh)
         return models[0] if models else None
-
-    if not refresh and _cache.get("default_model"):
-        return _cache["default_model"]
-    names = _ollama_models(refresh=refresh)
-    name = names[0] if names else None
-    _cache_put("default_model", name)
-    return name
+    return None
 
 
 def _load_model_config() -> dict:
@@ -286,7 +266,7 @@ def role_model(role: str) -> Optional[str]:
 
 
 def list_models() -> List[str]:
-    """List available models from the active provider."""
+    """List available models from the active provider (Ollama removed)."""
     if compatible_base_url():
         return _compatible_model_ids(refresh=True)
-    return _ollama_models(refresh=True)
+    return []
