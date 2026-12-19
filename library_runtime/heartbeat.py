@@ -270,10 +270,21 @@ class Heartbeat:
         # compose hour has passed. Never fatal — a letter must not kill
         # the pulse.
         self._tend_daily_letter()
+        # A9: the mailbox sweep — junk mail (expedition pings, stale
+        # verification notices) gets grouped, summarized and archived.
+        # Never fatal — the janitor must not kill the pulse either.
+        self._tend_mailbox()
         # A7: the nightly consolidation pass once its hour has passed.
         # Never fatal — the pass must not kill the pulse either.
         self._tend_consolidation()
         return record
+
+    def _tend_mailbox(self) -> None:
+        from . import mailbox_tidy
+        try:
+            mailbox_tidy.tend(self.desk)
+        except Exception:
+            pass
 
     def _tend_consolidation(self) -> None:
         from . import consolidation

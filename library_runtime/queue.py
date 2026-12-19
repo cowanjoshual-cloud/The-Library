@@ -136,11 +136,15 @@ class Desk:
                 state = expedition.load(root)
                 moved = summary.get("moved") or {}
                 letter = expedition.letter_body(root, state, summary)
-                from .letters import create
-                create("Librarian", "Josh", letter,
-                       subject=(f"Expedition: {moved.get('projects', 0)} projects, "
-                               f"{moved.get('steps_done', 0)} steps done"),
-                       letter_type="note")
+                # A9 throttle: one expedition progress letter per day, not
+                # one per cycle — the mailbox sweep archives the rest.
+                from . import mailbox_tidy
+                if mailbox_tidy.expedition_letter_due():
+                    from .letters import create
+                    create("Librarian", "Josh", letter,
+                           subject=(f"Expedition: {moved.get('projects', 0)} projects, "
+                                   f"{moved.get('steps_done', 0)} steps done"),
+                           letter_type="note")
         except Exception:
             traceback.print_exc()
         finally:

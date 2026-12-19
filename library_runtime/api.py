@@ -262,6 +262,23 @@ def create(lib):
             return JSONResponse(result, 502)
         return result
 
+    # -------- A9: the mailbox sweep — junk-mail janitor ----------------------
+
+    @app.get("/api/mailbox-tidy")
+    def mailbox_tidy_status():
+        from . import mailbox_tidy
+        return mailbox_tidy.status(desk)
+
+    @app.post("/api/mailbox-tidy")
+    def mailbox_tidy_run(data: dict):
+        from . import mailbox_tidy
+        result = mailbox_tidy.sweep(force=bool(data.get("force")))
+        if result.get("skipped") == "too-few":
+            return JSONResponse(result, 200)
+        if "error" in result:
+            return JSONResponse(result, 502)
+        return result
+
     # -------- A7: nightly consolidation — the overnight pass -----------------
 
     @app.get("/api/consolidation")
