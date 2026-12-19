@@ -40,6 +40,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 from memory import LibraryEntry
+from library_parts import route_store
 
 # Steps that shape the request rather than fulfilling it.
 _ORCHESTRATOR_CONTROL_STEPS = ("prompt_optimizer", "AutonomousRouter", "soul",
@@ -298,6 +299,17 @@ class Orchestrator:
                                                f"{entry_point or 'the user'}."),
                        output_data={"status": "closed"})
         entry.save(self.memory.entries_dir)
+        # RD-L3: the completed route is consolidated and fed to tiered memory.
+        # The improver's own model calls run here; degrade-safe (never raises).
+        try:
+            gateway = getattr(self, "gateway", None)
+            # The router's own model lane (role_model("router")) — the same
+            # lane the improver calls run on.
+            model = getattr(self, "model_name", None)
+            tiers = getattr(getattr(self, "memory", None), "tiers", None)
+            route_store.finalize_route(entry, gateway=gateway, model=model, tiers=tiers)
+        except Exception:
+            pass
         if checkpoint:
             try:
                 checkpoint(entry, "folio_closed")

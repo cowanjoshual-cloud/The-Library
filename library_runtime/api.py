@@ -281,6 +281,21 @@ def create(lib):
 
     # -------- A7: nightly consolidation — the overnight pass -----------------
 
+    # -------- RD-L3: route store + digests -----------------------------------
+
+    @app.get("/api/routes")
+    def route_status():
+        from library_parts import route_store
+        return route_store.digest_status()
+
+    @app.post("/api/routes")
+    def route_compile(data: dict):
+        from library_parts import route_store
+        result = route_store.compile_digests()
+        if "error" in result:
+            return JSONResponse(result, 502)
+        return result
+
     @app.get("/api/consolidation")
     def consolidation_status():
         from . import consolidation

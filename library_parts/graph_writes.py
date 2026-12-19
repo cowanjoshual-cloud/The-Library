@@ -132,6 +132,20 @@ class GraphWrites:
             self.save_graph_state()
             return path
 
+        # RD-L3 write-first protocol: every completed folio finalizes its
+        # route — consolidate pertinent memory (bounded model calls, the
+        # improver's lane) and feed the full route to tiered memory. Never
+        # fatal: a broken route finalize must not lose the folio.
+        if entry.status == "completed":
+            try:
+                from library_parts import route_store
+                gateway = getattr(self, "gateway", None)
+                model = getattr(self, "model_name", None)
+                tiers = getattr(self, "tiers", None)
+                route_store.finalize_route(entry, gateway=gateway, model=model, tiers=tiers)
+            except Exception:
+                pass
+
         existing_idx = self._id_to_node_idx.get(entry.id)
         if existing_idx is not None and existing_idx < len(self.nodes):
             nd = self.nodes[existing_idx]

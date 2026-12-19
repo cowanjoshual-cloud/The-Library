@@ -421,6 +421,15 @@ def run(desk, lib=None, force: bool = False) -> Dict[str, Any]:
     # never double-filed).
     routes = _capture_routes(desk, lib)
 
+    # RD-L3: daily/weekly digest compile from the route index — human-readable
+    # markdown of every completed request route. Never fatal to the pass.
+    digests: Dict[str, Any] = {"skipped": "error"}
+    try:
+        from library_parts import route_store
+        digests = route_store.compile_digests()
+    except Exception as exc:
+        digests = {"error": str(exc)[:200]}
+
     # 1+2: shelves compiler refresh (and the dossier stitching it performs).
     compile_result, compile_error = None, ""
     try:
@@ -462,6 +471,7 @@ def run(desk, lib=None, force: bool = False) -> Dict[str, Any]:
                    "memory_id": rollup_claim.get("memory_id")},
         "pulse_beats": pulse.get("beats", 0),
         "routes": routes,
+        "digests": digests,
     }
     state = _load_state(root)
     state["last_run"] = summary

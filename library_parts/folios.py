@@ -189,6 +189,14 @@ class LibraryEntry:
             metadata=metadata,
         )
         self.steps.append(step)
+        # RD-L3 write-first protocol: the folio write IS the memory update.
+        # The route index (library/routes/) is refreshed on every step; a
+        # broken route write never kills the folio write.
+        try:
+            from library_parts import route_store
+            route_store.record_step(step, route_id=self.id)
+        except Exception:
+            pass
         return step
 
     def complete(
