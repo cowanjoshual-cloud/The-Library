@@ -17,6 +17,7 @@ def _desk(tmp_path):
     desk.cv = threading.Condition()
     desk.interval = 180
     desk.next_idle = 0  # idle agenda already due
+    desk.next_expedition = float("inf")  # expeditions never due in this test
     return desk
 
 

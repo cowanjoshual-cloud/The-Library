@@ -270,20 +270,44 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
                         # burned every round on the same rejected accept. The
                         # gate is right; the voice cannot pass it — stop
                         # decisively with the full diagnostic instead.
+                        # Guard the empty case: accepting with zero tool rows
+                        # crashed here (IndexError on evidence[-1]) and the
+                        # except-handler burned every remaining round on
+                        # "decision_error" (observed live 2026-12-18).
+                        newest = (compact(str(evidence[-1]["result"]), 400)
+                                  if evidence else "(no tool ran yet)")
                         report = ("Review limit reached: the decision model proposed acceptance "
                                   + str(reaccept_rejects) + " times against the evidence gate and "
-                                  "was rejected each round. The newest evidence: "
-                                  + compact(str(evidence[-1]["result"]), 400))
+                                  "was rejected each round. The newest evidence: " + newest)
                         exhausted = True
                         break
-                    hint = "Acceptance rejected. Get concrete successful tool evidence before accepting."
-                    continue
-                changed = theme.publish()
-                if changed:
-                    book.save("coding", "publish_appearance", {}, changed)
-                reaccept_rejects = 0
-                accepted, report = True, str(choice["report"])
-                break
+                    if not evidence and reaccept_rejects >= 2 and not style:
+                        # Observed live 2026-12-18: the decision model accepted
+                        # from memory alone with zero tool rows; re-hinting let
+                        # it re-accept every round until the rounds ran out with
+                        # "no evidence". On the SECOND such accept, force ONE
+                        # concrete verification dispatch — the next round can
+                        # then accept on real evidence, and the gate still
+                        # governs the outcome. (One reject stays a plain hint so
+                        # a single premature accept does not burn a dispatch.)
+                        draft = str(choice.get("report") or "").strip()[:300]
+                        choice = {"decision": "dispatch", "panel": "systems",
+                                  "task": ("No tool evidence exists yet. Verify the claim with real "
+                                           "shell commands before accepting: "
+                                           + (draft or "the user's goal")
+                                           + ". Report actual output only.")}
+                        op = "dispatch"
+                        # Fall through to the dispatch handling below.
+                    else:
+                        hint = "Acceptance rejected. Get concrete successful tool evidence before accepting."
+                        continue
+                else:
+                    changed = theme.publish()
+                    if changed:
+                        book.save("coding", "publish_appearance", {}, changed)
+                    reaccept_rejects = 0
+                    accepted, report = True, str(choice["report"])
+                    break
             role, task = choice.get("panel"), choice.get("task")
             if op not in ("dispatch", "verify", "retry") or role not in panels or not task:
                 hint = "Use a listed panel and supply a specific task. Follow the JSON schema."

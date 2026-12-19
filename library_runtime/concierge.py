@@ -708,19 +708,63 @@ def submit(desk, text, owner, key):
             vq.submit(text, submitted_by=owner or "jarvis", job_id=job["id"])
         except Exception:
             pass  # a verification filing failure must never lose the job
-    if job.get("status") == "done":
+    pre_status = job.get("status")
+    # Office chat waits (bounded) for the REAL result instead of echoing the
+    # canned "I've sent that to the Librarian" filler (Josh, 2026-12-18: the
+    # filler hid both the verified answer and silent job failures).
+    if owner == "librarian" and pre_status in ("queued", "dispatched", "working"):
+        try:
+            wait_s = float(os.environ.get("LIBRARY_LIBRARIAN_CHAT_WAIT_S", "180"))
+        except ValueError:
+            wait_s = 180.0
+        waiter = getattr(desk, "wait_job", None)
+        if waiter:
+            try:
+                job = waiter(job["id"], timeout=wait_s) or job
+            except Exception:
+                pass
+    status = job.get("status")
+    result = job.get("result") or {}
+    folio_id = None
+    if status == "done" and pre_status == "done":
         message = "That work already completed. I've kept the earlier result."
+    elif status == "done":
+        answer = str(result.get("final_answer") or "").strip()
+        message = answer or "The work completed, but produced no text — check the folio."
+    elif status == "failed":
+        message = ("That work did not complete: "
+                   + str(result.get("final_answer") or "unknown failure"))
     elif job.get("retry_of"):
         message = ("That earlier attempt ended without completing, so I've "
                    "sent it to the Librarian again. We can keep talking.")
+    elif status == "expired":
+        message = "That work expired before it ran — resubmit it if you still want it."
     else:
-        message = "I’ve sent that to the Librarian. We can keep talking."
-    return {"job": job["id"], "final_answer": message,
+        message = ("That work is still running ("
+                   + str(getattr(desk, "phase", "") or status) + ") — "
+                   "the result will be filed as a folio when it lands.")
+    if owner == "librarian":
+        # The exchange is part of the conversation: file it like any other
+        # turn so her drawer history and the ledger both carry it.
+        degraded = status != "done"
+        if degraded:
+            _note_model_error(desk, "librarian work job " + str(status))
+        folio_id = _remember(desk, "librarian", text, message, degraded=degraded)
+        _persist_turn("librarian", text, message, folio_id=folio_id)
+        with LOCK:
+            HISTORY["librarian"].extend(("User: " + text[:400],
+                                         "Librarian: " + message[:400]))
+    who = "librarian" if owner == "librarian" else "jarvis"
+    return {"job": job["id"], "final_answer": message, "folio_id": folio_id,
             "panel_trace": [
-                _trace("jarvis", "route_work",
-                       "The user explicitly assigned a task to the Librarian.",
-                       {"answer": message[:400]}, {"input": text}),
+                _trace(who, "route_work",
+                       "The work was submitted to the Librarian's queue"
+                       + (" and the chat waited for its real outcome." if owner == "librarian"
+                          else "."),
+                       {"answer": message[:400], "status": status}, {"input": text}),
                 _trace("librarian", "enqueue_job",
-                       "The Desk enqueued the job for the Librarian; it runs async and reports back.",
-                       {"job": job["id"], "status": job.get("status"),
+                       "The Desk enqueued the job for the Librarian; "
+                       + ("the outcome above is the job's own result."
+                          if owner == "librarian" else "it runs async and reports back."),
+                       {"job": job["id"], "status": status,
                         "retry_of": job.get("retry_of") or None}, {"input": text})]}

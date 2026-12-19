@@ -13,7 +13,8 @@ import time
 import traceback
 import uuid
 from pathlib import Path
-from jobs import JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES
+from jobs import (JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES,
+                  TERMINAL_STATUSES)
 from . import gpu_broker
 from .idle import (agenda, should_demote_to_traces, ensure_artifact, topic_kind,
                    newest_touch, demote_folio, note_artifact_in_folio, root_for, is_useful)
@@ -182,6 +183,25 @@ class Desk:
             self.next_idle = time.time() + self.interval
             self.cv.notify_all()
             return job
+
+    def wait_job(self, job_id, timeout=180.0):
+        """Bounded wait for one job to reach a terminal status.
+
+        Office chat (concierge.submit) uses this to return the REAL result
+        instead of a canned "sent to the librarian" echo. Waits on the same
+        condition variable the worker notifies on completion; never blocks
+        longer than timeout, and returns the current record when the wait
+        ends open (the caller then reports honestly that it is still running).
+        """
+        deadline = time.time() + max(0.0, float(timeout))
+        with self.cv:
+            while True:
+                job = self.store.get(job_id)
+                if job is None or job.get("status") in TERMINAL_STATUSES:
+                    return job
+                if self.stopping or time.time() >= deadline:
+                    return job
+                self.cv.wait(2)
 
     def pause(self, paused):
         with self.cv:

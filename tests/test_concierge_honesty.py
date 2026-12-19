@@ -53,12 +53,15 @@ def test_retry_recovers_real_answer(monkeypatch):
 def test_degraded_trace_is_honest(monkeypatch):
     gateway = _FakeGateway([{}, {}])
     out = _chat(gateway, monkeypatch)
-    assert "couldn't reach" in out["final_answer"]
+    # The degraded answer is the grounded fallback: it says the model is
+    # unreachable and answers from the Library's own records (was a canned
+    # "couldn't reach" line before the grounded fallback landed).
+    assert "unreachable" in out["final_answer"]
     assert gateway.calls == 2  # retried once before degrading
     trace = out["panel_trace"][0]
     assert trace["output_data"]["degraded"] is True
     assert "answered directly" not in trace["functioning"]
-    assert "degraded" in trace["functioning"]
+    assert "grounded" in trace["functioning"]  # says it did NOT answer directly
 
 
 def test_empty_discovery_is_not_cached(monkeypatch):

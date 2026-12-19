@@ -1,4 +1,5 @@
 from pathlib import Path
+import time
 import pytest
 from librarian import TheLibrarian
 from main import TheLibrary
@@ -479,3 +480,91 @@ def test_jarvis_web_endpoint_chat_and_explicit_assignment(desk, monkeypatch):
         assert response.status_code == 200
         assert response.json()["job"]
     assert len(app.state.desk.jobs()) == 3
+
+
+def test_accept_with_no_evidence_forces_one_verification(desk, monkeypatch):
+    """Observed live 2026-12-18: the decision model accepted from memory
+    alone with zero tool rows; re-hinting let it re-accept every round until
+    the rounds ran out with "no evidence". The first such accept must force
+    one concrete verification dispatch; the next round can then accept on
+    real evidence."""
+    monkeypatch.setenv("LIBRARY_SYSTEMS_MODEL", "check")
+    calls = []
+    sample = Path(desk.lib.base_dir) / "sample"
+    sample.write_text("verified content")
+    events = [{"tool": "file_read", "args": {"path": str(sample)}}]
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return {"decision": "accept", "report": "done from memory"}
+        return {"decision": "accept", "report": "verified"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k: events.pop(0))
+    result = run(desk, "read the sample")
+    assert result["status"] == "success"
+    assert result["final_answer"] == "verified"
+    assert len(calls) == 3  # hint, forced verify on the 2nd empty accept, accept on evidence
+
+
+def test_repeated_accept_with_no_evidence_reports_and_never_crashes(desk, monkeypatch):
+    """The empty-evidence report used to raise IndexError (evidence[-1] on
+    an empty list); the except-handler then burned every remaining round on
+    "decision_error". Rounds must run out decisively with a real diagnostic."""
+    calls = []
+
+    def brain(*args, **kwargs):
+        calls.append(1)
+        return {"decision": "accept", "report": "trust me"}
+
+    monkeypatch.setattr(director, "ask_brain", brain)
+    monkeypatch.setattr(specialists, "ask", lambda *a, **k:
+                            [{"tool": "file_read", "args": {"path": str(Path(desk.lib.base_dir) / "missing")}}].pop(0))
+    result = run(desk, "do the thing")
+    assert result["status"] == "failed"
+    assert "list index out of range" not in result["final_answer"]
+    assert "proposed acceptance 3 times" in result["final_answer"]
+    markdown = desk.lib.read_entry(result["entry_id"]) or ""
+    assert "decision_error" not in markdown and "Decision error" not in markdown
+
+
+def test_wait_job_blocks_until_terminal_or_timeout(desk):
+    """Desk.wait_job is the bounded wait office chat uses to return real
+    results: it returns open jobs at the timeout and terminal jobs after."""
+    job = desk.store.create("librarian", "librarian", {"text": "x"})
+    jid = job["id"]
+    got = desk.wait_job(jid, timeout=0)
+    assert got is not None and got["status"] in ("queued", "dispatched", "working")
+    desk.store.complete(jid, {"final_answer": "ok"})
+    got = desk.wait_job(jid, timeout=5)
+    assert got["status"] == "done" and got["result"]["final_answer"] == "ok"
+
+
+def test_librarian_submit_returns_real_result_not_filler(desk, monkeypatch):
+    """Office chat work submissions must return the job's REAL outcome, not
+    the canned "I've sent that to the Librarian" echo (Josh, 2026-12-18),
+    and the exchange must persist into her chat history."""
+    import threading
+    monkeypatch.setenv("LIBRARY_HOME", str(Path(desk.lib.base_dir)))
+    monkeypatch.setenv("LIBRARY_LIBRARIAN_CHAT_WAIT_S", "30")
+    out = {}
+
+    def run_submit():
+        out["r"] = concierge.submit(desk, "compile the report", "librarian", None)
+
+    t = threading.Thread(target=run_submit, daemon=True)
+    t.start()
+    for _ in range(200):
+        jobs = desk.store.list()
+        if jobs:
+            desk.store.complete(jobs[0]["id"], {"final_answer": "the real result"})
+            break
+        time.sleep(0.05)
+    t.join(35)
+    r = out["r"]
+    assert "sent that to the Librarian" not in r["final_answer"]
+    assert r["final_answer"] == "the real result"
+    log = concierge.chat_log("librarian")
+    assert any(rec.get("role") == "assistant" and rec.get("text") == "the real result"
+               for rec in log)
