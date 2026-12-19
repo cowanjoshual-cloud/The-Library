@@ -132,10 +132,14 @@ class LibraryEntry:
         session_id: str = "default",
         session_name: str = "MainSession",
         title: Optional[str] = None,
+        entry_point: Optional[str] = None,
     ):
         self.id = entry_id
         self.session_id = session_id
         self.session_name = session_name
+        # REDESIGN L2: where the reply returns to — "user" (chat, default) or
+        # an entry point like "letters" when the request came from a letter.
+        self.entry_point = entry_point
         self.created_at = _now_iso()
         self.completed_at: Optional[str] = None
         self.status = "in_progress"  # in_progress | completed | failed

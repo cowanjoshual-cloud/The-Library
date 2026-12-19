@@ -337,13 +337,35 @@ class TheLibrary:
                 entry.synthesis = f"Work interrupted. {exc}"
                 coord_result = {"status": "failed", "final_answer": entry.synthesis}
         else:
+            # REDESIGN L2: the orchestrator runs the request through Josh's
+            # loop shape (improver at every hop, write-first protocol, entry
+            # point return, thorough loop detection). Beside the old bounce
+            # loop, enabled by RD_ORCHESTRATOR=1; falls back on failure.
             try:
-                coord_result = self.router.coordinate_entry(
-                    entry=entry,
-                    session_history=session.get_recent_history(max_turns=4) if hasattr(session, "get_recent_history") else session.history[-4:],
-                    synthesis_model=model,
-                    checkpoint=checkpoint
-                )
+                if self.router.orchestrator_enabled():
+                    try:
+                        coord_result = self.router.run_entry(
+                            entry=entry,
+                            session_history=session.get_recent_history(max_turns=4) if hasattr(session, "get_recent_history") else session.history[-4:],
+                            synthesis_model=model,
+                            checkpoint=checkpoint,
+                            progress=progress,
+                        )
+                    except Exception as exc:
+                        print(f" [Orchestrator] Failed ({exc}); falling back to the legacy router.")
+                        coord_result = self.router.coordinate_entry(
+                            entry=entry,
+                            session_history=session.get_recent_history(max_turns=4) if hasattr(session, "get_recent_history") else session.history[-4:],
+                            synthesis_model=model,
+                            checkpoint=checkpoint,
+                        )
+                else:
+                    coord_result = self.router.coordinate_entry(
+                        entry=entry,
+                        session_history=session.get_recent_history(max_turns=4) if hasattr(session, "get_recent_history") else session.history[-4:],
+                        synthesis_model=model,
+                        checkpoint=checkpoint,
+                    )
             except Exception as exc:
                 # Symmetric with the directed path: never strand an
                 # IN PROGRESS folio on disk.

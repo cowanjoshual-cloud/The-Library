@@ -12,8 +12,9 @@ from library_parts.routing_model import RoutingModel
 from library_parts.routing_rules import RoutingRules
 from library_parts.routing_payload import RoutingPayload
 from library_parts.synthesis import Synthesis
+from library_parts.orchestrator import Orchestrator
 
-class DynamicRouter(RoutingLoop, RoutingModel, RoutingRules, RoutingPayload, Synthesis):
+class DynamicRouter(RoutingLoop, RoutingModel, RoutingRules, RoutingPayload, Synthesis, Orchestrator):
     """
     Autonomous Decision & Reflection Router for The Library.
     Instead of hardcoded rules or dumping all tools into one LLM,
