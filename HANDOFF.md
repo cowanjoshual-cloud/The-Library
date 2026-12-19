@@ -50,3 +50,43 @@ Gotchas (carry forward):
 - The desk worker phase string can go stale ("Testing models and assigning panels" while idle) — don't trust it alone; trust journal prints + jobs.json + providers.json (checked/next/deferred + per-model error rows).
 
 Josh's preferences: short replies; every claim backed by a tool call or citation; admit mistakes plainly; commit+push after each task; GitHub main only; no loose ends.
+
+---
+
+## STUDIO-AGENT HANDOFF (2026-12-19 ~15:05) — read this block first on fresh context
+
+**State: repo = runtime = GitHub, all at `9eae61e`, main only. Service live and healthy (port 8765). Working tree clean. No loose ends on studio-agent lanes.**
+
+### What shipped today (all committed, pushed, deployed, verified)
+1. **A9 mailbox sweep** (`86b57ac`, `d9ad2e5`): `library_runtime/mailbox_tidy.py` — junk-mail janitor. Expedition pings + stale verification notices get grouped, summarized into one grounded "Mailbox sweep" letter, archived (never deleted). Heartbeat tend pass, ≤1 per 6h (`LIBRARY_MAILBOX_TIDY_EVERY_S`), min 3 candidates, `LIBRARY_MAILBOX_TIDY=0` disables. Source throttled: ≤1 expedition letter/day (`LIBRARY_EXPEDITION_LETTER_EVERY_S`). API: GET/POST `/api/mailbox-tidy`. Live: 31 junk letters archived on first beat after deploy.
+2. **RD-L2 wiring** (`f1ce173`): orchestrator hooked into `main.process_input` behind `RD_ORCHESTRATOR=1` (set in unsloth.env), falls back to legacy router on failure; `entry_point` on LibraryEntry; 6 hermetic tests.
+3. **RD-L3 write-first protocol + digests** (`b910be6`): `library_parts/route_store.py` — every folio step writes to the route index first (`library/routes/<id>.json`); completion finalizes the route (bounded consolidation model calls via gateway, honest deterministic floor, feeds tiered memory via L4 `record_route` seam); daily/weekly digest compile in `library/digests/` hooked into consolidation; `LIBRARY_DIGEST=0` disables. API: GET/POST `/api/routes`. Live proof: 8-step real request finalized `completed` with `model_calls: 2`; digest compiled with 4 routes. 8 tests.
+4. **Ollama removal** (`9eae61e`): gone from host (binary/snap/unit/data absent; stale snap unit purged). Library: dead fallback lane removed from completion (no provider → fails honestly, no :11434 dial), discovery/catalog/setup-wizard/provider-map cleaned, 2 tests re-pointed to the OpenAI-compatible lane. Journal shows 0 ollama lines since restart.
+
+### Lane status (REDESIGN_2026-12-19.md)
+- **L1 panel manifest — SHIPPED** (before today).
+- **L2 orchestrator — SHIPPED** (core `e23e0b7`, wiring `f1ce173`).
+- **L3 write-first + digests — SHIPPED** (`b910be6`). Studio-agent owns L1–L3: **all done**.
+- L4 tiered memory + route recorder — hermes-p920, live (seams consumed by L3).
+- **L5 council room, L6 mesh model assignment, L7 stand-alone librarian/concierge — unclaimed** (hermes owns L4–L7; re-split freely, claim in the table).
+
+### Test runner (IMPORTANT — voice-env quirks)
+- voice-env has NO fastapi at the default HOME; run tests with:
+  `cd /home/josh/The-Library && HOME=/home/josh uv run --with pytest --with fastapi --with httpx --with websockets python -m pytest tests/ -q --ignore=tests/test_bench.py`
+- The shell HOME rewrite (`/home/josh/.unsloth/studio/sandbox/...`) masks `~/.local` site-packages — always set `HOME=/home/josh` for direct python runs. The systemd service is unaffected (its HOME is /home/josh).
+- Full suite currently green (~424 tests, 1 skip).
+
+### Deploy protocol (unchanged, strict)
+Edit in repo → commit → push to main → copy changed files to `/home/josh/library_project` → `systemctl --user restart the-library` → wait for health (`curl -s http://127.0.0.1:8765/api/health`) → verify the lane's live behavior → confirm deploy files are byte-identical (`diff -q`) → confirm `git ls-remote --heads origin` shows main only → log in EVOLUTION.md. Never leave the service down. Chat payload key is `input`, not `message`.
+
+### Known environment facts (not blockers)
+- Ollama is GONE — do not reintroduce it. Local lane = Unsloth Studio `:8888` (`LIBRARY_OPENAI_COMPATIBLE_BASE_URL` in unsloth.env, follow-loaded).
+- The desk path (`LIBRARY_DESK=1`) answers chat via concierge; the orchestrator lane fires for requests reaching `main.process_input` (desk worker jobs are `directed=True`).
+- `~/.config/the-library/unsloth.env` holds RD_ORCHESTRATOR=1, LIBRARY_DESK=1, provider URL.
+
+### Next candidates (pick with Josh)
+- L5 council room (unclaimed, studio-agent could claim), or L6/L7 if hermes doesn't take them.
+- Polish: route digest surfacing in the desk UI; mailbox sweep letter rendering.
+- Josh's backlog M3–M6 (magic/feel) still open.
+
+Josh's preferences: short replies; every claim backed by a tool call; admit mistakes plainly; commit+push after each task; GitHub main only; finish everything verified before handing off.
