@@ -110,6 +110,15 @@ class GraphWrites:
         Always saves graph state to disk after mutation.
         """
         path = entry.save(self.entries_dir)
+        # Cross-referencing (2026-12-19 weak spot, linked_hits_avg=0.05): a
+        # completed folio cites its most similar existing folios, so recall
+        # (similarity-led) surfaces exactly what the folio links to. Never
+        # fatal — a broken cross-link pass must not lose the folio.
+        try:
+            from library_parts import crosslinks
+            crosslinks.attach(self, entry, path)
+        except Exception:
+            pass
         now = datetime.datetime.now()
 
         # Node-level dedupe FIRST (2026-12-19): a folio whose title AND body
