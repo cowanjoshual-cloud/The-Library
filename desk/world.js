@@ -144,7 +144,13 @@ const AudioFX = {
   ctx: null,
   fireGain: null,
   fireSrc: null,
+  // M6: one master switch for every scene sound (fire, pages, doors, chalk),
+  // remembered across visits. Default on; "0" in localStorage means muted.
+  enabled: (() => {
+    try { return localStorage.getItem("library.sceneSounds") !== "0"; } catch { return true; }
+  })(),
   ensure() {
+    if (!this.enabled) return null;
     if (this.ctx) return this.ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
@@ -199,6 +205,45 @@ const AudioFX = {
     src.connect(bp).connect(g).connect(ctx.destination);
     src.start(t);
     src.stop(t + 0.16);
+  },
+  // M6: a door creak — a slow, low groan as heavy oak swings on its hinges.
+  creak() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(92 + Math.random() * 14, t);
+    o.frequency.exponentialRampToValueAtTime(50, t + 0.55);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 320;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045, t + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+    o.connect(lp).connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.68);
+  },
+  // M6: chalk on slate — a short dry squeak with a little pitch jitter.
+  chalk() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.12);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 2300 + Math.random() * 900;
+    bp.Q.value = 9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045 + Math.random() * 0.025, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(t);
+    src.stop(t + 0.13);
   },
   chime() {
     const ctx = this.ensure();
@@ -571,6 +616,24 @@ $("#openSetupBtn").onclick = () => {
   AudioFX.click();
   window.LibrarySetup?.open(1);
 };
+// M6: the master switch for every scene sound, remembered across visits.
+// Turning it on plays a confirmation chime — the click is also the user
+// gesture the AudioContext needs before any sound can play.
+(function initSoundToggle() {
+  const btn = $("#soundToggle");
+  if (!btn) return;
+  const sync = () => {
+    btn.setAttribute("aria-pressed", String(AudioFX.enabled));
+    btn.textContent = AudioFX.enabled ? "Sounds" : "Muted";
+  };
+  sync();
+  btn.onclick = () => {
+    AudioFX.enabled = !AudioFX.enabled;
+    try { localStorage.setItem("library.sceneSounds", AudioFX.enabled ? "1" : "0"); } catch {}
+    if (AudioFX.enabled) { AudioFX.ensure(); AudioFX.chime(); } else { AudioFX.stopFire(); }
+    sync();
+  };
+})();
 $("#librarianClose").onclick = () => {
   AudioFX.page();
   closeOverlays();
@@ -2835,6 +2898,7 @@ function unhover(mesh) {
 function enterPanelThroughDoor(data) {
   const refs = state.panelDoorMeshes.get(data.panelId);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  AudioFX.creak(); // M6: heavy oak on its hinges, even when motion is reduced
   if (!refs?.doorPivot || reduced) {
     stage.dataset.doorMotion = "open";
     stage.dataset.doorOpen = "1";
@@ -2876,6 +2940,7 @@ function enterPanelThroughDoor(data) {
 
 function closeActiveDoor() {
   if (!activeDoor) return;
+  AudioFX.creak(); // M6: the door groans back shut
   const refs = activeDoor;
   activeDoor = null;
   busy = false;
@@ -3562,6 +3627,10 @@ function renderPanelBlackboard(meta, animate = false) {
   bbClearTimers();
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const writeChalk = !!animate && !reduced;
+  if (writeChalk) {
+    // M6: the chalk squeaks as the board is written in (a few dry strokes).
+    [0, 200, 420].forEach((ms) => window.setTimeout(() => AudioFX.chalk(), ms));
+  }
   const n = state.bbEvents.length;
   const ev = state.bbEvents[state.bbIndex];
   $("#bbCount").textContent = `${n ? state.bbIndex + 1 : 0} / ${n}`;
