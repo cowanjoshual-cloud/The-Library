@@ -35,9 +35,20 @@ This pass runs at the end of every heartbeat beat:
 Fetch order: origin first (bounded by LIBRARY_DRIFT_FETCH_TIMEOUT_S, default
 10s), then a fallback fetch from the local repo checkout (LIBRARY_REPO_HOME,
 default /home/josh/The-Library) — so healing works even when the service has
-no SSH agent or GitHub is unreachable. The repo checkout's own sync (HEAD vs
-its origin/main) is read-only information in the state file; the watchdog
-never touches the repo working tree.
+no SSH agent or GitHub is unreachable.
+
+Repo checkout sync is push-aware (L-62): when the repo checkout is AHEAD of
+origin/main and origin is reachable, the queued commits are pushed
+automatically (bounded, never forced) — the stranded-commit loop closes the
+moment the network returns, with no cron run or human noticing. Push failures
+(remote moved ahead, auth) are recorded honestly, never retried with force.
+
+The desk pause file stops runtime churn, not sync: while paused the watchdog
+still classifies the repo checkout and pushes queued commits (infrastructure),
+but never merges the runtime, never schedules a restart, and files no
+idle-artifact briefs (idle noise). The 2026-12-19/20 outage proved the cost
+of full silence: the watchdog went quiet for 11h through a network outage and
+7 commits stranded locally while its state file kept saying "in-sync".
 
 State: library/deploy_drift.json (atomic write — last classification, HEADs,
 healed commits, restarts scheduled, brief dedupe key). Never fatal — the
@@ -153,6 +164,14 @@ def check(runtime_dir: str, repo_dir: str, *,
     delegated to the caller's callback. Never raises."""
     result: Dict[str, Any] = {"class": "unknown", "notes": []}
 
+    def record_repo_sync() -> None:
+        """Repo-checkout sync, push-aware (L-62): queued commits go to
+        origin automatically when it is reachable."""
+        rs = _sync_repo_with_origin(repo_dir, fetch_timeout=fetch_timeout)
+        result["repo_sync"] = rs["state"]
+        if rs.get("push"):
+            result["repo_push"] = rs["push"]
+
     rc, _, _ = _git(runtime_dir, "rev-parse", "--git-dir")
     if rc != 0:
         result["class"] = "no-git"
@@ -195,7 +214,7 @@ def check(runtime_dir: str, repo_dir: str, *,
                 + ", ".join(dirty_code[:10]))
         else:
             result["class"] = "in-sync"
-        result["repo_sync"] = _repo_sync(repo_dir)
+        record_repo_sync()
         return result
 
     if _is_ancestor(runtime_dir, runtime_head, target):
@@ -229,7 +248,7 @@ def check(runtime_dir: str, repo_dir: str, *,
                     _git(runtime_dir, "stash", "pop")
                 result["class"] = "conflict"
                 result["notes"].append(f"could not stash blockers: {err_s}")
-                result["repo_sync"] = _repo_sync(repo_dir)
+                record_repo_sync()
                 return result
 
         rc, out, err = _git(runtime_dir, "merge", "--ff-only", merge_ref)
@@ -240,7 +259,7 @@ def check(runtime_dir: str, repo_dir: str, *,
                 _git(runtime_dir, "stash", "pop")
             result["class"] = "conflict"
             result["notes"].append(f"ff-only merge refused: {err or out}")
-            result["repo_sync"] = _repo_sync(repo_dir)
+            record_repo_sync()
             return result
 
         if stashed_blockers:
@@ -267,7 +286,7 @@ def check(runtime_dir: str, repo_dir: str, *,
         result["changed_files"] = incoming[:50]
         if code_changed and schedule_restart is not None:
             schedule_restart()
-        result["repo_sync"] = _repo_sync(repo_dir)
+        record_repo_sync()
         return result
 
     if _is_ancestor(runtime_dir, target, runtime_head):
@@ -275,32 +294,62 @@ def check(runtime_dir: str, repo_dir: str, *,
         result["notes"].append(
             "runtime has local commit(s) GitHub does not — commit and push "
             "from the runtime, or reconcile by hand")
-        result["repo_sync"] = _repo_sync(repo_dir)
+        record_repo_sync()
         return result
 
     result["class"] = "diverged"
     result["notes"].append(
         "runtime and origin/main have diverged — reconcile by hand")
-    result["repo_sync"] = _repo_sync(repo_dir)
+    record_repo_sync()
     return result
 
 
-def _repo_sync(repo_dir: str) -> str:
-    """Read-only: is the repo checkout itself level with its origin/main?"""
+def _sync_repo_with_origin(repo_dir: str, fetch_timeout: float = 10.0,
+                           push_timeout: float = 30.0) -> Dict[str, Any]:
+    """Repo checkout sync against origin/main — push-aware (L-62).
+
+    When the repo is AHEAD and origin is reachable, the queued commits are
+    pushed automatically (bounded, never forced): GitHub catches up the moment
+    the network returns. Returns {"state": str, "push": Optional[dict]} where
+    push is None when nothing was queued/needed, and otherwise records the
+    attempt honestly (reason unreachable / pushed N / failed with error).
+    """
     if not repo_dir or not Path(repo_dir, ".git").exists():
-        return "no-repo"
-    _git(repo_dir, "fetch", "origin", "main", timeout=10.0)
+        return {"state": "no-repo", "push": None}
+    reachable = _git(repo_dir, "ls-remote", "--exit-code", "origin", "main",
+                     timeout=fetch_timeout)[0] == 0
+    _git(repo_dir, "fetch", "origin", "main", timeout=fetch_timeout)  # best effort
     head = _head(repo_dir)
     rc, remote_head, _ = _git(repo_dir, "rev-parse", "origin/main")
     if rc != 0 or not remote_head:
-        return "unknown"
+        reason = "origin reachable but no origin/main ref" if reachable \
+            else "origin unreachable"
+        return {"state": "unknown",
+                "push": {"attempted": False, "reason": reason}}
+    if not head:
+        return {"state": "unknown",
+                "push": {"attempted": False, "reason": "repo HEAD unreadable"}}
     if head == remote_head:
-        return "in-sync"
-    if _is_ancestor(repo_dir, head, remote_head):
-        return "behind"
+        return {"state": "in-sync", "push": None}
     if _is_ancestor(repo_dir, remote_head, head):
-        return "ahead"
-    return "diverged"
+        # Repo is ahead — push the queued commits when origin is reachable.
+        if not reachable:
+            return {"state": "ahead",
+                    "push": {"attempted": False, "reason": "origin unreachable"}}
+        rc_n, n, _ = _git(repo_dir, "rev-list", "--count",
+                          f"{remote_head}..{head}")
+        rc_p, out, err = _git(repo_dir, "push", "origin", "main",
+                              timeout=push_timeout)
+        if rc_p == 0:
+            return {"state": "in-sync",
+                    "push": {"attempted": True, "pushed": True,
+                             "commits": n or "?"}}
+        return {"state": "ahead",
+                "push": {"attempted": True, "pushed": False,
+                         "commits": n or "?", "error": (err or out)[:200]}}
+    if _is_ancestor(repo_dir, head, remote_head):
+        return {"state": "behind", "push": None}
+    return {"state": "diverged", "push": None}
 
 
 # ------------------------------------------------------------------ restart
@@ -365,6 +414,15 @@ def _write_brief(runtime_home: str, result: Dict[str, Any]) -> None:
     if result.get("code_changed"):
         lines.append("- code files changed in the heal: a detached restart "
                      "was scheduled (postboot probe records the boot)")
+    push = result.get("repo_push")
+    if push:
+        if push.get("pushed"):
+            lines.append(f"- queued repo commits pushed to GitHub "
+                         f"({push.get('commits', '?')} commit(s))")
+        elif push.get("attempted"):
+            lines.append(f"- repo push failed: {push.get('error', '?')}")
+        else:
+            lines.append(f"- repo push skipped: {push.get('reason', '?')}")
     for note in result.get("notes", []):
         lines.append(f"- {note}")
     if result.get("changed_files"):
@@ -389,12 +447,32 @@ def tend(desk) -> Dict[str, Any]:
     pulse. Returns the classification for callers/tests."""
     if not env_flag("LIBRARY_DRIFT_WATCH", True):
         return {"class": "disabled"}
-    pause = getattr(desk, "pause_file", None)
-    if pause is not None and Path(pause).exists():
-        return {"class": "paused"}
 
     runtime_home = os.environ.get("LIBRARY_HOME") or os.getcwd()
     repo_home = os.environ.get("LIBRARY_REPO_HOME", REPO_HOME_DEFAULT)
+
+    pause = getattr(desk, "pause_file", None)
+    if pause is not None and Path(pause).exists():
+        # Drift is infrastructure, not idle noise: while the desk is paused
+        # the watchdog still keeps GitHub in sync (pushes queued repo commits
+        # the moment the network returns) but never merges the runtime, never
+        # schedules a restart, and files no idle-artifact briefs. The
+        # 2026-12-19/20 outage proved the cost of full silence: 11h quiet
+        # through a network outage, 7 commits stranded, state stuck "in-sync".
+        rs = _sync_repo_with_origin(repo_home)
+        if rs.get("push") and rs["push"].get("pushed"):
+            log.info("drift watchdog (paused): pushed queued repo commits "
+                     "to origin (%s)", rs["push"].get("commits", "?"))
+        state = _load_state(runtime_home)
+        state.update({
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "class": "paused",
+            "repo_sync": rs["state"],
+            "repo_push": rs.get("push"),
+        })
+        _save_state(runtime_home, state)
+        return {"class": "paused", "repo_sync": rs["state"],
+                "repo_push": rs.get("push")}
     state = _load_state(runtime_home)
     last_restart_at = float(state.get("last_restart_at") or 0.0)
     cooldown = env_float("LIBRARY_DRIFT_RESTART_EVERY_S", 900.0)
@@ -423,12 +501,18 @@ def tend(desk) -> Dict[str, Any]:
                    fetch_timeout=env_float("LIBRARY_DRIFT_FETCH_TIMEOUT_S", 10.0))
 
     cls = result.get("class", "unknown")
+    push = result.get("repo_push") or {}
+    brief_key = None
     if cls in BRIEF_CLASSES:
         brief_key = (f"{cls}:{result.get('runtime_head', '')}:"
                      f"{result.get('target_head', '')}")
-        if brief_key != state.get("last_brief_key"):
-            _write_brief(runtime_home, result)
-            state["last_brief_key"] = brief_key
+    elif push.get("attempted") and not push.get("pushed"):
+        # A queued-commit push that failed is signal-worthy; a successful
+        # push needs no brief — GitHub itself is the evidence.
+        brief_key = f"repo-push-failed:{push.get('error', '')[:80]}"
+    if brief_key and brief_key != state.get("last_brief_key"):
+        _write_brief(runtime_home, result)
+        state["last_brief_key"] = brief_key
 
     state.update({
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -437,6 +521,7 @@ def tend(desk) -> Dict[str, Any]:
         "target_head": result.get("target_head"),
         "source": result.get("source"),
         "repo_sync": result.get("repo_sync"),
+        "repo_push": result.get("repo_push"),
         "notes": result.get("notes", []),
         "healed": ({"from": result["healed_from"], "to": result["healed_to"]}
                    if result.get("healed_from") else None),
