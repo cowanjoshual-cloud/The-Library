@@ -4,7 +4,11 @@ One request answers "is the Library's world alive right now?":
 
   - the-library.service    systemctl --user is-active / is-enabled
   - world_model_api :8000  HTTP GET /health          (ant-e-api.service)
-  - Unsloth Studio :8888   HTTP GET /v1/models       (+ loaded model id)
+  - Unsloth Studio :8888   staged probe: server root liveness, then
+                           GET /v1/models (+ loaded model id). During a
+                           host network outage /v1/models can stall on the
+                           HF connectivity check while chat still serves —
+                           that is DEGRADED (server up), never DOWN.
   - GPU memory             nvidia-smi csv            (per-GPU used/total/util)
   - tailscale peers        tailscale status --json   (self + peer list)
 
@@ -23,6 +27,7 @@ import os
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -96,23 +101,47 @@ def probe_world_model() -> Dict[str, Any]:
 
 
 def probe_studio() -> Dict[str, Any]:
-    """Unsloth Studio on :8888 — liveness plus the currently loaded model id."""
+    """Unsloth Studio on :8888 — staged liveness plus the loaded model id.
+
+    The server root answers fast even when /v1/models stalls on Studio's HF
+    connectivity check during a host network outage (chat still serves), so
+    liveness is the root probe and a stalled catalog endpoint is DEGRADED,
+    never DOWN. Only a silent server is DOWN.
+    """
+    out = {"state": "down", "url": STUDIO_URL, "status": None,
+           "latency_ms": None, "loaded_model": None, "error": None}
+    parts = urllib.parse.urlsplit(STUDIO_URL)
+    origin = f"{parts.scheme}://{parts.netloc}/" if parts.netloc else ""
+    root = _http_get(origin, 3.0) if origin else {
+        "ok": False, "status": None, "latency_ms": None,
+        "error": "STUDIO_URL has no host"}
+    if not root["ok"]:
+        out["error"] = (f"server not answering: "
+                        f"{root['error'] or root['status']}")
+        return out
+    out["server_lat_ms"] = root["latency_ms"]
     res = _http_get(STUDIO_URL, 5.0)
-    out = {"state": "ok" if res["ok"] else "down", "url": STUDIO_URL,
-           "status": res["status"], "latency_ms": res["latency_ms"],
-           "loaded_model": None, "error": res["error"]}
-    if res["ok"]:
-        try:
-            data = json.loads(res["full"])
-            models = data.get("data") or []
-            # Studio lists every registered model with a loaded flag; the
-            # brain lane is whichever one is actually resident.
-            loaded = [m for m in models
-                      if isinstance(m, dict) and m.get("loaded")]
-            if loaded:
-                out["loaded_model"] = loaded[0].get("id")
-        except ValueError:
-            pass  # body was not JSON — liveness still stands
+    if not res["ok"]:
+        out["state"] = "degraded"
+        out["error"] = (f"server up (root answered in {root['latency_ms']}ms) but "
+                        f"/v1/models stalled: {res['error'] or res['status']} — "
+                        f"loaded model unknown (often the HF connectivity check "
+                        f"during a network outage; chat lane may still serve)")
+        return out
+    out["state"] = "ok"
+    out["status"] = res["status"]
+    out["latency_ms"] = res["latency_ms"]
+    try:
+        data = json.loads(res["full"])
+        models = data.get("data") or []
+        # Studio lists every registered model with a loaded flag; the
+        # brain lane is whichever one is actually resident.
+        loaded = [m for m in models
+                  if isinstance(m, dict) and m.get("loaded")]
+        if loaded:
+            out["loaded_model"] = loaded[0].get("id")
+    except ValueError:
+        pass  # body was not JSON — liveness still stands
     return out
 
 
