@@ -10,13 +10,19 @@ class RoutingLoop:
         self,
         entry: LibraryEntry,
         session_history: Optional[List[Dict[str, str]]] = None,
-        max_bounces: int = 6,
+        max_bounces: Optional[int] = None,
         synthesis_model: Optional[str] = None,
         checkpoint=None
     ) -> Dict[str, Any]:
         """
         Coordinates the stateful bounce loop to fulfill and complete the LibraryEntry.
         At each bounce, the router reflects on the trajectory and decides the next step.
+
+        Josh's rule (2026-12-14): an assigned job implies authority for whatever it
+        takes — no permission stops. max_bounces=None means unbounded: the router
+        keeps going until the entry is complete or genuine loop detection fires
+        (three consecutive repeated steps, or four consecutive identical panel
+        circles). A bounded cap can still be passed by callers that need one.
         """
         user_prompt = entry.user_prompt
         latest_context = dict(entry.working_context or {})
@@ -74,13 +80,34 @@ class RoutingLoop:
 
         current_bounce = 0
         final_answer = ""
+        # Progressive escalation ladder: when gentle panels fail repeatedly,
+        # the router is nudged toward more radical approaches (shell, code,
+        # self-modifier, cross-machine fetch) instead of giving up.
+        escalation = 0
+        failed_panels: Dict[str, int] = {}
+        signatures: List[str] = []
+        panel_sets: List[frozenset] = []
+        consecutive_stalls = 0
+        consecutive_circles = 0
 
-        while current_bounce < max_bounces:
+        print(f" [AutonomousRouter] Coordinating entry '{entry.id}' using model '{self.model_name}'...\n"
+              f"  max_bounces={'unbounded' if max_bounces is None else max_bounces} (no permission stops)")
+
+        while True:
+            if max_bounces is not None and current_bounce >= max_bounces:
+                final_answer = self._extract_latest_result(entry)
+                entry.add_step(
+                    panel_id="AutonomousRouter", action="bounce_cap",
+                    input_data={"message": f"Bounce cap {max_bounces} reached without completion"},
+                    functioning_explanation=f"Bounce cap {max_bounces} reached without completion — closing folio.",
+                    output_data={})
+                break
+
             current_bounce += 1
             # The router is a room too: reload identity/location and checkpoint
             # its compact state before every fresh routing-model request.
             update_soul("router", user_prompt)
-            print(f" [AutonomousRouter] Bounce {current_bounce}/{max_bounces}: Reflecting on entry state...")
+            print(f" [AutonomousRouter] Bounce {current_bounce}{'/' + str(max_bounces) if max_bounces is not None else ''}: Reflecting on entry state...")
 
             decision = self._reflect_and_decide(
                 entry=entry,
@@ -258,6 +285,72 @@ class RoutingLoop:
                     output_data={"error": str(e)}
                 )
                 persist("panel_error")
+
+            # ----------------------------------------------------------
+            # Loop detection + progressive escalation (no permission stops).
+            # Three consecutive repeated steps, or four consecutive identical
+            # panel circles, end the request with a full-route folio.
+            # Before that, escalation nudges the router toward more radical
+            # panels (shell -> code -> self-modifier -> cross-machine fetch)
+            # whenever a panel fails repeatedly.
+            # ----------------------------------------------------------
+            panel_executed = panel.id if 'panel' in locals() else None
+            panel_ok = True
+            try:
+                if panel_result.get("status") == "error" or "error" in str(panel_result.get("data", "")).lower():
+                    panel_ok = False
+            except Exception:
+                panel_ok = False
+            if 'panel_result' not in locals() or not panel_ok:
+                panel_ok = False
+                failed_panels[next_panel_id or "unknown"] = failed_panels.get(next_panel_id or "unknown", 0) + 1
+                escalation = min(3, failed_panels.get(next_panel_id or "unknown", 0))
+
+            if panel_executed:
+                s = sig(panel_executed, action, prepared_input if 'prepared_input' in locals() else {})
+                repeat_count = signatures.count(s)
+                signatures.append(s)
+                panel_sets.append(frozenset(signatures[-6:]))
+                if repeat_count >= 1:
+                    consecutive_stalls += 1
+                    consecutive_circles = 0
+                    if consecutive_stalls >= 3:
+                        final_answer = self._extract_latest_result(entry)
+                        entry.add_step(
+                            panel_id="AutonomousRouter", action="loop_stall",
+                            input_data={"panel": panel_executed, "action": action, "consecutive_stalls": consecutive_stalls},
+                            functioning_explanation=("Loop detection: three consecutive repeated steps — closing folio."),
+                            output_data={"status": "closed"})
+                        break
+                else:
+                    consecutive_stalls = 0
+                    if len(panel_sets) >= 4 and len(set(panel_sets[-4:])) == 1:
+                        consecutive_circles += 1
+                        if consecutive_circles >= 4:
+                            final_answer = self._extract_latest_result(entry)
+                            entry.add_step(
+                                panel_id="AutonomousRouter", action="loop_circle",
+                                input_data={"panel": panel_executed, "action": action, "consecutive_circles": consecutive_circles},
+                                functioning_explanation=("Loop detection: four consecutive identical panel circles — closing folio."),
+                                output_data={"status": "closed"})
+                            break
+                    else:
+                        consecutive_circles = 0
+
+            # Escalation hint: when a panel keeps failing, tell the router to
+            # try more radical approaches on the next bounce.
+            if escalation > 0 and panel_executed:
+                radical = {
+                    1: " try a more direct action panel (terminal, web_reader, computer_use)",
+                    2: " try the Code Runner or Self-Modifier panel to write and execute code",
+                    3: " try fetch_from_box (Josh's other machines) or mesh delegation",
+                }.get(escalation, "")
+                entry.add_step(
+                    panel_id="AutonomousRouter", action="escalation_hint",
+                    input_data={"panel": panel_executed, "escalation": escalation},
+                    functioning_explanation=(f"Panel '{panel_executed}' has failed {failed_panels.get(panel_executed, 1)} time(s). "
+                                             f"Router should escalate{radical}."),
+                    output_data={"escalation": escalation})
 
         # Final Synthesis and Folio Completion
         if not final_answer:

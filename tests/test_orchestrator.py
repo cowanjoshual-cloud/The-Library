@@ -121,19 +121,36 @@ def test_improver_runs_before_panel_dispatch(tmp_path):
     assert dispatch_idx < panel_idx
 
 
-def test_loop_detection_closes_after_three_identical_steps(tmp_path):
+def test_loop_detection_forces_escalation_instead_of_closing(tmp_path):
     panel = FakePanel("search_panel")
-    decisions = [panel_decision("search_panel", {"query": "same"}) for _ in range(6)]
-    harness = Harness(tmp_path, decisions, registry=FakeRegistry([panel]))
+    # A router that always returns the same panel decision for 8 bounces,
+    # then declares completion — decisions never run out early, so the loop
+    # only ends via completion or loop detection. Loop detection must force
+    # escalation instead of closing.
+    call_count = [0]
+    class SpinHarness(Harness):
+        def _reflect_and_decide(self, **kw):
+            call_count[0] += 1
+            if call_count[0] > 8:
+                return {"is_complete": True, "synthesis": "finally resolved"}
+            return panel_decision("search_panel", {"query": "same"})
+    harness = SpinHarness(tmp_path, [], registry=FakeRegistry([panel]))
     entry = make_entry(tmp_path)
     result = harness.run_entry(entry)
 
-    # three consecutive repeats close the folio — never silently spin
+    # The entry completed via the router's own is_complete, not loop closure.
     assert result["closed"] is True
+    assert result["final_answer"] == "finally resolved"
     assert entry.status == "completed"
-    notes = [s for s in entry.steps
-             if s.panel_id == "orchestrator" and "Loop detection" in str(s.input_data)]
-    assert notes
+    # Loop detection fired with escalation notes — the loop was broken by
+    # forcing a radical approach, not by closing the folio prematurely.
+    break_notes = [s for s in entry.steps
+                   if s.panel_id == "orchestrator" and "Loop break" in str(s.input_data)]
+    assert break_notes
+    # Escalation level rises with consecutive repeats.
+    esc_steps = [s for s in entry.steps if s.panel_id == "orchestrator"
+                 and "Escalation level" in str(s.input_data)]
+    assert esc_steps
 
 
 def test_missing_panel_closes_with_latest_result(tmp_path):

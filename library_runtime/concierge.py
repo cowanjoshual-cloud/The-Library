@@ -211,13 +211,13 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 # Deterministic, panel-backed, and honest: the trace records what ran.
 # --------------------------------------------------------------------------
 
-# Josh's design law (2026-12-19): thorough not fast — NO caps on tool
-# calls. The round limit was a self-sabotage cap: the model got cut off
-# mid-investigation and answered from whatever it had. Rounds are now
-# unlimited; loop detection (the verbatim-repeat guard below) is what
-# stops a runaway, exactly as the law requires. TOOL_BUDGET_S is only a
-# hang failsafe against a stalled call, not a work limit.
-TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "900"))
+# Josh's design law (2026-12-19, reaffirmed 2026-12-20): thorough not fast —
+# NO caps on tool calls or time. The Librarian's tool loop runs until the
+# job is done; loop detection (verbatim-repeat guard) is what stops a runaway,
+# not a time budget. TOOL_BUDGET_S is retained as a seam but set to a
+# effectively-unbounded value so a stalled call never decides the model is
+# unreachable mid-task.
+TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "86400"))  # 24h, effectively unbounded
 TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited
 TOOL_OBS_CAP = 1400
 
@@ -1175,10 +1175,10 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                         or _last_seen.get(m["content"].strip()) == i]
             messages.append({"role": "user", "content": text})
             answer = ""
-            deadline = time.time() + TOOL_BUDGET_S
             rounds = 0
-            while ((TOOL_MAX_ROUNDS <= 0 or rounds < TOOL_MAX_ROUNDS)
-                   and time.time() < deadline):
+            # Unbounded tool loop: runs until the job is done. Loop detection
+            # (verbatim-repeat guard below) stops runaways, not a time cap.
+            while TOOL_MAX_ROUNDS <= 0 or rounds < TOOL_MAX_ROUNDS:
                 text_out, calls = _local_chat(desk, system, messages, tools=TOOL_SCHEMAS)
                 if not text_out and not calls:
                     # Studio often briefly busy (model swap, download); one

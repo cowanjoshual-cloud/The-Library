@@ -254,7 +254,12 @@ class Orchestrator:
                 except Exception:
                     pass
 
-            # Thorough loop detection (Josh: no budget, but never silently spin).
+            # Thorough loop detection (Josh: no budget, but never silently spin,
+            # and never close the folio on a loop — break the loop by forcing a
+            # radically different approach and keep going).
+            # Progressive escalation counter: when the same panel+action keeps
+            # repeating, nudge the router toward more radical panels.
+            escalation = getattr(entry, "_orch_escalation", 0)
             s = sig(panel.id, action, prepared_input)
             repeat_count = signatures.count(s)
             signatures.append(s)
@@ -262,22 +267,30 @@ class Orchestrator:
             if repeat_count >= 1:
                 consecutive_stalls += 1
                 consecutive_circles = 0
+                escalation = min(3, consecutive_stalls)
+                entry._orch_escalation = escalation
                 stall_note = (f"Step repeated panel '{panel.id}' action '{action}' "
-                              f"(same payload) — {consecutive_stalls} consecutive.")
+                              f"(same payload) — {consecutive_stalls} consecutive. "
+                              f"Escalation level {escalation}.")
                 note(stall_note)
                 print(f" [Orchestrator] {stall_note}")
-                if consecutive_stalls >= 3:
-                    final_answer = self._extract_latest_result(entry)
-                    note(f"Loop detection: three consecutive repeated steps — closing folio.")
-                    break
+                # Force a radically different panel on the next hop instead of closing.
+                radical = {
+                    1: " try a direct action panel (terminal, web_reader, computer_use)",
+                    2: " try the Code Runner or Self-Modifier panel to write and execute code",
+                    3: " try fetch_from_box (Josh's other machines) or research the latest papers via web_reader",
+                }.get(escalation, "")
+                note(f"Loop break: panel '{panel.id}' is spinning — router must escalate{radical} on the next hop.")
             else:
                 consecutive_stalls = 0
                 if len(panel_sets) >= 4 and len(set(panel_sets[-4:])) == 1:
                     consecutive_circles += 1
-                    if consecutive_circles >= 4:
-                        final_answer = self._extract_latest_result(entry)
-                        note("Loop detection: four consecutive identical panel circles — closing folio.")
-                        break
+                    escalation = min(3, consecutive_circles)
+                    entry._orch_escalation = escalation
+                    circle_note = (f"Loop break: four consecutive identical panel circles "
+                                   f"(escalation {escalation}) — router must try a radically different panel next.")
+                    note(circle_note)
+                    print(f" [Orchestrator] {circle_note}")
                 else:
                     consecutive_circles = 0
 

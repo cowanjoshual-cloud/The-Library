@@ -64,8 +64,11 @@ def _entries() -> list:
 # ------------------------------------------------------------------ routes
 @app.get("/", response_class=HTMLResponse)
 def index():
-    """The Library opens as the living hall (3D); the flat scene stays at /classic."""
-    return (Path(BASE) / "desk/world.html").read_text(encoding="utf-8")
+    """The Library opens at the light hall (static picture, CSS transitions,
+    parchment folios). The Three.js living hall is retired from the default
+    route because it drags on laptops; desk/world.html remains in the tree
+    as a reference asset."""
+    return (Path(BASE) / "desk/hall.html").read_text(encoding="utf-8")
 
 
 @app.get("/classic", response_class=HTMLResponse)
