@@ -545,6 +545,68 @@ def pulse_periods(root: str, day: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------
+# lane probe (F7b: lane health narrated in the day-book pulse ledger)
+# --------------------------------------------------------------------------
+
+def lane_day_summary(root: str, day: str) -> list[dict]:
+    """Aggregate per-lane probe results from one day's heartbeat beats.
+
+    Reads ``library/heartbeat.jsonl`` beats for ``day`` and rolls each
+    lane up into samples / ok count / latest model / latest ttft /
+    latest error. Pure file reading — no network, deterministic output,
+    same records in, same bytes out.
+    """
+    path = os.path.join(root, "library", "heartbeat.jsonl")
+    if not os.path.isfile(path):
+        return []
+    lanes: dict[str, dict] = {}
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    b = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                ts = str(b.get("ts") or "")
+                if not ts.startswith(day):
+                    continue
+                for lid, info in (b.get("lanes") or {}).items():
+                    if not isinstance(info, dict):
+                        continue
+                    slot = lanes.setdefault(
+                        lid,
+                        {"label": info.get("label", lid), "model": info.get("model", "?"),
+                         "samples": 0, "ok": 0, "ttfts": [], "error": None},
+                    )
+                    slot["samples"] += 1
+                    if info.get("ok"):
+                        slot["ok"] += 1
+                    if info.get("ttft_ms") is not None:
+                        slot["ttfts"].append(int(info["ttft_ms"]))
+                    if not info.get("ok") and info.get("error"):
+                        slot["error"] = str(info["error"])
+                    model = str(info.get("model") or "")
+                    if model and model != "?":
+                        slot["model"] = model
+    except OSError:
+        return []
+    out: list[dict] = []
+    for lid, slot in lanes.items():
+        ttfts = slot["ttfts"]
+        ttft_s = f"~{sum(ttfts) // len(ttfts)}ms" if ttfts else "—"
+        rate = (slot["ok"] / slot["samples"]) if slot["samples"] else 0.0
+        err = f" · last error: {slot['error']}" if slot["error"] else ""
+        out.append({"lane": lid, "label": slot["label"], "model": slot["model"],
+                    "samples": slot["samples"], "ok": slot["ok"],
+                    "rate": rate, "ttft": ttft_s, "error": err})
+    out.sort(key=lambda r: r["lane"])
+    return out
+
+
+# --------------------------------------------------------------------------
 # page renderers
 # --------------------------------------------------------------------------
 
@@ -590,6 +652,18 @@ def render_day(day: str, recs: list[Rec], dossiers: list[Dossier], root: str) ->
             out.append(f"- {p['start'][:5]}–{p['end'][:5]} **{p['state']}** — {job_s} · "
                        f"{beat_s} ↪ library/heartbeat.jsonl#L{p['first_line']}")
         out.append("")
+
+        # -- lane probe ------------------------------------------------------
+        lanes = lane_day_summary(root, day)
+        if lanes:
+            out.append("Lane probe this day — per lane, from the heartbeat beat log:")
+            out.append("")
+            for r in lanes:
+                out.append(
+                    f"- {r['label']} ({r['model']}) — {r['ok']}/{r['samples']} beat(s) ok · "
+                    f"rate {r['rate']:.0%} · ttft {r['ttft']}{r['error']} "
+                    f"↪ library/heartbeat.jsonl")
+            out.append("")
 
     # -- tasks -------------------------------------------------------------
     task_recs = [r for r in jobs]

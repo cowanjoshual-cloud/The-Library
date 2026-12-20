@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .continuity import Continuity
+from .lane_probe import probe as lane_probe
 
 # Phase-name classification. "Testing models and assigning panels" (the
 # catalog audit phase, 91 beats today) matched NEITHER regex, so the pulse
@@ -258,6 +259,12 @@ class Heartbeat:
                 "signals": {k: v for k, v in sig.items() if k != "running_job"},
             }
             self.last_beat = record
+        # Probe every lane each beat, in parallel and bounded. A dark lane is
+        # honest pulse data (ok: false + error) — never a stalled beat.
+        try:
+            record["lanes"] = lane_probe.probe_and_summary()
+        except Exception:  # pragma: no cover — probe swallows its own errors
+            record["lanes"] = {}
         self._append(record)
         self._remember(record)
         # A4: the tend pass — weigh the verification queue against real job
@@ -504,6 +511,7 @@ class Heartbeat:
                 "loop_errors": list(self.loop_errors),
                 "consecutive_errors": self.consecutive_errors,
                 "verifications": list(self.verifications_tended[-5:]),
+                "lanes": lane_probe.summary(),
                 "continuity": (self.continuity.summary()
                                if getattr(self, "continuity", None) else None),
             }
