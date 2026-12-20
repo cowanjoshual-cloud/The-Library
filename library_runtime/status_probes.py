@@ -263,12 +263,73 @@ def probe_tailscale() -> Dict[str, Any]:
     return out
 
 
+UPLINK_URL = os.getenv("LIBRARY_UPLINK_URL", "https://9.9.9.9")
+UPLINK_DNS_NAME = os.getenv("LIBRARY_UPLINK_DNS_NAME", "github.com")
+
+
+def _default_gateway() -> Optional[str]:
+    try:
+        cp = _run(["ip", "route", "show", "default"], 4)
+        if cp.returncode != 0:
+            return None
+        parts = cp.stdout.split()
+        if "via" in parts:
+            return parts[parts.index("via") + 1]
+    except Exception:
+        pass
+    return None
+
+
+def probe_uplink() -> Dict[str, Any]:
+    """Host uplink, staged: DNS resolution, LAN gateway, upstream HTTP.
+
+    A dead uplink strands every push (the drift watchdog carries them when
+    the network returns), so the board must be able to say WHY pushes are
+    pending: LAN dark vs DNS-only failure vs fully up. Staged honestly:
+    upstream answers = ok; gateway answers but DNS/upstream are dark =
+    degraded (LAN up, uplink down); nothing answers = down.
+    """
+    out: Dict[str, Any] = {"state": "down", "dns": None, "gateway": None,
+                           "upstream": None, "upstream_url": UPLINK_URL,
+                           "error": None}
+    # 1. DNS resolution (bounded; getent, no Python resolver surprises)
+    try:
+        cp = _run(["getent", "hosts", UPLINK_DNS_NAME], 5)
+        out["dns"] = cp.returncode == 0 and bool(cp.stdout.strip())
+    except Exception as exc:
+        out["dns"] = False
+        out["error"] = f"dns check failed: {type(exc).__name__}"
+    # 2. LAN default gateway
+    gw = _default_gateway()
+    out["gateway_ip"] = gw
+    if gw:
+        try:
+            cp = _run(["ping", "-c", "1", "-W", "2", gw], 4)
+            out["gateway"] = cp.returncode == 0
+        except Exception:
+            out["gateway"] = False
+    # 3. Upstream HTTP (IP literal, so a dead DNS cannot mask a live uplink)
+    res = _http_get(UPLINK_URL, 5.0)
+    out["upstream"] = res["ok"]
+    if out["upstream"]:
+        out["state"] = "ok"
+    elif out["gateway"]:
+        out["state"] = "degraded"
+        out["error"] = (f"LAN gateway {gw} answers but DNS and upstream are dark "
+                        f"(dns={out['dns']}) — pushes strand until the uplink "
+                        f"returns; the drift watchdog auto-pushes when it does")
+    else:
+        out["error"] = "no default gateway answering — host network is dark"
+    return out
+
+
 _PROBES = [
     ("service", probe_service),
     ("world_model_api", probe_world_model),
     ("studio", probe_studio),
     ("gpu", probe_gpu),
     ("tailscale", probe_tailscale),
+    ("uplink", probe_uplink),
 ]
 
 

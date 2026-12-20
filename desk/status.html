@@ -68,6 +68,7 @@
   <section class="card" id="c-world_model_api"><h2>world_model_api :8000</h2></section>
   <section class="card" id="c-studio"><h2>Unsloth Studio :8888</h2></section>
   <section class="card" id="c-gpu"><h2>GPU</h2></section>
+  <section class="card" id="c-uplink"><h2>Host uplink</h2></section>
   <section class="card" id="c-tailscale" style="grid-column: 1 / -1;"><h2>Tailscale peers</h2></section>
 </main>
 <script>
@@ -147,6 +148,19 @@ function renderTailscale(p) {
   el.insertAdjacentHTML("beforeend", `<div class="body">${html}</div>`);
 }
 
+function renderUplink(p) {
+  const el = document.getElementById("c-uplink");
+  el.querySelector(".badge")?.remove();
+  el.insertAdjacentHTML("afterbegin", badge(p.state));
+  const dot = v => v == null ? "&mdash;" : (v ? '<span class="dot d-on"></span>yes' : '<span class="dot d-off"></span>no');
+  let html = row("dns", dot(p.dns))
+           + row("lan gateway", p.gateway_ip ? `${dot(p.gateway)} <span class="mono">${esc(p.gateway_ip)}</span>` : "none")
+           + row("upstream", `<span class="mono">${esc(p.upstream_url)}</span> ${dot(p.upstream)}`);
+  if (p.error) html += `<div class="err">${esc(p.error)}</div>`;
+  el.querySelectorAll(".body").forEach(n => n.remove());
+  el.insertAdjacentHTML("beforeend", `<div class="body">${html}</div>`);
+}
+
 async function refresh() {
   try {
     const res = await fetch("/api/status");
@@ -156,6 +170,7 @@ async function refresh() {
     renderHttp("c-world_model_api", p.world_model_api || {});
     renderHttp("c-studio", p.studio || {});
     renderGpu(p.gpu || {});
+    renderUplink(p.uplink || {});
     renderTailscale(p.tailscale || {});
     document.getElementById("loading").hidden = true;
     document.getElementById("grid").hidden = false;
