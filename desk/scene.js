@@ -147,7 +147,11 @@ async function loadShelf(shelfId, query) {
       list.innerHTML = `<div class="book-page"><div class="bp-head"><b>The shelf is quiet.</b></div><p class="bp-sum">Nothing filed here yet.</p></div>`;
       return;
     }
-    entries.forEach((en) => list.appendChild(bookPage(en, shelfId)));
+    entries.forEach((en, i) => {
+      const el = bookPage(en, shelfId);
+      el.style.setProperty("--turn-i", String(Math.min(i, 12)));
+      list.appendChild(el);
+    });
   } catch (e) {
     list.innerHTML = `<div class="book-page"><div class="bp-head"><b>Could not open the shelf.</b></div><p class="bp-sum">${esc(e.message)}</p></div>`;
   }

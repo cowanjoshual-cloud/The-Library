@@ -605,6 +605,27 @@ body.door-walking #ground .room{transform:scale(1.085) translateY(1.5%);opacity:
   background:linear-gradient(170deg,#efe3c2,#e2d2a8);
   color:var(--ink);border-radius:4px;padding:20px 24px;cursor:pointer;
   border:1px solid #b39a5e;box-shadow:0 10px 26px rgba(0,0,0,.5);
+  transform-origin:left center;
+  animation:page-turn-in .5s cubic-bezier(.22,.8,.35,1) backwards;
+  animation-delay:calc(var(--turn-i,0)*60ms);
+}
+/* M5: pages swing in like turned leaves of a heavy book, staggered per page */
+@keyframes page-turn-in{
+  from{opacity:0;transform:perspective(900px) rotateY(-64deg)}
+  to{opacity:1;transform:perspective(900px) rotateY(0)}
+}
+/* M5: opening a page gives the book's weight — a brief settle, and the
+   source page unfolds downward from the spine like a lifted leaf */
+.book-page.open{animation:book-settle .45s ease-out}
+@keyframes book-settle{
+  0%{transform:none}
+  30%{transform:translateY(3px) scale(.995)}
+  100%{transform:none}
+}
+.book-page.open .bp-body{animation:bp-unfold .45s ease-out;transform-origin:top center}
+@keyframes bp-unfold{
+  from{opacity:0;transform:perspective(700px) rotateX(-28deg)}
+  to{opacity:1;transform:perspective(700px) rotateX(0)}
 }
 .book-page:hover{border-color:var(--oxblood)}
 .bp-head{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
