@@ -602,27 +602,23 @@ $("#librarianForm").addEventListener("submit", async (e) => {
   inp.value = "";
   const log = $("#librarianLog");
   appendChatBubble(log, { role: "user", text });
-  // Live thinking display: poll the Desk while the work runs and render the
-  // current phase + the evidence files the panels have persisted so far.
+  // Live thinking display: while the work runs, show one honest line with a
+  // live elapsed counter. The old phase+evidence dump ("…Ready\n· file.md…")
+  // leaked the Desk's idle status and stale evidence paths into the chat —
+  // Josh asked for it gone (2026-12-19).
   const wait = appendChatBubble(log, { role: "assistant", sender: "The Librarian", text: "…working on it." });
-  let thinking = true;
-  const poll = setInterval(async () => {
-    if (!thinking) return;
-    try {
-      const s = await (await fetch("/api/jarvis/status")).json();
-      const ev = Array.isArray(s.evidence) ? s.evidence : [];
-      const lines = [s.phase || "working…"];
-      ev.slice(0, 5).forEach((x) => lines.push("· " + (x.label || x.file)));
-      const el = wait.querySelector("div");
-      if (el) el.textContent = "…" + lines.join("\n");
-      log.scrollTop = log.scrollHeight;
-    } catch {}
-  }, 1500);
+  const t0 = Date.now();
+  const waitEl = wait.querySelector("div");
+  const tick = setInterval(() => {
+    if (!waitEl.isConnected) { clearInterval(tick); return; }
+    const s = Math.floor((Date.now() - t0) / 1000);
+    waitEl.textContent = s < 5 ? "…working on it." : `…working on it (${s}s)`;
+    log.scrollTop = log.scrollHeight;
+  }, 1000);
   log.scrollTop = log.scrollHeight;
   try {
     const r = await postJSON("/api/librarian/chat", { input: text });
-    thinking = false;
-    clearInterval(poll);
+    clearInterval(tick);
     wait.remove();
     appendChatBubble(log, {
       role: "assistant",
@@ -633,9 +629,9 @@ $("#librarianForm").addEventListener("submit", async (e) => {
     });
     if (Array.isArray(r.verifications)) renderVerificationQueue(r.verifications);
   } catch (err) {
-    thinking = false;
-    clearInterval(poll);
-    wait.firstChild.textContent = `(workroom error — ${err.message})`;
+    clearInterval(tick);
+    const el = wait.querySelector("div");
+    if (el) el.textContent = `(workroom error — ${err.message})`;
   }
   log.scrollTop = log.scrollHeight;
 });
