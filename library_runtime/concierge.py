@@ -323,10 +323,15 @@ def _find_files(q: str, max_hits: int = 25, max_depth: int = 5) -> str:
     """Name-based file discovery under the library root and ~/.unsloth.
     Matches file AND folder names, case-insensitive substring. Bounded walk."""
     q = str(q).strip().lower()
-    roots = [("library", _library_root())]
-    unsloth = os.path.join(str(Path.home()), ".unsloth")
-    if os.path.isdir(unsloth):
-        roots.append(("~/.unsloth", unsloth))
+    # Josh, 2026-12-19: asked for "the greek history folder" and the
+    # Librarian reported it did not exist — the scan only covered the
+    # library root and ~/.unsloth, while the work lives elsewhere in home
+    # (e.g. ~/video-studio). Scan the whole home directory now; the walk
+    # stays bounded and skips junk dirs.
+    roots = [("~", str(Path.home()))]
+    library_root = os.path.realpath(_library_root())
+    if not str(Path.home()).startswith(library_root):
+        roots.append(("library", _library_root()))
     lines: list = []
     visited = 0
     for label, root in roots:
