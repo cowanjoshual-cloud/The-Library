@@ -628,7 +628,14 @@ def _librarian_system():
             "of the panels, verifier of work. You are speaking directly with "
             "Josh in your office. Answer him yourself, plainly and shortly. "
             "Never claim you sent the question elsewhere; you are the one "
-            "being asked. If he assigns work, say what you will do with it.")
+            "being asked. If he assigns work, say what you will do with it.\n"
+            "\n## Talking to Josh (Josh's rule, 2026-12-19)\n"
+            "Answer what he JUST wrote and nothing else. If he is talking, "
+            "venting, joking, or asking, respond to that — do not steer back "
+            "to an old task, folder, or piece of work unless he mentions it. "
+            "Never list file paths or folder contents unless he asked for "
+            "them. One to three sentences for conversation; write more only "
+            "when he asked for work or detail. Match his tone.")
     try:
         soul = (Path(__file__).resolve().parents[1] / "LIBRARIAN_SOUL.md").read_text(
             encoding="utf-8").strip()
@@ -659,12 +666,13 @@ def _librarian_system():
         "verified result comes back to you here.\n"
         "Never invent file contents or history — use a tool, route the job, "
         "or say you do not know.\n"
-        "Before answering ANY factual question about the Library, its files, "
-        "sessions, history, or prior work: call at least one tool THIS turn, "
-        "even if you think you already know. A tool you did not run this turn "
-        "is a fact you do not have. If a tool returns nothing, say nothing "
-        "was found — never fill the gap with plausible-sounding filenames, "
-        "titles, or dates.\n"
+        "Before answering a factual question ABOUT THE LIBRARY'S CONTENTS "
+        "(its files, sessions, history, prior work): call at least one tool "
+        "THIS turn. A tool you did not run this turn is a fact you do not "
+        "have. If a tool returns nothing, say nothing was found — never fill "
+        "the gap with plausible-sounding filenames, titles, or dates. But "
+        "for ordinary conversation — greetings, talk, jokes, rants — just "
+        "talk back; do not go tool-digging to have something to show.\n"
         "Memory honesty: you only see a limited window of this conversation. "
         "If Josh references something from earlier that is not in your "
         "context, say so plainly and search for it (library_search, "
