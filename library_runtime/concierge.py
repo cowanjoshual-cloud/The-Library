@@ -187,10 +187,10 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 
 
 # --------------------------------------------------------------------------
-# The Librarian's hands (Josh, 2026-12-17: in office chat she could not find
-# the Library's work, files, or Unsloth history — her lane was a single
-# fire-and-forget completion, so the tool markup she emitted went nowhere and
-# her prompt carried zero library context). She now runs a real tool loop:
+# The Librarian's hands (Josh, 2026-12-17: in office chat it could not find
+# the Library's work, files, or Unsloth history — its lane was a single
+# fire-and-forget completion, so the tool markup it emitted went nowhere and
+# its prompt carried zero library context). It now runs a real tool loop:
 # the model asks for a tool with a TOOL: line, the Library executes it
 # (shelf + memory search, recent work, guarded file access, the terminal
 # panel, panel status), and the observation returns into the conversation.
@@ -414,9 +414,9 @@ _PROMISE_RE = re.compile(
 
 
 def _is_promise(text):
-    """True when she narrates future work instead of doing it now.
+    """True when it narrates future work instead of doing it now.
 
-    Observed 2026-12-19: asked for the Unsloth sessions she answered "I'll read
+    Observed 2026-12-19: asked for the Unsloth sessions it answered "I'll read
     those three Studio logs … and report back what's there" — with no TOOL line
     and nothing after it, so the turn ended on a promise and Josh got chatter.
     """
@@ -608,7 +608,7 @@ def _grounded_fallback(desk, text, collected=None):
 
 
 def _strip_tool_calls(text):
-    """Strip raw 'TOOL: ...' markup so it never shows as her spoken answer."""
+    """Strip raw 'TOOL: ...' markup so it never shows as its spoken answer."""
     if not text:
         return text
     kept = [ln for ln in text.splitlines()
@@ -825,15 +825,15 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
     if text and text.strip() and hasattr(desk, "note_access"):
         desk.note_access()
     if direct:
-        # The Librarian answering in her own office chat: synchronous, local
-        # model, her own history thread. Never an enqueue-and-echo.
+        # The Librarian answering in the office chat: synchronous, local
+        # model, its own history thread. Never an enqueue-and-echo.
         text = text.strip()
         if not text:
             return {"final_answer": "What have you brought me?"}
         # Real work goes to the library proper: triage through panels,
         # models run the jobs, results come back for the librarian to
         # verify (accept / reject / edit / send back with notes). Quick
-        # lookups she runs herself with TOOL lines; bigger jobs go to panels.
+        # lookups it runs itself with TOOL lines; bigger jobs go to panels.
         work, routed, _co = request_mode(text.strip(), force)
         if work:
             return submit(desk, text.strip(), owner, key)
@@ -862,7 +862,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 text_out, calls = _local_chat(desk, system, messages, tools=TOOL_SCHEMAS)
                 if not text_out and not calls:
                     # Studio often briefly busy (model swap, download); one
-                    # retry before degrading so a hiccup never decides she is
+                    # retry before degrading so a hiccup never decides it is
                     # unreachable.
                     time.sleep(1.0)
                     text_out, calls = _local_chat(desk, system, messages, tools=TOOL_SCHEMAS)
@@ -887,7 +887,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                                          "content": obs})
                     rounds += 1
                     continue
-                # No tool requested: this is her answer.
+                # No tool requested: this is its answer.
                 answer = text_out
                 # WORK anywhere in the answer routes the job to the panels.
                 m = re.search(r"\bWORK:\s*(.+)", answer, re.I)
@@ -922,7 +922,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             explanation = ("The Librarian answered directly (local model) after "
                            "running: " + ", ".join(tools_run) + ".")
         else:
-            explanation = "The Librarian answered directly in her office chat (local model)."
+            explanation = "The Librarian answered directly in the office chat (local model)."
         return {"final_answer": answer,
                 "folio_id": folio_id,
                 "panel_trace": [_trace("librarian", "chat", explanation,
@@ -1059,7 +1059,7 @@ def submit(desk, text, owner, key):
                    "the result will be filed as a folio when it lands.")
     if owner == "librarian":
         # The exchange is part of the conversation: file it like any other
-        # turn so her drawer history and the ledger both carry it.
+        # turn so its drawer history and the ledger both carry it.
         degraded = status != "done"
         if degraded:
             _note_model_error(desk, "librarian work job " + str(status))
