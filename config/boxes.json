@@ -1,0 +1,15 @@
+{
+  "$comment": "Josh's machines the Librarian can fetch from (fetch_from_box). The ssh alias must resolve from the machine running the Library (ssh config on P920). Never put credentials here.",
+  "boxes": {
+    "home": {
+      "label": "Home laptop (Windows)",
+      "ssh": "desktop-jh3334q",
+      "os": "windows"
+    },
+    "greenhouse": {
+      "label": "GreenHouse laptop (Windows, often offline)",
+      "ssh": "greenhouse",
+      "os": "windows"
+    }
+  }
+}

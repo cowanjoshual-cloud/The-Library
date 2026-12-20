@@ -116,6 +116,15 @@ TOOL_SCHEMAS = [
             "q": {"type": "string", "description": "name or pattern to find"}},
             "required": ["q"]}}},
     {"type": "function", "function": {
+        "name": "fetch_from_box",
+        "description": "Fetch a file or folder from one of Josh's other machines (see the boxes in your prompt, e.g. home) into the Library so you can read it. Use this when he says something lives on another machine — do not deny it exists first. For big folders, pass include (e.g. '*.md' or '*.md,*.txt') to pull just the documents first.",
+        "parameters": {"type": "object", "properties": {
+            "box": {"type": "string", "description": "which machine, e.g. home"},
+            "path": {"type": "string", "description": "absolute path on that machine, e.g. C:/Users/user/Desktop/Greek History"},
+            "include": {"type": "string", "description": "optional comma-separated globs, e.g. '*.md,*.txt'; matches file names or any path component (e.g. 'Stories')"},
+            "sub": {"type": "string", "description": "optional: store under library/annex/<box>/<sub> instead of the folder's own name"}},
+            "required": ["box", "path"]}}},
+    {"type": "function", "function": {
         "name": "list_dir",
         "description": "List the contents of a directory (library root or home).",
         "parameters": {"type": "object", "properties": {
@@ -565,6 +574,206 @@ def _studio_sessions(limit=8, query=""):
     return _clip("\n".join(lines))
 
 
+def _boxes_registry() -> dict:
+    """Josh's machines the Librarian can fetch from, keyed by short name.
+
+    config/boxes.json is the registry (label + ssh alias + os per box). Read
+    fresh on every call — one atomic fetch per tool invocation, no stale
+    cache — so adding a machine is a file edit, not a restart ritual.
+    """
+    for cand in (os.path.join(_library_root(), "config", "boxes.json"),
+                 os.path.join(_library_root(), "library", "local_config", "boxes.json")):
+        try:
+            with open(cand, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            boxes = data.get("boxes") or {}
+            return boxes if isinstance(boxes, dict) else {}
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+def _fetch_from_box(args) -> str:
+    """Pull a file or folder from one of Josh's other machines into
+    library/annex/<box>/ so the Librarian can read and analyse it.
+
+    Josh, 2026-12-19: the Greek History folder lives on the home laptop's
+    desktop; the Librarian kept denying it existed because every file tool
+    only sees this workstation. A denial must be evidence-backed: when Josh
+    says which box something is on, fetch it before claiming anything.
+
+    The tailscale path to the laptops is lossy (~125 ms RTT, ~120 KB/s), so
+    a whole 3 GB folder takes hours: ``include`` globs pull just the files
+    that matter (documents first), and a whole-folder fetch is allowed to
+    run long (LIBRARY_FETCH_TIMEOUT_S) rather than capped.
+    """
+    import fnmatch
+    import io
+    import shlex
+    import subprocess
+    import tarfile
+
+    def _timeout() -> float:
+        try:
+            return float(os.environ.get("LIBRARY_FETCH_TIMEOUT_S", "1800"))
+        except ValueError:
+            return 1800.0
+
+    def _ssh(alias, remote_cmd, timeout):
+        return subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", alias, remote_cmd],
+            capture_output=True, timeout=timeout)
+
+    def _q(item, windows):
+        return f'"{item}"' if windows else shlex.quote(str(item))
+
+    boxes = _boxes_registry()
+    if not boxes:
+        return "No boxes registry found (config/boxes.json)."
+    box = str(args.get("box") or args.get("machine") or "").strip().lower()
+    entry = boxes.get(box)
+    if not entry:
+        names = ", ".join(f"{k} ({v.get('label', '')})" for k, v in boxes.items())
+        return f"Unknown box '{box}'. Registered boxes: {names}."
+    remote = str(args.get("path") or args.get("remote_path") or "").strip().strip('"').strip("'")
+    if not remote:
+        return ('fetch_from_box needs a path, e.g. {"box": "home", '
+                '"path": "C:/Users/user/Desktop/Greek History"}.')
+    alias = str(entry.get("ssh") or "").strip()
+    if not alias:
+        return f"Box '{box}' has no ssh alias registered."
+    windows = str(entry.get("os") or "").lower().startswith("win")
+    remote_norm = remote.replace("\\", "/").rstrip("/")
+    parent, _, name = remote_norm.rpartition("/")
+    if not name:
+        return f"Cannot fetch '{remote}': no file or folder name at the end of the path."
+    parent = parent or "/"
+    sub = str(args.get("sub") or name).strip().strip("/")
+    sub = sub.replace("..", "").strip("/") or name
+    annex_root = os.path.join(_library_root(), "library", "annex", box)
+    includes = [p.strip().lower().lstrip("/") for p in str(args.get("include") or "").split(",") if p.strip()]
+
+    def _unpack(stream: bytes, base: str, remap_first: str | None) -> int:
+        """Extract one gzip tar stream under base; returns file count."""
+        base_abs = os.path.abspath(base)
+        count = 0
+        with tarfile.open(fileobj=io.BytesIO(stream), mode="r:gz") as tf:
+            for m in tf.getmembers():
+                parts = [p for p in m.name.replace("\\", "/").split("/")
+                         if p not in ("", ".", "..")]
+                if not parts:
+                    continue
+                if remap_first and parts[0] == remap_first:
+                    parts[0] = sub
+                target = os.path.abspath(os.path.join(base, *parts))
+                if target != base_abs and not target.startswith(base_abs + os.sep):
+                    continue  # refuse traversal out of the annex directory
+                if m.isdir():
+                    os.makedirs(target, exist_ok=True)
+                elif m.isfile():
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    src = tf.extractfile(m)
+                    if src is not None:
+                        with src, open(target, "wb") as out:
+                            out.write(src.read())
+                        count += 1
+        return count
+
+    try:
+        if includes:
+            # Selective fetch: list the remote tree, filter by glob, tar the
+            # matches in chunks (cmd.exe caps a command line, so no huge argv).
+            if windows:
+                list_cmd = f'dir /s /b /a-d {_q(remote_norm, True)} 2>nul'
+            else:
+                list_cmd = f"find {_q(remote_norm, False)} -type f"
+            try:
+                proc = _ssh(alias, list_cmd, min(_timeout(), 120))
+            except subprocess.TimeoutExpired:
+                return f"Listing '{box}' timed out — the box may be offline."
+            if proc.returncode != 0 and not proc.stdout:
+                err = (proc.stderr or b"").decode("utf-8", "replace").strip()[:200]
+                return f"Listing '{box}' failed: {err or 'box offline or path wrong'}"
+            prefix = remote_norm.lower().rstrip("/") + "/"
+            selected = []
+            for line in proc.stdout.decode("utf-8", "replace").splitlines():
+                rel = line.strip().replace("\\", "/")
+                if not rel:
+                    continue
+                if rel.lower().startswith(prefix):
+                    rel = rel[len(prefix):]  # keep the original casing
+                rel_l = rel.lower()
+                if any(fnmatch.fnmatch(rel_l, p)
+                       or fnmatch.fnmatch(os.path.basename(rel_l), p)
+                       or any(part == p or fnmatch.fnmatch(part, p)
+                              for part in rel_l.split("/"))
+                       for p in includes):
+                    selected.append(rel)
+            if not selected:
+                return (f"No files under '{remote}' match {includes} "
+                        "(the folder exists; try a different include).")
+            os.makedirs(os.path.join(annex_root, sub), exist_ok=True)
+            extracted, chunks = 0, 0
+            for i in range(0, len(selected), 40):
+                chunk = [c for c in selected[i:i + 40] if c.strip("/")]
+                if not chunk:
+                    continue
+                files = " ".join(_q(c, windows) for c in chunk)
+                # Selected paths are relative to the folder itself, so tar
+                # must chdir INTO the folder, not its parent.
+                cmd = f'tar -czf - -C {_q(remote_norm, windows)} {files}'
+                try:
+                    proc = _ssh(alias, cmd, _timeout())
+                except subprocess.TimeoutExpired:
+                    return (f"Selective fetch from '{box}' timed out after "
+                            f"{chunks} chunk(s) ({extracted} files so far).")
+                if proc.returncode != 0 or not proc.stdout:
+                    err = (proc.stderr or b"").decode("utf-8", "replace").strip()[:200]
+                    return (f"Chunk {chunks + 1} failed: {err or 'tar error'} "
+                            f"({extracted} files so far).")
+                extracted += _unpack(proc.stdout, os.path.join(annex_root, sub), None)
+                chunks += 1
+            base_report = os.path.join(annex_root, sub)
+        else:
+            # Whole-folder fetch: one stream, long budget (lossy link).
+            cmd = f'tar -czf - -C {_q(parent, windows)} {_q(name, windows)}'
+            try:
+                proc = _ssh(alias, cmd, _timeout())
+            except subprocess.TimeoutExpired:
+                return (f"Whole-folder fetch from '{box}' exceeded "
+                        f"{_timeout():.0f}s — the link to that box is slow; "
+                        "try include (e.g. '*.md') for just the documents.")
+            if proc.returncode != 0:
+                err = (proc.stderr or b"").decode("utf-8", "replace").strip()[:300]
+                return (f"Fetch from '{box}' failed (ssh/tar exit {proc.returncode}). "
+                        + (err or "No stderr — the box may be offline or the path wrong."))
+            extracted = _unpack(proc.stdout, annex_root, name)
+            base_report = os.path.join(annex_root, sub)
+    except OSError as e:
+        return f"Fetch from '{box}' failed: {e}"
+    except tarfile.TarError as e:
+        return f"Fetched from '{box}' but unpacking failed: {e}"
+    if extracted == 0:
+        return f"Fetched from '{box}' but nothing landed — check the remote path."
+    total, files = 0, 0
+    for _root, _dirs, fnames in os.walk(base_report):
+        for fn in fnames:
+            files += 1
+            try:
+                total += os.path.getsize(os.path.join(_root, fn))
+            except OSError:
+                pass
+    try:
+        top = sorted(os.listdir(base_report))[:12]
+    except OSError:
+        top = []
+    return _clip(
+        f"Fetched '{remote}' from box '{box}' into the Library at "
+        f"{base_report}: {extracted} file(s), {total} bytes total. "
+        f"Top-level entries: {', '.join(top) or '(none)'}. "
+        f"Read them with read_file / list_dir under that path.")
+
+
 def _librarian_tool(desk, name, args):
     """Execute one librarian tool; returns an observation string. Never raises."""
     try:
@@ -632,6 +841,8 @@ def _librarian_tool(desk, name, args):
             return _clip(f"$ {cmd}\n{out}")
         if name == "studio_sessions":
             return _studio_sessions(args.get("limit", 8), str(args.get("q") or args.get("query") or ""))
+        if name == "fetch_from_box":
+            return _fetch_from_box(args)
         if name == "panel_status":
             reg = getattr(lib, "panel_registry", None)
             if reg is None:
@@ -639,8 +850,8 @@ def _librarian_tool(desk, name, args):
             rows = [f"{p.get('id')}: {p.get('name')}" for p in reg.list_panels()]
             return _clip("Panels:\n" + "\n".join(rows))
         return (f"Unknown tool '{name}'. Tools: library_search, find_files, "
-                "recent_work, studio_sessions, list_dir, read_file, shell, "
-                "panel_status.")
+                "fetch_from_box, recent_work, studio_sessions, list_dir, "
+                "read_file, shell, panel_status.")
     except Exception as e:
         return f"tool error: {e}"
 
@@ -708,11 +919,24 @@ def _librarian_system():
             encoding="utf-8").strip()
     except OSError:
         soul = ""
+    try:
+        _boxes = _boxes_registry()
+        box_line = ("; ".join(f"{k} — {v.get('label', k)}" for k, v in _boxes.items())
+                    if _boxes else "none registered yet")
+    except Exception:
+        box_line = "none registered yet"
     hands = (
         "\n\n## Where things live\n"
         f"- Library root: {_library_root()} — EVOLUTION.md is the standing brief and log.\n"
         "- Memory folios: library/entries/ · letters: library/letters/ · chat history: library/chat_history.json\n"
         "- Trained LoRAs: loras/ (datasets, weights)\n"
+        f"- Josh's other machines (boxes): {box_line}.\n"
+        "  When he says a file lives on one of them, use fetch_from_box to "
+        "pull it into library/annex/<box>/ and read it there. Never deny "
+        "that a file exists just because it is not on this workstation — "
+        "check the boxes first; a denial must be evidence-backed. The link "
+        "to those boxes is slow: on big folders fetch with include (e.g. "
+        "'*.md') to pull the documents first, then more if he needs it.\n"
         "- Unsloth Studio session memory: ~/.unsloth/studio/studio.db is a "
         "SQLite DB (chat_threads, chat_messages, learned_memory) — do not "
         "guess at it with the shell tool. Use the studio_sessions tool to "
