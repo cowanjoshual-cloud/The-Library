@@ -228,6 +228,45 @@ def _clip(s, n=TOOL_OBS_CAP):
 
 
 # Words that carry no search signal when a question is reduced to keywords.
+def _session_lines(q: str, max_hits: int = 6) -> list:
+    """Grep the ingested Unsloth Studio session transcripts
+    (library/sessions/studio/*.md) so library_search reaches them too.
+    Substring match on words, case-insensitive; returns citation lines."""
+    d = os.path.join(_library_root(), "library", "sessions", "studio")
+    if not os.path.isdir(d):
+        return []
+    words = [w for w in re.split(r"\W+", str(q).lower())
+             if len(w) > 3 and w not in _SHELF_STOPWORDS]
+    if not words:
+        return []
+    lines: list = []
+    try:
+        for fn in sorted(os.listdir(d)):
+            if not fn.endswith(".md"):
+                continue
+            try:
+                text = open(os.path.join(d, fn), encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            low = text.lower()
+            hit = next((w for w in words if w in low), None)
+            if not hit:
+                continue
+            title = ""
+            for ln in text.splitlines()[:3]:
+                if ln.startswith("# "):
+                    title = ln[2:].strip()[:90]
+                    break
+            pos = low.find(hit)
+            snippet = re.sub(r"\s+", " ", text[max(0, pos - 60):pos + 140]).strip()
+            lines.append(f"[studio-session] {title or fn} — …{snippet}…")
+            if len(lines) >= max_hits:
+                break
+    except Exception:
+        pass
+    return lines
+
+
 _SHELF_STOPWORDS = {
     "the", "and", "you", "can", "find", "what", "are", "for", "with", "that",
     "this", "have", "has", "was", "but", "not", "your", "my", "is", "of",
@@ -463,6 +502,7 @@ def _librarian_tool(desk, name, args):
             if not q:
                 return "library_search needs a q."
             lines = _shelf_lines(q)
+            lines.extend(_session_lines(q))
             try:
                 mem = getattr(lib, "memory", None)
                 if mem is not None:
@@ -614,6 +654,12 @@ def _librarian_system():
         "verified result comes back to you here.\n"
         "Never invent file contents or history — use a tool, route the job, "
         "or say you do not know.\n"
+        "Before answering ANY factual question about the Library, its files, "
+        "sessions, history, or prior work: call at least one tool THIS turn, "
+        "even if you think you already know. A tool you did not run this turn "
+        "is a fact you do not have. If a tool returns nothing, say nothing "
+        "was found — never fill the gap with plausible-sounding filenames, "
+        "titles, or dates.\n"
         "Memory honesty: you only see a limited window of this conversation. "
         "If Josh references something from earlier that is not in your "
         "context, say so plainly and search for it (library_search, "
