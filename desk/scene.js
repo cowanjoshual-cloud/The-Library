@@ -18,6 +18,118 @@ async function postJSON(url, body) {
   return d;
 }
 
+/* ----------------------------- scene sounds ------------------------------- */
+/* The flat scene (/classic) gets the same audio language as the 3D hall:
+   one master switch shared with world.js via the SAME localStorage key
+   ("library.sceneSounds"), gated through ensure() so every sound honors it.
+   All call sites are user gestures, so the AudioContext unlocks cleanly. */
+const SceneFX = {
+  ctx: null,
+  enabled: (() => {
+    try { return localStorage.getItem("library.sceneSounds") !== "0"; } catch { return true; }
+  })(),
+  ensure() {
+    if (!this.enabled) return null;
+    if (this.ctx) return this.ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    this.ctx = new AC();
+    return this.ctx;
+  },
+  noiseBuffer(ctx, seconds) {
+    const buf = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * seconds)), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return buf;
+  },
+  page() { // paper swish — shelf opening, page turns
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.25);
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 1200;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.08, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    src.connect(hp).connect(g).connect(ctx.destination);
+    src.start(t);
+    src.stop(t + 0.3);
+  },
+  creak() { // heavy oak on its hinges — panel-room doors
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(92 + Math.random() * 14, t);
+    o.frequency.exponentialRampToValueAtTime(50, t + 0.55);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 320;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045, t + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+    o.connect(lp).connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.68);
+  },
+  chalk() { // chalk on slate — blackboard navigation
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.12);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 2300 + Math.random() * 900;
+    bp.Q.value = 9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045 + Math.random() * 0.025, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(t);
+    src.stop(t + 0.13);
+  },
+  chime() { // soft confirmation — answers arriving, letters sealed
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + i * 0.07);
+      g.gain.exponentialRampToValueAtTime(0.05, t + i * 0.07 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.07 + 0.85);
+      o.connect(g).connect(ctx.destination);
+      o.start(t + i * 0.07);
+      o.stop(t + i * 0.07 + 0.95);
+    });
+  },
+  click() { // soft latch — opening a conversation, the mailbox
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(640, t);
+    o.frequency.exponentialRampToValueAtTime(320, t + 0.06);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.07, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    o.connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.09);
+  },
+};
+
 /* seeded rng for book spines */
 function seeded(str) {
   let h = 2166136261;
@@ -61,6 +173,8 @@ const state = {
 /* ------------------------------- views ------------------------------------ */
 const VIEWS = ["ground", "upper", "panelRoom", "reading", "office"];
 function go(name, opts = {}) {
+  const current = VIEWS.find((v) => $("#" + v).classList.contains("on"));
+  if (current === "panelRoom" && name !== "panelRoom") SceneFX.creak(); // the door groans shut behind you
   VIEWS.forEach((v) => $("#" + v).classList.toggle("on", v === name));
   if (name === "upper") loadPanels();
   if (name === "panelRoom") loadBlackboard();
@@ -102,6 +216,7 @@ async function loadShelves() {
   } catch (e) { console.warn("shelves", e); }
 }
 function openShelf(s) {
+  SceneFX.page(); // pulling a volume off the shelf
   state.shelf = { id: s.id, name: s.name || s.label || s.id, description: s.description || "" };
   state.shelfPage = 1; state.shelfQuery = "";
   state.returnTo = $("#ground").classList.contains("on") ? "ground" : "upper";
@@ -234,8 +349,8 @@ function bookPage(en, shelfId) {
   };
   return el;
 }
-$("#pagePrev").onclick = () => { state.shelfPage = Math.max(1, state.shelfPage - 1); loadShelf(); };
-$("#pageNext").onclick = () => { state.shelfPage = Math.min(state.shelfPages, state.shelfPage + 1); loadShelf(); };
+$("#pagePrev").onclick = () => { SceneFX.page(); state.shelfPage = Math.max(1, state.shelfPage - 1); loadShelf(); };
+$("#pageNext").onclick = () => { SceneFX.page(); state.shelfPage = Math.min(state.shelfPages, state.shelfPage + 1); loadShelf(); };
 $("#shelfSearchBtn").onclick = () => { state.shelfPage = 1; loadShelf(state.shelf?.id, $("#shelfSearch").value.trim()); };
 $("#shelfSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#shelfSearchBtn").click(); });
 $("#shelfDayFilter").addEventListener("change", () => { state.shelfPage = 1; loadShelf(state.shelf?.id); });
@@ -274,6 +389,7 @@ async function loadPanels() {
 /* ----------------------------- panel room --------------------------------- */
 function openPanelRoom(pid, transition = {}) {
   if (state.doorOpening) return;
+  SceneFX.creak(); // heavy oak swings open
   state.panel = pid;
   state.bbIndex = 0;
   const meta = state.panels.find((p) => p.id === pid);
@@ -405,12 +521,17 @@ function renderPanelHistory() {
     rack.appendChild(el);
   });
 }
-$("#bbPrev").onclick = () => { if (state.bbIndex < state.bbEvents.length - 1) { state.bbIndex++; renderBB(); } };
-$("#bbNext").onclick = () => { if (state.bbIndex > 0) { state.bbIndex--; renderBB(); } };
+$("#bbPrev").onclick = () => { if (state.bbIndex < state.bbEvents.length - 1) { SceneFX.chalk(); state.bbIndex++; renderBB(); } };
+$("#bbNext").onclick = () => { if (state.bbIndex > 0) { SceneFX.chalk(); state.bbIndex--; renderBB(); } };
 
 /* ------------------------------- office ----------------------------------- */
 $("#officeDoor").onclick = () => go("office");
-$("#officeMail").onclick = () => $("#lettersDrawer").classList.toggle("on");
+$("#officeMail").onclick = () => {
+  const drawer = $("#lettersDrawer");
+  const opening = !drawer.classList.contains("on");
+  drawer.classList.toggle("on");
+  if (opening) SceneFX.click();
+};
 $("#lettersClose").onclick = () => $("#lettersDrawer").classList.remove("on");
 
 async function loadLetters() {
@@ -457,6 +578,7 @@ $("#letterSend").onclick = async () => {
   try {
     await postJSON("/api/letters/send", { body, sender: "Josh", to: "Librarian" });
     $("#letterText").value = "";
+    SceneFX.chime(); // the letter is sealed and sent
     loadLetters();
   } catch (e) { alert("Seal failed: " + e.message); }
 };
@@ -607,6 +729,7 @@ setInterval(pollPresence, 10000);
 
 /* ------------------------------ chat drawer -------------------------------- */
 function openChat(target) {
+  SceneFX.click(); // a soft latch as the conversation opens
   state.chatTarget = target;
   const drawer = $("#chatDrawer");
   // Two separate threads: each character keeps their own conversation.
@@ -665,6 +788,7 @@ async function sendJarvis(text, work = false) {
     const answer = r.final_answer ?? r.answer ?? r.text ?? r.reply ?? JSON.stringify(r);
     const spoken = r.spoken ?? answer;
     pending.textContent = answer;
+    SceneFX.chime(); // the answer has arrived
     if (!state.muted && target === "jarvis") say(spoken);
   } catch (e) {
     pending.textContent = "⚠ " + e.message;
@@ -718,6 +842,25 @@ async function loadHealth() {
     $("#groundHealth").textContent = `${h.panels} panels · ${h.entries} entries`;
   } catch (_) {}
 }
+
+/* --------------------------- scene sound toggle ---------------------------- */
+/* M6 parity for the flat scene: same master switch, same localStorage key as
+   the 3D hall, so muting in one view mutes the other. */
+(function initSceneSound() {
+  const btn = $("#sceneSoundToggle");
+  if (!btn) return;
+  const paint = () => {
+    btn.setAttribute("aria-pressed", String(SceneFX.enabled));
+    btn.textContent = SceneFX.enabled ? "Sounds" : "Muted";
+  };
+  paint();
+  btn.onclick = () => {
+    SceneFX.enabled = !SceneFX.enabled;
+    try { localStorage.setItem("library.sceneSounds", SceneFX.enabled ? "1" : "0"); } catch {}
+    if (SceneFX.enabled) { SceneFX.ensure(); SceneFX.chime(); } // confirm unmute
+    paint();
+  };
+})();
 
 /* -------------------------------- boot -------------------------------------- */
 loadShelves();
