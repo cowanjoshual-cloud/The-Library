@@ -1,0 +1,16 @@
+[Unit]
+Description=Mesh model peer for The Library (advertises served models, answers delegated tasks)
+After=network.target
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+# Follow-loaded safe: no pinned model id — the peer discovers whatever the
+# endpoint serves (chat-probe fallback when /v1/models stalls, L-61) and
+# re-discovers on every restart.
+ExecStart=%h/.local/share/the-library/voice-env/bin/python %h/library_project/scripts/mesh_model_peer.py --name studio
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

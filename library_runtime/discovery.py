@@ -26,7 +26,11 @@ def peers():
                    if str(m).strip()] if online else []
         if offered:
             for model_id in offered:
-                rows.append(row("mesh", f"{name}::{model_id}", mode,
+                # RD-L6 increment 2: an online advertised model is a benchable
+                # candidate — "candidate" state lets the audit bench it and
+                # assignments.eligible()/consult() assign it like any other
+                # lane. (offered is only non-empty for online peers.)
+                rows.append(row("mesh", f"{name}::{model_id}", "candidate",
                                 f"Served by mesh peer {name}", "Library mesh hub"))
             continue
         note = "Agent plan and usage unknown"

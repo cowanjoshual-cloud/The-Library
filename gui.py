@@ -281,9 +281,12 @@ async def api_run_panel(pid: str, req: Request):
     activity.set_live(pid, "running")
     _ts = _t.time()
     try:
-        if pid == "blue_green":
-            return await asyncio.to_thread(panel.execute, payload, context={"caller": "gui"})
-        return panel.execute(payload, context={"caller": "gui"})
+        # RD-L6 inc 2: panel.execute runs in a worker thread. Panels are
+        # synchronous and can be long (mesh delegation, web fetches); running
+        # them on the event loop blocks the mesh hub's own connections — a
+        # mesh-lane panel then times out waiting for its own hub — and stalls
+        # every other API route for the duration.
+        return await asyncio.to_thread(panel.execute, payload, context={"caller": "gui"})
     except Exception as e:
         _dur = int((_t.time()-_ts)*1000)
         activity.log_run(pid, "gui", payload, str(e), _dur, "error")

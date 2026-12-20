@@ -9,7 +9,9 @@
     "code": null,
     "coding": null
   },
-  "panels": {},
+  "panels": {
+    "research": "mesh:studio::auto"
+  },
   "chat_model": null,
   "nvidia_rotating": [
     "nvidia/nemotron-3-ultra-550b-a55b:free",

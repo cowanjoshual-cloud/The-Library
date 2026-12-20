@@ -308,10 +308,11 @@ def _resolve(role: str, panel: Optional[str] = None) -> Tuple[Optional[str], str
     return None, "provider_default"
 
 
-# Model ids owned by an external lane (Google generateContent / OpenRouter).
-# These are never served by the local OpenAI-compatible provider, so the
-# config-tier availability check must not reject them.
-EXTERNAL_PREFIXES = ("gemini-", "gemma-", "nvidia/")
+# Model ids owned by an external lane (Google generateContent / OpenRouter) or
+# a mesh lane (mesh:<peer>::<model>). These are never served by the local
+# OpenAI-compatible provider, so the config-tier availability check must not
+# reject them.
+EXTERNAL_PREFIXES = ("gemini-", "gemma-", "nvidia/", "mesh:")
 
 
 def resolve_model(role: str, panel: Optional[str] = None,

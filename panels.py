@@ -30,6 +30,15 @@ from library_runtime.blue_green import CORE_UPGRADE
 from library_runtime.local_config import config_path
 
 
+def _panel_override_applies(model, available):
+    """RD-L6: mesh tokens are first-class lanes, not provider-listed models —
+    they bind unchanged even while the provider catalog is stale or empty.
+    Provider models still bind only when the live list carries them."""
+    if isinstance(model, str) and model.startswith("mesh:"):
+        return True
+    return available is None or model in available
+
+
 class PanelRegistry:
     """
     Dynamic Registry of Panels for The Library.
@@ -109,7 +118,7 @@ class PanelRegistry:
                 for pid, m in _saved.items():
                     if not isinstance(m, str):
                         continue
-                    if available is not None and m not in available:
+                    if not _panel_override_applies(m, available):
                         continue
                     if pid in self._panels and hasattr(self._panels[pid], "model_name"):
                         self._panels[pid].model_name = m

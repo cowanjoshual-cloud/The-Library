@@ -25,11 +25,28 @@ from websockets.sync.client import connect
 
 
 def discover_model(endpoint, timeout=25):
-    req = urllib.request.Request(endpoint.rstrip("/") + "/models")
+    try:
+        req = urllib.request.Request(endpoint.rstrip("/") + "/models")
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            payload = json.loads(res.read().decode())
+        models = payload.get("data") or []
+        if models:
+            return str(models[0].get("id", ""))
+    except Exception:
+        pass
+    # L-61: /v1/models can hang on the server's outbound connectivity check
+    # while chat still works. Probe the loaded model id through a minimal
+    # chat completion instead — keeps the peer follow-loaded-safe (no pinned
+    # id; the advertised id is whatever the server actually loaded).
+    body = {"model": "auto", "messages": [{"role": "user", "content": "ok"}],
+            "max_tokens": 1, "stream": False}
+    req = urllib.request.Request(
+        endpoint.rstrip("/") + "/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as res:
         payload = json.loads(res.read().decode())
-    models = payload.get("data") or []
-    return str(models[0].get("id", "")) if models else ""
+    return str(payload.get("model", ""))
 
 
 def complete(endpoint, model, prompt, max_tokens=800):
@@ -92,12 +109,18 @@ def main():
                         print(f"[{args.name}] on mesh; hub roster: {roster}", flush=True)
                     elif kind == "request" and packet.get("target") == args.name:
                         task = str(packet.get("body", ""))
+                        print(f"[{args.name}] delegated task from "
+                              f"{packet.get('source')}: {task[:100]!r}", flush=True)
                         if model:
                             try:
                                 answer = complete(args.endpoint, model, task)
+                                print(f"[{args.name}] answered via endpoint "
+                                      f"({len(answer)} chars)", flush=True)
                             except Exception as exc:
                                 answer = (f"[{args.name}] endpoint failed "
                                           f"({type(exc).__name__}) — task: {task[:200]}")
+                                print(f"[{args.name}] endpoint failed "
+                                      f"({type(exc).__name__})", flush=True)
                         else:
                             answer = f"[{args.name} echo] {task[:400]}"
                         ws.send(json.dumps({"type": "reply",

@@ -61,6 +61,19 @@ def _rotation_floor(rows):
         if candidates:
             best = max(candidates, key=lambda kr: (kr[1].get("remaining", 1), kr[1].get("tested", 0)))
             picked[role] = best[0]
+    # RD-L6 increment 2: bench-eligible candidates are assignable. When a floor
+    # role has no default row or its default is ineligible, the best tested
+    # candidate for that role takes the assignment — this is what lets
+    # consult() run panel work on a mesh-discovered model: mesh lanes pass the
+    # same bench and become eligible like any other candidate.
+    for role in list(picked):
+        token = picked[role]
+        row = rows.get(token) if isinstance(token, str) else None
+        if row is not None and eligible(row, role):
+            continue
+        candidates = shortlist(rows, role)
+        if candidates:
+            picked[role] = candidates[0][0]
     return picked
 
 
