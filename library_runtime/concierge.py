@@ -202,8 +202,14 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 # Deterministic, panel-backed, and honest: the trace records what ran.
 # --------------------------------------------------------------------------
 
-TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "150"))
-TOOL_MAX_ROUNDS = 2
+# Josh's design law (2026-12-19): thorough not fast — NO caps on tool
+# calls. The round limit was a self-sabotage cap: the model got cut off
+# mid-investigation and answered from whatever it had. Rounds are now
+# unlimited; loop detection (the verbatim-repeat guard below) is what
+# stops a runaway, exactly as the law requires. TOOL_BUDGET_S is only a
+# hang failsafe against a stalled call, not a work limit.
+TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "900"))
+TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited
 TOOL_OBS_CAP = 1400
 
 
@@ -356,8 +362,64 @@ def _find_files(q: str, max_hits: int = 25, max_depth: int = 5) -> str:
                     if len(lines) >= max_hits:
                         break
     if not lines:
-        return (f"find_files '{q}': nothing matched under the library root "
-                "or ~/.unsloth.")
+        # Content fallback (Josh, 2026-12-19): the "greek history folder"
+        # is named lesson-one-hermes — no filename says "greek". When no
+        # name matches, grep the longest query word into text files under
+        # home and report the folders that contain it, so semantic names
+        # ("greek history") still reach the work.
+        words = [w for w in re.split(r"\W+", q)
+                 if len(w) > 3 and w not in _SHELF_STOPWORDS]
+        if words:
+            exts = (".md", ".txt", ".json", ".py", ".html", ".srt", ".log")
+            # Per-word hit maps, then rank folders by how many distinct
+            # query words they contain: a generic word alone ("history")
+            # matches everywhere, but the folder that also holds "greek"
+            # is the real answer.
+            folder_words: dict = defaultdict(set)
+            word_counts: dict = defaultdict(int)
+            visited = 0
+            for dirpath, dirnames, filenames in os.walk(str(Path.home())):
+                visited += 1
+                if visited > 4000:
+                    break
+                depth = dirpath.rstrip(os.sep).count(os.sep) \
+                    - str(Path.home()).rstrip(os.sep).count(os.sep)
+                if depth >= 5:
+                    dirnames[:] = []
+                dirnames[:] = [d for d in dirnames
+                               if d not in _FIND_SKIP_DIRS and not d.startswith(".")]
+                for fn in filenames:
+                    if not fn.endswith(exts):
+                        continue
+                    p = os.path.join(dirpath, fn)
+                    try:
+                        if os.path.getsize(p) > 2_000_000:
+                            continue
+                        with open(p, encoding="utf-8", errors="replace") as fh:
+                            low = fh.read(400_000).lower()
+                    except OSError:
+                        continue
+                    rel_dir = os.path.relpath(dirpath, str(Path.home()))
+                    for w in words:
+                        if w in low:
+                            folder_words[rel_dir].add(w)
+                            word_counts[w] += 1
+            ranked = sorted(folder_words.items(),
+                            key=lambda kv: (-len(kv[1]),
+                                            -sum(word_counts[w] for w in kv[1])))
+            if ranked:
+                out = [f"find_files '{q}': no folder is literally named that; "
+                       "folders whose files mention the query words, best "
+                       "first:"]
+                for folder, ws in ranked[:10]:
+                    out.append(f"~/{folder} — mentions {', '.join(sorted(ws))}")
+                out.append("This is a real match: inspect the top folders "
+                           "(list_dir / read_file) before concluding anything "
+                           "does not exist — the folder Josh means is likely "
+                           "one of these under a different name.")
+                return _clip("\n".join(out), 1400)
+        return (f"find_files '{q}': nothing matched by name or file contents "
+                "under the home directory.")
     return _clip(f"find_files '{q}':\n" + "\n".join(lines[:max_hits]), 1400)
 
 
@@ -660,7 +722,8 @@ def _librarian_system():
         "status). Call them directly — the Library runs them and returns the "
         "real result inside this same turn. Use them whenever you need to "
         "look something up; keep calling until you can answer, then answer "
-        "plainly. At most two tool rounds per question.\n"
+        "plainly. There is no limit on how many tool calls you make — "
+        "investigate as deeply as the question requires.\n"
         "Do NOT narrate plans instead of acting: never write \"I'll check…\" "
         "or \"let me look…\" with nothing after it — call the tool and let it "
         "run. Your reply is the finished answer built from real results, "
@@ -890,7 +953,8 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             answer = ""
             deadline = time.time() + TOOL_BUDGET_S
             rounds = 0
-            while rounds < TOOL_MAX_ROUNDS and time.time() < deadline:
+            while ((TOOL_MAX_ROUNDS <= 0 or rounds < TOOL_MAX_ROUNDS)
+                   and time.time() < deadline):
                 text_out, calls = _local_chat(desk, system, messages, tools=TOOL_SCHEMAS)
                 if not text_out and not calls:
                     # Studio often briefly busy (model swap, download); one
@@ -925,7 +989,61 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 m = re.search(r"\bWORK:\s*(.+)", answer, re.I)
                 if m and m.group(1).strip():
                     return submit(desk, m.group(1).strip(), owner, key)
-                break
+                # Denial guard (Josh, 2026-12-19): the Librarian answered
+                # "no greek history folder exists" with zero tools run that
+                # turn — a denial backed by no search is a guess. When the
+                # answer denies existence/finding but no tool ran, demand
+                # verification once before the denial reaches Josh.
+                if (answer and not tools_run
+                        and re.search(r"\b(no|not|never|doesn't|does not|"
+                                      r"didn't|did not|can'?t|cannot)\b"
+                                      r"[^.\n]{0,60}\b(exist|found|there|"
+                                      "anywhere|match|seen|located)\b|"
+                                      r"\bdose?n'?t exist\b|"
+                                      r"\bnothing (matches|found|exists)\b",
+                                      answer, re.I)):
+                    try:
+                        verified, v_calls = _local_chat(
+                            desk, system,
+                            messages + [{"role": "user",
+                                         "content": "Before you claim "
+                                         "something does not exist, run a "
+                                         "tool (find_files, then list_dir on "
+                                         "any near-miss folders) to verify. "
+                                         "Then answer."}])
+                        if v_calls or (verified and verified.strip() != answer.strip()):
+                            # Re-enter the loop with the verification pass's
+                            # output as this round's text.
+                            if v_calls:
+                                messages.append({
+                                    "role": "assistant", "content": verified or None,
+                                    "tool_calls": [
+                                        {"id": c.get("id") or f"call_{i}",
+                                         "type": "function",
+                                         "function": {"name": c["name"],
+                                                      "arguments": json.dumps(c["args"])}}
+                                        for i, c in enumerate(v_calls)]})
+                                for i, c in enumerate(v_calls):
+                                    obs = _librarian_tool(desk, c["name"], c["args"])
+                                    tools_run.append(c["name"])
+                                    collected.append(obs)
+                                    messages.append({"role": "tool",
+                                                     "tool_call_id": c.get("id") or f"call_{i}",
+                                                     "content": obs})
+                                rounds += 1
+                            answer = ""  # continue the while loop
+                            break_flag = False
+                        elif verified and verified.strip():
+                            answer = verified
+                            break_flag = True
+                        else:
+                            break_flag = True
+                    except Exception:
+                        break_flag = True
+                else:
+                    break_flag = True
+                if break_flag:
+                    break
             # Verbatim loop guard: a reply identical to the previous saved
             # answer means the model copied itself — one explicit regeneration
             # before that copy reaches Josh as an "answer".
