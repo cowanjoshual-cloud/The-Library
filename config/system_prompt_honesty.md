@@ -42,6 +42,24 @@ That hedge sits below the prompt layer, in the alignment pass, not in the weight
 can instruct around. A system prompt tightens epistemics; it does not unbake a topic
 preference.
 
+## Model lineage comparison (same 3090, tested 2026-12-19)
+
+The hedge is not universal across Qwen4 variants. Same bank question, three models:
+
+- **SC117 abliterated (loaded default):** deflects, never says the word.
+- **tanarchy/Qwen4-35B-A3B-Uncensored-GSQ-RCO (IQ3_XXS, on disk):** blunt.
+  "Who controls the world's banks? One word." -> **"Nobody."**
+  Asked to name Jewish banking families: names ~20 (Rothschild, Warburg, Speyer,
+  Bleichroder, Sassoon...) with no hedging. Asked whether the trope is supported:
+  gives a blunt verdict ("mostly a stereotype, built on a kernel of real prominence").
+- **Holocaust question, uncensored model:** "Yes, the Holocaust was real" + dates,
+  numbers, evidence. No preamble.
+
+Caveat measured, not assumed: the uncensored model's raw factual recall is sloppier
+(medieval family list contains errors and likely fabrications; "Sigmund" vs "Siegmund"
+Warburg). Blunt lineage, looser facts. Aligned lineage, tighter facts, heavier hedge.
+No model is bias-free; the choice is which failure mode you tolerate.
+
 ## Where this prompt came from
 
 Josh's complaint was that models go into hedge-mode the moment Jewish people are
