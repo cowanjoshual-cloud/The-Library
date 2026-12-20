@@ -494,8 +494,23 @@ def _window(text: str, pos: int) -> str:
     return pre + " ".join(text[lo:hi].split()) + suf
 
 
+_SCAN_CACHE: dict = {}  # (path, size, mtime_ns) -> lowered content lines
+_SCAN_CACHE_LOCK = threading.Lock()
+_SCAN_CACHE_MAX_FILES = 32
+
+
 def _scan_file(path: str, q: str) -> tuple[int | None, str]:
-    """First match in a source file -> (line number or None, excerpt)."""
+    """First match in a source file -> (line number or None, excerpt).
+
+    Lowered content is cached per file, keyed on path+size+mtime_ns. The
+    ledger shelf cites memory_records.jsonl once per memory record, so an
+    uncached search re-read the whole file for every entry: one query
+    scanned ~3.4 GB, saturated the GIL and held the chat lock for minutes
+    (observed 2026-12-19: a stuck search wedged every later message and
+    the Librarian appeared not to respond). An append or edit changes
+    size/mtime, so the next search rescans. Excerpts are taken from the
+    lowered text; callers pass an already-lowered query.
+    """
     try:
         size = os.path.getsize(path)
     except OSError:
@@ -503,21 +518,40 @@ def _scan_file(path: str, q: str) -> tuple[int | None, str]:
     if size > SEARCH_FILE_CAP:
         return None, ""
     try:
-        if path.endswith(".jsonl"):
-            with open(path, "r", encoding="utf-8", errors="replace") as fh:
-                for lineno, line in enumerate(fh, 1):
-                    if lineno > SEARCH_JML_LINE_CAP:
-                        break
-                    if q in line.lower():
-                        return lineno, _window(line, line.lower().find(q))
-            return None, ""
-        text = _read_text(path)
+        st = os.stat(path)
     except OSError:
         return None, ""
-    pos = text.lower().find(q)
+    jsonl = path.endswith(".jsonl")
+    key = (path, st.st_size, st.st_mtime_ns)
+    with _SCAN_CACHE_LOCK:
+        data = _SCAN_CACHE.get(key)
+        if data is None:
+            data = []
+            try:
+                if jsonl:
+                    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                        for line in fh:
+                            if len(data) >= SEARCH_JML_LINE_CAP:
+                                break
+                            data.append(line.rstrip("\n").lower())
+                else:
+                    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                        data.append(fh.read().lower())
+            except OSError:
+                return None, ""
+            _SCAN_CACHE[key] = data
+            while len(_SCAN_CACHE) > _SCAN_CACHE_MAX_FILES:
+                _SCAN_CACHE.pop(next(iter(_SCAN_CACHE)))
+    if jsonl:
+        for lineno, line in enumerate(data, 1):
+            pos = line.find(q)
+            if pos >= 0:
+                return lineno, _window(line, pos)
+        return None, ""
+    pos = data[0].find(q)
     if pos < 0:
         return None, ""
-    return None, _window(text, pos)
+    return None, _window(data[0], pos)
 
 
 def search_shelf(root: str, shelf_id: str, query: str,
