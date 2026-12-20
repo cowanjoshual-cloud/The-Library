@@ -140,7 +140,7 @@ TOOL_SCHEMAS = [
 ]
 
 
-def _local_chat(desk, system, messages, tools=None, num_predict=500):
+def _local_chat(desk, system, messages, tools=None, num_predict=1200):
     """One completion with native function calling. Returns (text, tool_calls).
 
     tool_calls is a list of {name, args} dicts when the model asked for a tool,
@@ -613,12 +613,25 @@ def _librarian_system():
         "short framing you want; the Library routes it to the panels and the "
         "verified result comes back to you here.\n"
         "Never invent file contents or history — use a tool, route the job, "
-        "or say you do not know."
+        "or say you do not know.\n"
+        "Memory honesty: you only see a limited window of this conversation. "
+        "If Josh references something from earlier that is not in your "
+        "context, say so plainly and search for it (library_search, "
+        "recent_work) instead of pretending you remember or asking him to "
+        "repeat himself. Never claim an action happened unless a tool ran "
+        "it this turn or a folio records it."
     )
     return base + "\n\n## Clock\n" + now_line() + ("\n\n## Your identity\n" + soul if soul else "") + hands
 
 
-HISTORY = defaultdict(lambda: deque(maxlen=4))
+# Live prompt-context window. 4 records (2 exchanges) meant the Librarian
+# forgot anything older than two turns and confabulated the gap — Josh's
+# "it forgets what it said almost immediately" complaint, 2026-12-19.
+# 24 records = 12 exchanges, and a 1200-char cap keeps real sentences
+# intact instead of cutting messages mid-word at 400 chars.
+HISTORY_MAX_MESSAGES = int(os.environ.get("LIBRARY_CHAT_HISTORY_MAX", "24"))
+TURN_TEXT_CAP = 1200
+HISTORY = defaultdict(lambda: deque(maxlen=HISTORY_MAX_MESSAGES))
 LOCK = threading.RLock()
 
 # F4 — the chat drawer persists. Every exchange is stored per target
@@ -654,10 +667,10 @@ def _persist_turn(owner, question, answer, folio_id=None):
     """
     ts = time.strftime("%Y-%m-%dT%H:%M:%S")
     records = [
-        {"role": "user", "sender": None, "text": question[:400], "ts": ts},
+        {"role": "user", "sender": None, "text": question[:TURN_TEXT_CAP], "ts": ts},
         {"role": "assistant",
          "sender": "Jarvis" if owner == "jarvis" else "Librarian",
-         "text": answer[:400], "folio_id": folio_id, "ts": ts},
+         "text": answer[:TURN_TEXT_CAP], "folio_id": folio_id, "ts": ts},
     ]
     try:
         def mut(cur):
@@ -680,8 +693,8 @@ def load_chat_history():
         if not log:
             continue
         lines = []
-        for rec in log[-4:]:
-            text = str(rec.get("text", ""))[:400]
+        for rec in log[-HISTORY_MAX_MESSAGES:]:
+            text = str(rec.get("text", ""))[:TURN_TEXT_CAP]
             if rec.get("role") == "user":
                 lines.append("User: " + text)
             else:
@@ -848,8 +861,8 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             if degraded:
                 _note_model_error(desk, "librarian chat degraded")
                 answer = _grounded_fallback(desk, text, collected)
-            HISTORY["librarian"].extend(("User: " + text[:400],
-                                         "Librarian: " + answer[:400]))
+            HISTORY["librarian"].extend(("User: " + text[:TURN_TEXT_CAP],
+                                         "Librarian: " + answer[:TURN_TEXT_CAP]))
             folio_id = _remember(desk, "librarian", text, answer, degraded=degraded)
             _persist_turn("librarian", text, answer, folio_id=folio_id)
         # Honesty rule: the trace must not claim a real answer when the
@@ -928,7 +941,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             elif not answer:
                 answer = ("I couldn't reach my voice lane or my local model "
                           "just now — try me again shortly.")
-        HISTORY[owner].extend(("User: " + text[:400], "Jarvis: " + answer[:400]))
+        HISTORY[owner].extend(("User: " + text[:TURN_TEXT_CAP], "Jarvis: " + answer[:TURN_TEXT_CAP]))
         folio_id = _remember(desk, owner, text, answer)
         _persist_turn(owner, text, answer, folio_id=folio_id)
     return {"final_answer": answer,
@@ -1007,8 +1020,8 @@ def submit(desk, text, owner, key):
         folio_id = _remember(desk, "librarian", text, message, degraded=degraded)
         _persist_turn("librarian", text, message, folio_id=folio_id)
         with LOCK:
-            HISTORY["librarian"].extend(("User: " + text[:400],
-                                         "Librarian: " + message[:400]))
+            HISTORY["librarian"].extend(("User: " + text[:TURN_TEXT_CAP],
+                                         "Librarian: " + message[:TURN_TEXT_CAP]))
     who = "librarian" if owner == "librarian" else "jarvis"
     return {"job": job["id"], "final_answer": message, "folio_id": folio_id,
             "progress": progress,
