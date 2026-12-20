@@ -1,13 +1,34 @@
 {
-  "at": 1797686823.3000321,
+  "at": 1797724372.3262584,
   "agents": [
     {
       "name": "josh-ThinkStation-P920 (local)",
       "base": "http://127.0.0.1:8377",
-      "online": false,
+      "os": "local",
+      "online": true,
       "kind": "hermes-agent",
-      "state": "offline",
+      "state": "online",
       "version": "1.0.4",
+      "features": {
+        "chat_completions": true,
+        "run_submission": true,
+        "session_chat": true,
+        "runs_idempotency": {
+          "supported": true,
+          "durable": true,
+          "retention_seconds": 86400
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "laptop",
+      "base": "http://100.95.100.56:8642",
+      "os": "peer",
+      "online": true,
+      "kind": "hermes-agent",
+      "state": "online",
+      "version": "1.0.7",
       "features": {
         "chat_completions": true,
         "run_submission": true,
@@ -41,28 +62,6 @@
       "version": null,
       "features": {},
       "error": "tailscale peer offline"
-    },
-    {
-      "name": "Home (100.95.100.56)",
-      "base": "http://100.95.100.56:8377",
-      "os": "windows",
-      "online": true,
-      "kind": "hermes-agent",
-      "state": "unreachable",
-      "version": null,
-      "features": {},
-      "error": "health unreachable"
-    },
-    {
-      "name": "home",
-      "base": "http://192.168.1.236:8377",
-      "os": "peer",
-      "online": true,
-      "kind": "hermes-agent",
-      "state": "unreachable",
-      "version": null,
-      "features": {},
-      "error": "health unreachable"
     },
     {
       "name": "j-ThinkStation-P920 (100.116.5.17)",

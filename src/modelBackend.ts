@@ -210,7 +210,7 @@ async function callOpenAiCompatible(
   model: string,
   systemInstruction: string,
   prompt: string,
-  timeoutMs = 12_000
+  timeoutMs = 5_000 // bounded-wait guard (max 5s per attempt)
 ): Promise<string> {
   const parsed = validateEndpointUrl(baseUrl);
   if (!parsed) throw new Error(`Invalid endpoint URL: ${baseUrl}`);
