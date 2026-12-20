@@ -52,6 +52,12 @@ class Completion:
                 if tools:
                     body["tools"] = tools
                     body["tool_choice"] = params.get("tool_choice", "auto")
+                # Repetition-control pass-through: the concierge sets mild
+                # frequency/presence penalties so a repeated-answer context
+                # cannot lock the model into copying its own last reply.
+                for _k in ("frequency_penalty", "presence_penalty", "repeat_penalty"):
+                    if params.get(_k) is not None:
+                        body[_k] = params[_k]
                 # Qwen3/Qwen4-family Jinja templates reason by default; the
                 # OpenAI-compatible path has no `think` param, so the template
                 # knob is the only reliable suppressor (verified 2026-12-12:

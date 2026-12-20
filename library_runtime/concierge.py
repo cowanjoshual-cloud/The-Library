@@ -156,6 +156,11 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
         params = {
             "messages": [{"role": "system", "content": system}] + list(messages),
             "num_predict": num_predict, "temperature": 0.4,
+            # Repression against verbatim loops: without penalties a small
+            # model in a repeated-answer context locks onto one paragraph and
+            # copies it to everything (observed 2026-12-19: the same answer to
+            # "lol" fifteen turns running). Mild values keep tool JSON intact.
+            "frequency_penalty": 0.5, "presence_penalty": 0.3,
             "timeout_s": local_reply_timeout_s(), "attempts": 1,
         }
         if tools:
@@ -848,12 +853,26 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             # keyword guessing, no raw calls leaking into the chat. A WORK
             # line in the final text still routes the job to the panels.
             messages = []
+            prior_answer = ""
             for item in list(HISTORY["librarian"])[-8:]:
                 s = str(item)
                 if s.startswith("User: "):
                     messages.append({"role": "user", "content": s[6:]})
                 elif s.startswith("Librarian: "):
                     messages.append({"role": "assistant", "content": s[11:]})
+                    prior_answer = s[11:]
+            # Loop breaker (Josh, 2026-12-19): once the same assistant reply
+            # repeats across the context window, the model reads it as "the
+            # answer" and copies it verbatim to every new message — the same
+            # paragraph answered "lol" a dozen turns running. Collapse
+            # duplicates, keeping only the latest occurrence of each.
+            _last_seen: dict = {}
+            for _i, _m in enumerate(messages):
+                if _m["role"] == "assistant":
+                    _last_seen[_m["content"].strip()] = _i
+            messages = [m for i, m in enumerate(messages)
+                        if m["role"] != "assistant"
+                        or _last_seen.get(m["content"].strip()) == i]
             messages.append({"role": "user", "content": text})
             answer = ""
             deadline = time.time() + TOOL_BUDGET_S
@@ -894,6 +913,22 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 if m and m.group(1).strip():
                     return submit(desk, m.group(1).strip(), owner, key)
                 break
+            # Verbatim loop guard: a reply identical to the previous saved
+            # answer means the model copied itself — one explicit regeneration
+            # before that copy reaches Josh as an "answer".
+            if answer and prior_answer and answer.strip() == prior_answer.strip():
+                nudge = ("You repeated your previous reply word for word and "
+                         "Josh wrote something new: \"" + text[:300] +
+                         "\". Answer what he actually just wrote, in one or "
+                         "two sentences. Do not reuse your previous reply.")
+                try:
+                    retry_text, _retry_calls = _local_chat(
+                        desk, system,
+                        messages + [{"role": "user", "content": nudge}])
+                    if retry_text and retry_text.strip() != prior_answer.strip():
+                        answer = retry_text
+                except Exception:
+                    pass
             if not answer and tools_run:
                 # Rounds exhausted on tool calls: one plain-answer pass so the
                 # observations already run still reach Josh as words.

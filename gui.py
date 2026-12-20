@@ -296,21 +296,13 @@ def api_activity_state():
     import activity
     return activity.get_state()
 
+@app.get("/api/fleet/status")
+def api_fleet_status(force: bool = False):
+    from library_runtime.status_probes import collect
+    return collect(force=force)
+
 @app.get("/api/activity/{pid}")
 def api_activity_recent(pid: str, limit: int = 50):
-    import activity
-    return {"panel": pid, "runs": activity.recent(pid, limit=limit), "state": activity.get_state(pid)}
-
-@app.get("/api/models")
-def api_models():
-    return list_models()
-
-@app.get("/api/panel/{pid}/code")
-def api_panel_code(pid: str):
-    import hot_panels
-    live = hot_panels.read_source(pid)
-    if live is not None:
-        return {"code": live, "live": True}
     from library_runtime.plugins import editable
     wrapped = editable(lib, pid)
     if wrapped:
