@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import time
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,12 @@ _cache_at: dict = {}
 _STALE_WINDOW_S = float(os.getenv("LIBRARY_MODEL_STALE_S", "600"))
 _FAILURE_BACKOFF_S = float(os.getenv("LIBRARY_MODEL_DISCOVERY_BACKOFF_S", "60"))
 _last_failure_at: dict = {}
+# Disk-persisted catalog (2026-12-20): the in-memory stale window dies with the
+# process and expires after 10 minutes, so a long provider outage (or a restart
+# during one) empties the catalog and every chat degrades to "couldn't reach my
+# model" even while /v1/chat/completions answers fine. The last GOOD catalog is
+# written to the data dir and served on discovery failure instead of nothing.
+_PERSIST_NAME = "model_catalog.json"
 # Single source of truth for model roles/panels/chat model: config/models.json
 from library_runtime.local_config import config_path
 from library_runtime import settings as _settings
@@ -72,6 +79,36 @@ def _stale_list(key: str) -> List[str]:
     if at is not None and (time.time() - at) > _STALE_WINDOW_S:
         return []
     return list(_cache[key])
+
+
+def _persist_path() -> Path:
+    from library_runtime.settings import data_dir
+    return data_dir() / _PERSIST_NAME
+
+
+def _persist_catalog(ids: List[str]) -> None:
+    """Write the last good catalog to the data dir (atomic; never raises)."""
+    try:
+        p = _persist_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"ids": ids, "saved_at": time.time()}))
+        tmp.replace(p)
+    except Exception as exc:
+        log.warning("model catalog persist failed: %s", exc)
+
+
+def _restored_catalog() -> List[str]:
+    """The disk-persisted catalog, if one exists (any age — it beats nothing)."""
+    try:
+        p = _persist_path()
+        if not p.exists():
+            return []
+        data = json.loads(p.read_text())
+        ids = [str(i) for i in (data.get("ids") or []) if str(i).strip()]
+        return ids
+    except Exception:
+        return []
 
 
 def compatible_base_url() -> Optional[str]:
@@ -162,6 +199,7 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
     if ids:
         _cache_put(cache_key, ids)
         _last_failure_at.pop(cache_key, None)
+        _persist_catalog(ids)
         return list(ids)
     _last_failure_at[cache_key] = time.time()
     stale = _stale_list(cache_key)
@@ -170,6 +208,15 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
         log.warning("model discovery failed; serving the last good catalog "
                     "(%d models, %ds old) instead of empty", len(stale), age)
         return stale
+    # In-memory stale window expired (or the process restarted during the
+    # outage): fall back to the disk-persisted catalog before giving up —
+    # completions may still answer fine even while /v1/models is blocked.
+    persisted = _restored_catalog()
+    if persisted:
+        log.warning("model discovery failed; serving the persisted catalog "
+                    "(%d models) instead of empty", len(persisted))
+        _cache_put(cache_key, persisted)  # TTL-cache it so callers stop re-probing
+        return list(persisted)
     return []
 
 

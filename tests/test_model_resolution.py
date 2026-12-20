@@ -154,3 +154,29 @@ def test_assigned_delegates_and_keeps_jarvis_fixed(monkeypatch, tmp_path):
     assert runtime_models.assigned("coding") == "cfg-coding"
     monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL", "local-Qwen")
     assert runtime_models.assigned("librarian") == "local-Qwen"
+
+
+def test_persisted_catalog_survives_discovery_outage(monkeypatch, tmp_path):
+    # 2026-12-20: a long provider outage (Studio /v1/models blocked on a dead
+    # network check) empties the in-memory stale window and every chat degraded
+    # to "couldn't reach my model" even while completions answered fine. The
+    # last good catalog is persisted to the data dir and served on failure.
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: "http://provider")
+    monkeypatch.setattr(model_defaults, "compatible_api_key", lambda: None)
+
+    def boom(url, timeout=5, headers=None):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr("library_runtime.http_client.get_json", boom)
+    # First: a good discovery persists the catalog.
+    monkeypatch.setattr("library_runtime.http_client.get_json",
+                        lambda url, timeout=5, headers=None: {"data": [{"id": "m1"}, {"id": "m2"}]})
+    assert model_defaults._compatible_model_ids() == ["m1", "m2"]
+    persisted = tmp_path / "library" / "model_catalog.json"
+    assert persisted.exists()
+    # Then: outage + expired in-memory window (and empty _cache) -> persisted served.
+    monkeypatch.setattr(model_defaults, "_cache", {})
+    monkeypatch.setattr(model_defaults, "_cache_at", {})
+    monkeypatch.setattr(model_defaults, "_last_failure_at", {})
+    monkeypatch.setattr("library_runtime.http_client.get_json", boom)
+    assert model_defaults._compatible_model_ids() == ["m1", "m2"]
