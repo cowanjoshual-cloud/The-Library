@@ -55,3 +55,5 @@ loras/lora_config_*.json
 dt_leak_probe.py
 *.tmp
 config/setup.json
+# runtime churn — fleet discovery snapshot (timestamp-only churn, never commit)
+fleet.json
