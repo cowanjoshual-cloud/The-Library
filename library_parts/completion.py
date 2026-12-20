@@ -30,6 +30,10 @@ class Completion:
             # nvidia/nemotron family with per-model free quotas, so the Library
             # rotates across them instead of burning one model's limit.
             return self._do_nvidia_completion(model, prompt, temperature, num_predict, params)
+        if model and model.startswith("mesh:"):
+            # RD-L6: mesh-discovered lane — the task is delegated to the peer
+            # on the Library's own mesh hub, which runs its advertised model.
+            return self._do_mesh_completion(model, prompt, temperature, num_predict, params)
 
         try:
             if compatible_base:
@@ -115,6 +119,32 @@ class Completion:
                              "(set LIBRARY_OPENAI_COMPATIBLE_BASE_URL).", "fallback": False}
         except Exception as exc:
             return {"error": f"OpenAI-compatible completion failed: {exc}", "fallback": False}
+
+    def _do_mesh_completion(self, model, prompt, temperature, num_predict, params):
+        """Mesh lane (RD-L6): `mesh:<peer>::<model>` delegates the task to a
+        peer discovered on the Library's own mesh hub. The peer runs its
+        advertised model — the mesh is a first-class lane, not a fallback."""
+        spec = str(model)[len("mesh:"):]
+        peer, sep, _advertised = spec.partition("::")
+        peer = peer.strip()
+        if not peer or not sep:
+            return {"error": "Mesh model id must be mesh:<peer>::<model>.",
+                    "fallback": False}
+        from library_runtime.mesh import delegate
+        timeout = params.get("timeout_s") or 120
+        try:
+            res = delegate(peer, prompt, timeout=timeout)
+        except Exception as exc:
+            return {"error": f"Mesh delegation failed: {type(exc).__name__}",
+                    "fallback": False}
+        if res.get("error"):
+            return {"error": f"Mesh peer {peer}: {res['error']}", "fallback": False}
+        answer = str(res.get("result", ""))
+        if not answer.strip():
+            return {"error": f"Mesh peer {peer} returned an empty answer",
+                    "fallback": False}
+        return {"status": "success", "provider": "mesh", "model": model,
+                "response": answer.strip()}
 
     def _do_google_completion(self, model, prompt, temperature, num_predict, params):
         """Google generateContent lane: the free-tier everyday API for the

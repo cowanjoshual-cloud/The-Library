@@ -96,6 +96,7 @@ class Hub:
     def __init__(self, desk):
         self.desk = desk
         self.peers = {}
+        self.models = {}  # peer name -> advertised model ids (RD-L6)
         self.pending = {}
         self.android = set()
         self.history = deque(maxlen=200)
@@ -108,7 +109,8 @@ class Hub:
 
     def roster(self):
         names = set(self.peers) | {JARVIS_NAME}
-        return [{"name": n, "online": bool(self.peers.get(n)) or n == JARVIS_NAME}
+        return [{"name": n, "online": bool(self.peers.get(n)) or n == JARVIS_NAME,
+                 "models": list(self.models.get(n, []))}
                 for n in sorted(names)]
 
     async def _send(self, transport, payload):
@@ -140,6 +142,7 @@ class Hub:
         finally:
             if name:
                 self.peers.get(name, set()).discard(transport)
+                self.models.pop(name, None)
                 self._status()
             self.android.discard(transport)
 
@@ -148,6 +151,13 @@ class Hub:
         if kind == "presence":
             name = str(packet.get("name") or "peer")
             self.peers.setdefault(name, set()).add(transport)
+            # RD-L6: a peer may advertise the models it serves. Presence is
+            # the advertisement point; an absent or empty list clears it.
+            offered = packet.get("models")
+            if isinstance(offered, list):
+                self.models[name] = [str(m).strip() for m in offered if str(m).strip()][:16]
+            else:
+                self.models.pop(name, None)
             self._status()
             await self._send(transport, {"type": "welcome", "participants": self.roster(),
                                          "mesh": "library"})

@@ -18,7 +18,17 @@ def peers():
         name = member["name"]
         if name in ("Jarvis", os.getenv("LIBRARY_MESH_NAME")):
             continue
-        mode = "Connected peer" if member["online"] else "Offline peer"
+        online = bool(member.get("online"))
+        mode = "Connected peer" if online else "Offline peer"
+        # RD-L6: a peer advertising models is a first-class lane source — one
+        # catalog row per advertised model, routable through the mesh.
+        offered = [str(m).strip() for m in (member.get("models") or [])
+                   if str(m).strip()] if online else []
+        if offered:
+            for model_id in offered:
+                rows.append(row("mesh", f"{name}::{model_id}", mode,
+                                f"Served by mesh peer {name}", "Library mesh hub"))
+            continue
         note = "Agent plan and usage unknown"
         if name.lower().startswith("chatgpt"):
             note = "Inbox only, requires an active Work session"

@@ -63,6 +63,20 @@ def request(url, auth="", data=None, markdown=False, limits=None):
 
 def generate(row, prompt, limits, length=1800):
     provider, name = row["provider"], row["model"]
+    if provider == "mesh":
+        # RD-L6: mesh lanes delegate the task to the peer that advertises the
+        # model; the peer runs its own lane and replies. No HTTP, no key.
+        peer, sep, _advertised = str(name).partition("::")
+        if not peer or not sep:
+            raise ProviderError("Mesh lane row is missing a peer")
+        from .mesh import delegate
+        res = delegate(peer, prompt, timeout=120)
+        if res.get("error"):
+            raise ProviderError(str(res["error"]))
+        answer = str(res.get("result", ""))
+        if not answer:
+            raise ProviderError("Empty answer")
+        return answer.strip()
     if provider == "google":
         payload = {"contents": [{"parts": [{"text": prompt}]}],
                    "generationConfig": {"temperature": 0.1, "maxOutputTokens": length}}
