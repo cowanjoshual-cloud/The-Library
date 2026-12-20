@@ -47,6 +47,11 @@
   td { padding: 4px 8px 4px 0; border-bottom: 1px solid #241d14; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .d-on { background: var(--ok); } .d-off { background: var(--bad); }
+  .d-stale { background: var(--warn, #d9a441); }
+  .tag.stale { font-size: 10.5px; letter-spacing: .06em; color: var(--warn, #d9a441);
+               border: 1px solid var(--warn, #d9a441); border-radius: 4px; padding: 0 4px; }
+  .cleanup { margin-top: 8px; font-size: 12.5px; }
+  .cleanup ul { margin: 4px 0 0; padding-left: 18px; }
   a { color: var(--gold); text-decoration: none; }
   #loading { padding: 20px 32px; color: var(--dim); }
 </style>
@@ -119,16 +124,23 @@ function renderTailscale(p) {
   el.insertAdjacentHTML("afterbegin", badge(p.state));
   let html = "";
   if (p.self) html += row("self", `<span class="mono">${esc(p.self.name)}</span> (${p.self.ips.map(esc).join(", ") || "no ip"})`);
-  html += row("peers", `${(p.peers || []).length} total &middot; ${p.online_peers ?? 0} online`);
+  html += row("peers", `${(p.peers || []).length} total &middot; ${p.online_peers ?? 0} online`
+              + ((p.stale_peers ?? 0) ? ` &middot; ${p.stale_peers} STALE` : ""));
   if ((p.peers || []).length) {
     html += `<table><tr><th></th><th>peer</th><th>os</th><th>ips</th><th>last seen</th></tr>`;
     for (const peer of p.peers) {
-      html += `<tr><td><span class="dot ${peer.online ? "d-on" : "d-off"}"></span></td>`
-            + `<td>${esc(peer.name)}</td><td>${esc(peer.os)}</td>`
+      const dot = peer.online ? "d-on" : (peer.stale ? "d-stale" : "d-off");
+      html += `<tr><td><span class="dot ${dot}"></span></td>`
+            + `<td>${esc(peer.name)}${peer.stale ? ' <span class="tag stale">STALE</span>' : ""}</td>`
+            + `<td>${esc(peer.os)}</td>`
             + `<td class="mono">${peer.ips.map(esc).join(", ") || "&mdash;"}</td>`
-            + `<td>${esc(peer.last_seen || "")}</td></tr>`;
+            + `<td>${peer.last_seen_days != null ? esc(peer.last_seen_days + "d ago") : esc(peer.last_seen || "")}</td></tr>`;
     }
     html += `</table>`;
+  }
+  if ((p.cleanup || []).length) {
+    html += `<div class="cleanup"><b>Fleet cleanup proposed:</b><ul>`
+          + p.cleanup.map(c => `<li>${esc(c)}</li>`).join("") + `</ul></div>`;
   }
   if (p.error) html += `<div class="err">${esc(p.error)}</div>`;
   el.querySelectorAll(".body").forEach(n => n.remove());

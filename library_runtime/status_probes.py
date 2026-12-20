@@ -34,6 +34,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 STATUS_TTL_S = float(os.getenv("LIBRARY_STATUS_TTL_S", "10"))
+# A peer offline this many days or longer is STALE — a cleanup candidate,
+# not just an offline peer (Josh's fleet-liveness rule: stale peers are work).
+STALE_PEER_DAYS = float(os.getenv("LIBRARY_STALE_PEER_DAYS", "7"))
 
 WORLD_MODEL_URL = os.getenv("LIBRARY_WORLD_MODEL_URL", "http://127.0.0.1:8000/health")
 STUDIO_URL = os.getenv("LIBRARY_STUDIO_URL", "http://127.0.0.1:8888/v1/models")
@@ -176,26 +179,56 @@ def probe_gpu() -> Dict[str, Any]:
     return out
 
 
+def _last_seen_days(raw, now: float) -> Optional[float]:
+    """Days since a tailscale LastSeen stamp. Accepts RFC3339 strings
+    ('2026-12-09T02:08:31.1Z'), epoch numbers, and the zero stamp
+    ('0001-01-01T00:00:00Z' = never seen -> None). None-safe."""
+    if raw in (None, "", 0):
+        return None
+    if isinstance(raw, (int, float)):
+        if raw <= 0:
+            return None
+        return round((now - raw) / 86400.0, 1)
+    text = str(raw).strip()
+    if text.startswith("0001-01-01"):
+        return None
+    try:
+        from datetime import datetime, timezone
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return round((now - dt.timestamp()) / 86400.0, 1)
+    except ValueError:
+        return None
+
+
 def probe_tailscale() -> Dict[str, Any]:
-    """Self + peers from `tailscale status --json` (stdlib parse, no deps)."""
+    """Self + peers from `tailscale status --json` (stdlib parse, no deps).
+
+    Peers offline for STALE_PEER_DAYS or longer are flagged stale with a
+    cleanup proposal — a peer dark for days is work, not a footnote."""
     out: Dict[str, Any] = {"state": "ok", "self": None, "peers": [],
-                           "online_peers": 0, "error": None}
+                           "online_peers": 0, "stale_peers": 0,
+                           "cleanup": [], "error": None}
     try:
         cp = _run(["tailscale", "status", "--json"], 10)
     except FileNotFoundError:
         return {"state": "unavailable", "self": None, "peers": [],
-                "online_peers": 0, "error": "tailscale not found"}
+                "online_peers": 0, "stale_peers": 0, "cleanup": [],
+                "error": "tailscale not found"}
     except Exception as exc:
         return {"state": "error", "self": None, "peers": [],
-                "online_peers": 0, "error": f"{type(exc).__name__}: {exc}"}
+                "online_peers": 0, "stale_peers": 0, "cleanup": [],
+                "error": f"{type(exc).__name__}: {exc}"}
     if cp.returncode != 0:
         return {"state": "error", "self": None, "peers": [], "online_peers": 0,
+                "stale_peers": 0, "cleanup": [],
                 "error": (cp.stderr or cp.stdout).strip()[:200] or "tailscale status failed"}
     try:
         data = json.loads(cp.stdout)
     except ValueError:
         return {"state": "error", "self": None, "peers": [], "online_peers": 0,
-                "error": "unparsable tailscale JSON"}
+                "stale_peers": 0, "cleanup": [], "error": "unparsable tailscale JSON"}
     self_node = data.get("Self") or {}
     if self_node:
         out["self"] = {
@@ -203,19 +236,29 @@ def probe_tailscale() -> Dict[str, Any]:
             "ips": [ip.split("/")[0] for ip in (self_node.get("TailscaleIPs") or [])],
             "online": bool(self_node.get("Online")),
         }
+    now = time.time()
     for node in (data.get("Peer") or {}).values():
         if not isinstance(node, dict):
             continue
+        last_seen_days = _last_seen_days(node.get("LastSeen"), now)
         peer = {
             "name": node.get("HostName") or node.get("DNSName") or "?",
             "os": node.get("OS") or "?",
             "online": bool(node.get("Online")),
             "ips": [ip.split("/")[0] for ip in (node.get("TailscaleIPs") or [])],
             "last_seen": node.get("LastSeen"),
+            "last_seen_days": last_seen_days,
+            "stale": (not node.get("Online") and last_seen_days is not None
+                      and last_seen_days >= STALE_PEER_DAYS),
         }
         out["peers"].append(peer)
         if peer["online"]:
             out["online_peers"] += 1
+        if peer["stale"]:
+            out["stale_peers"] += 1
+            out["cleanup"].append(
+                f"{peer['name']} — offline {last_seen_days:g}d; remove from the "
+                f"tailnet (admin console) or re-onboard")
     out["peers"].sort(key=lambda p: (not p["online"], p["name"]))
     return out
 
