@@ -17,6 +17,7 @@ from library_runtime import models as runtime_models
 def _clean(monkeypatch, tmp_path):
     monkeypatch.setattr(model_defaults, "_cache", {})
     monkeypatch.setattr(model_defaults, "_cache_at", {})
+    monkeypatch.setattr(model_defaults, "_last_failure_at", {})
     for var in ("LIBRARY_LIBRARIAN_MODEL", "LIBRARY_OPENAI_COMPATIBLE_MODEL",
                 "LIBRARY_CODING_MODEL", "LIBRARY_ROUTER_MODEL"):
         monkeypatch.delenv(var, raising=False)
@@ -180,3 +181,34 @@ def test_persisted_catalog_survives_discovery_outage(monkeypatch, tmp_path):
     monkeypatch.setattr(model_defaults, "_last_failure_at", {})
     monkeypatch.setattr("library_runtime.http_client.get_json", boom)
     assert model_defaults._compatible_model_ids() == ["m1", "m2"]
+
+
+def test_outage_probe_cost_is_one_attempt_and_serialised(monkeypatch, tmp_path):
+    # 2026-12-20 (L-60): during an outage every caller paid its own 2x12s probe
+    # and concurrent callers stamped the dead endpoint (journal: pairs of
+    # attempt-1 failures seconds apart; /api/jarvis/status blocked 25s). With a
+    # persisted catalog to serve, a failed discovery must cost ONE attempt, and
+    # a second caller inside the backoff window must serve without probing.
+    monkeypatch.setattr(model_defaults, "compatible_base_url", lambda: "http://provider")
+    monkeypatch.setattr(model_defaults, "compatible_api_key", lambda: None)
+
+    calls = {"n": 0}
+
+    def boom(url, timeout=5, headers=None):
+        calls["n"] += 1
+        raise TimeoutError("timed out")
+
+    # Seed: one good discovery persists the catalog.
+    monkeypatch.setattr("library_runtime.http_client.get_json",
+                        lambda url, timeout=5, headers=None: {"data": [{"id": "m1"}]})
+    assert model_defaults._compatible_model_ids() == ["m1"]
+    calls["n"] = 0
+    # Outage + expired in-memory window -> persisted catalog served.
+    monkeypatch.setattr(model_defaults, "_cache", {})
+    monkeypatch.setattr(model_defaults, "_cache_at", {})
+    monkeypatch.setattr("library_runtime.http_client.get_json", boom)
+    assert model_defaults._compatible_model_ids() == ["m1"]
+    assert calls["n"] == 1  # second attempt skipped: a fallback exists
+    # Second caller inside the backoff window: served, no probe at all.
+    assert model_defaults._compatible_model_ids() == ["m1"]
+    assert calls["n"] == 1

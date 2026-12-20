@@ -26,6 +26,7 @@ up without a restart.
 import json
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -42,6 +43,23 @@ _cache_at: dict = {}
 _STALE_WINDOW_S = float(os.getenv("LIBRARY_MODEL_STALE_S", "600"))
 _FAILURE_BACKOFF_S = float(os.getenv("LIBRARY_MODEL_DISCOVERY_BACKOFF_S", "60"))
 _last_failure_at: dict = {}
+# Probe stampede guard (2026-12-20): during an outage every caller paid its own
+# 2x12s probe — the journal shows concurrent callers both stamping the dead
+# endpoint (pairs of attempt-1 failures seconds apart), and /api/jarvis/status
+# blocked 25s on the first cold call after each cache expiry. One lock per cache
+# key serialises probes; waiters re-check freshness/failure once they hold it
+# and serve the fallback instead of probing again.
+_locks_guard = threading.Lock()
+_probe_locks: dict = {}
+
+
+def _probe_lock(key: str) -> threading.Lock:
+    with _locks_guard:
+        lock = _probe_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _probe_locks[key] = lock
+        return lock
 # Disk-persisted catalog (2026-12-20): the in-memory stale window dies with the
 # process and expires after 10 minutes, so a long provider outage (or a restart
 # during one) empties the catalog and every chat degrades to "couldn't reach my
@@ -142,58 +160,71 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
         stale = _stale_list(cache_key)
         if stale:
             return stale
-    headers = {}
-    key = compatible_api_key()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    ids: List[str] = []
-    # Two attempts: Studio is often briefly busy (model swap, background
-    # download) and a single 5-second hiccup must not empty the catalog
-    # for the whole cache TTL — that emptiness is what made every chat
-    # answer "I couldn't reach my model" for up to a minute (2026-12-16).
-    for attempt in (1, 2):
-        try:
-            from library_runtime.http_client import get_json
-            # 12s, not 8: /v1/models measured 5.5s idle and the download-worker
-            # stalls of 2026-12-16/17 pushed past 8s, failing both attempts and
-            # emptying the catalog (Librarian then fell back to a stale pin).
-            data = get_json(f"{base}/models", timeout=12, headers=headers)
-            models = data.get("data", data.get("models", [])) if isinstance(data, dict) else []
+    with _probe_lock(cache_key):
+        # Double-check under the lock: a sibling thread may have healed or
+        # failed this key while we waited — then serve, don't probe again.
+        if _cache_fresh(cache_key, _settings.model_list_ttl_s()):
+            return list(_cache[cache_key])
+        failed_at = _last_failure_at.get(cache_key, 0.0)
+        if failed_at and (time.time() - failed_at) < _FAILURE_BACKOFF_S:
+            stale = _stale_list(cache_key)
+            if stale:
+                return stale
+        headers = {}
+        key = compatible_api_key()
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        ids: List[str] = []
+        # Two attempts, but only when there is NO fallback to serve: the second
+        # attempt exists because a single 5-second hiccup must not empty the
+        # catalog for the whole cache TTL (2026-12-16). With a stale or
+        # disk-persisted catalog to fall back on, a hiccup empties nothing, so
+        # one attempt is enough — and on a dead endpoint that halves the
+        # blocking cost from ~25s to ~13s (what stalled /api/jarvis/status).
+        attempts = (1,) if (_stale_list(cache_key) or _restored_catalog()) else (1, 2)
+        for attempt in attempts:
+            try:
+                from library_runtime.http_client import get_json
+                # 12s, not 8: /v1/models measured 5.5s idle and the download-worker
+                # stalls of 2026-12-16/17 pushed past 8s, failing both attempts and
+                # emptying the catalog (Librarian then fell back to a stale pin).
+                data = get_json(f"{base}/models", timeout=12, headers=headers)
+                models = data.get("data", data.get("models", [])) if isinstance(data, dict) else []
 
-            def _is_generation(item):
-                # Non-chat generation models (Studio tags them task=text-to-image
-                # etc.): the Librarian must never resolve to one as its brain,
-                # loaded or not. They stay listed (media panels name them
-                # explicitly) but sort after every chat-capable model.
-                task = str(item.get("task") or "").lower()
-                if any(tag in task for tag in ("text-to-image", "text-to-video",
-                                               "text-to-audio", "diffusion",
-                                               "image-generation", "video-generation",
-                                               "audio-generation", "text-to-speech")):
-                    return True
-                return bool(item.get("is_diffusion"))
+                def _is_generation(item):
+                    # Non-chat generation models (Studio tags them task=text-to-image
+                    # etc.): the Librarian must never resolve to one as its brain,
+                    # loaded or not. They stay listed (media panels name them
+                    # explicitly) but sort after every chat-capable model.
+                    task = str(item.get("task") or "").lower()
+                    if any(tag in task for tag in ("text-to-image", "text-to-video",
+                                                  "text-to-audio", "diffusion",
+                                                  "image-generation", "video-generation",
+                                                  "audio-generation", "text-to-speech")):
+                        return True
+                    return bool(item.get("is_diffusion"))
 
-            rows = [(str(item.get("id") or item.get("name") or "").strip(),
-                     bool(item.get("loaded"))
-                     or str((item.get("status") or {}).get("value") or "").lower() == "loaded",
-                     _is_generation(item))
-                    for item in models if isinstance(item, dict)]
-            # Follow-loaded (Josh, 2026-12-15): the Librarian talks to Unsloth
-            # Studio regardless of which (chat) model is loaded there, so a
-            # provider whose list carries loaded flags (Studio's /v1/models
-            # does) sorts the loaded chat model first — swapping the loaded
-            # model in Studio is picked up live with no env change and no
-            # restart. Generation models never jump the queue. Providers
-            # without flags keep their listed order (stable sort).
-            rows = [(name, loaded, gen) for name, loaded, gen in rows if name]
-            rows.sort(key=lambda row: (row[2], not row[1]))
-            ids = [name for name, _loaded, _gen in rows]
-            break
-        except Exception as exc:
-            log.warning("model discovery at %s/models failed (attempt %d/2): %s",
-                        base, attempt, exc)
-            if attempt == 1:
-                time.sleep(1.0)
+                rows = [(str(item.get("id") or item.get("name") or "").strip(),
+                         bool(item.get("loaded"))
+                         or str((item.get("status") or {}).get("value") or "").lower() == "loaded",
+                         _is_generation(item))
+                        for item in models if isinstance(item, dict)]
+                # Follow-loaded (Josh, 2026-12-15): the Librarian talks to Unsloth
+                # Studio regardless of which (chat) model is loaded there, so a
+                # provider whose list carries loaded flags (Studio's /v1/models
+                # does) sorts the loaded chat model first — swapping the loaded
+                # model in Studio is picked up live with no env change and no
+                # restart. Generation models never jump the queue. Providers
+                # without flags keep their listed order (stable sort).
+                rows = [(name, loaded, gen) for name, loaded, gen in rows if name]
+                rows.sort(key=lambda row: (row[2], not row[1]))
+                ids = [name for name, _loaded, _gen in rows]
+                break
+            except Exception as exc:
+                log.warning("model discovery at %s/models failed (attempt %d/%d): %s",
+                            base, attempt, len(attempts), exc)
+                if attempt < len(attempts):
+                    time.sleep(1.0)
     # An empty catalog means "discovery failed", not "no models": don't
     # cache it, so the next call retries instead of serving stale empties.
     if ids:
