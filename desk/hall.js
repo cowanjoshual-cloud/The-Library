@@ -590,3 +590,16 @@ window.addEventListener("pagehide", () => Magic.stop());
 
 // Direct link: http://host:8765/#librarian opens the Librarian workroom.
 if (location.hash === "#librarian") showView("viewLibrarian");
+
+// Enter sends, Shift+Enter makes a new line (Josh, 2026-12-21: the composer
+// only fired on the Send button, so Enter typed newlines forever).
+for (const [formSel, inputSel] of [["#chatForm", "#chatInput"], ["#librarianForm", "#librarianInput"]]) {
+  const inp = document.querySelector(inputSel);
+  if (!inp) continue;
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      document.querySelector(formSel).requestSubmit();
+    }
+  });
+}
