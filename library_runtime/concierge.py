@@ -214,11 +214,23 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 # Josh's design law (2026-12-19, reaffirmed 2026-12-20): thorough not fast —
 # NO caps on tool calls or time. The Librarian's tool loop runs until the
 # job is done; loop detection (verbatim-repeat guard) is what stops a runaway,
-# not a time budget. TOOL_BUDGET_S is retained as a seam but set to a
-# effectively-unbounded value so a stalled call never decides the model is
-# unreachable mid-task.
-TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "86400"))  # 24h, effectively unbounded
-TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited
+# not a time budget.
+#
+# Live fix 2026-12-21: "unlimited" was unbounded in a literal sense and a
+# small local model spun — observed on the desk chat: sed -n one line of
+# EVOLUTION.md at a time, 625 messages / 50k chars / 5+ minutes, repeating
+# verbatim calls (349p, 348p...) that the exact-signature guard never caught
+# because the arguments changed every round. A spin bound (wall-clock) is
+# kept at a large value so a genuine multi-minute job still finishes, but a
+# stall is force-answered from the evidence already collected instead of
+# hanging Josh forever.
+TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "1800"))  # 30 min spin bound
+TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited (spin bound above governs)
+# Context cap for the chat tool loop (atomic-call design law): total message
+# chars beyond this collapse the OLDEST tool observations to stubs. Observed
+# live 2026-12-20: a librarian chat loop reached 500 messages / 150k chars and
+# resent the whole world every second, starving Josh's chat behind it.
+CHAT_CONTEXT_CAP = int(os.environ.get("LIBRARY_CHAT_CONTEXT_CAP", "24000"))
 TOOL_OBS_CAP = 1400
 
 
@@ -1176,9 +1188,27 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             messages.append({"role": "user", "content": text})
             answer = ""
             rounds = 0
-            # Unbounded tool loop: runs until the job is done. Loop detection
-            # (verbatim-repeat guard below) stops runaways, not a time cap.
+            _call_seen: dict = {}
+            _loop_start = time.monotonic()
+            # Tool loop: runs until the job is done. Loop detection (verbatim-
+            # repeat guard, spin bound below) stops runaways.
             while TOOL_MAX_ROUNDS <= 0 or rounds < TOOL_MAX_ROUNDS:
+                if time.monotonic() - _loop_start > TOOL_BUDGET_S:
+                    # Spin bound hit: force a plain answer from the evidence
+                    # already collected instead of looping forever.
+                    messages.append({"role": "user",
+                                     "content": "You have been working this too "
+                                                "long without converging. Stop "
+                                                "calling tools; answer Josh "
+                                                "plainly from what you already "
+                                                "found."})
+                    try:
+                        plain, _pc = _local_chat(desk, system, messages)
+                    except Exception:
+                        plain = ""
+                    if plain and plain.strip():
+                        answer = plain
+                    break
                 text_out, calls = _local_chat(desk, system, messages, tools=TOOL_SCHEMAS)
                 if not text_out and not calls:
                     # Studio often briefly busy (model swap, download); one
@@ -1189,6 +1219,39 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     if not text_out and not calls:
                         break
                 if calls:
+                    # Repeat guard (Josh, 2026-12-20): the same tool call three
+                    # times in a row is a spin, not work. Observed live: the same
+                    # grep/sed pair ran ~250 rounds resending a 150k context every
+                    # second. Force a plain answer from what the loop already has.
+                    _sig = json.dumps([(c.get("name"), c.get("args")) for c in calls],
+                                      sort_keys=True, default=str)
+                    _call_seen[_sig] = _call_seen.get(_sig, 0) + 1
+                    # Same tool name 4+ times even with changing arguments is
+                    # the observed EVOLUTION.md line-by-line sed spin (each sed
+                    # differs by one line number, so the exact-signature guard
+                    # above never fired). Count per tool name too.
+                    for _c in calls:
+                        _nm = str(_c.get("name") or "")
+                        if _nm:
+                            _call_seen["name:" + _nm] = _call_seen.get("name:" + _nm, 0) + 1
+                            if _call_seen["name:" + _nm] >= 4:
+                                _sig = "name:" + _nm
+                                break
+                    else:
+                        _sig = _sig  # exact-match path; guard below uses final _sig
+                    if _call_seen[_sig] >= 3:
+                        messages.append({"role": "user",
+                                         "content": "You ran the same tool call three "
+                                                    "times with no new information. Stop "
+                                                    "calling tools; answer Josh plainly "
+                                                    "from what you already found."})
+                        try:
+                            plain, _pc = _local_chat(desk, system, messages)
+                        except Exception:
+                            plain = ""
+                        if plain and plain.strip():
+                            answer = plain
+                            break
                     # Record the assistant's tool request, then run each tool
                     # and append its observation as a tool message.
                     messages.append({
@@ -1205,6 +1268,22 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                         messages.append({"role": "tool",
                                          "tool_call_id": c.get("id") or f"call_{i}",
                                          "content": obs})
+                    # Context cap: collapse the OLDEST tool observations once the
+                    # loop passes the cap; the newest four stay whole. The request
+                    # stays small no matter how long the loop runs.
+                    total = sum(len(str(m.get("content") or "")) for m in messages)
+                    if total > CHAT_CONTEXT_CAP:
+                        tool_idx = [i for i, m in enumerate(messages)
+                                    if m.get("role") == "tool"]
+                        for i in tool_idx[:-4]:
+                            body = str(messages[i].get("content") or "")
+                            if len(body) > 140:
+                                # Trimmed observations keep their leading content
+                                # (the first 110 chars) — the guard below relies
+                                # on that prefix surviving so a collapsed tool
+                                # message still counts as seen evidence.
+                                messages[i]["content"] = (body[:110]
+                                                          + " …[earlier observation trimmed]")
                     rounds += 1
                     continue
                 # No tool requested: this is its answer.
@@ -1285,8 +1364,8 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 except Exception:
                     pass
             if not answer and tools_run:
-                # Rounds exhausted on tool calls: one plain-answer pass so the
-                # observations already run still reach Josh as words.
+                # Loop ended (bound or rounds) on tool calls: one plain-answer
+                # pass so the observations already run still reach Josh as words.
                 text_out, _ = _local_chat(
                     desk, system,
                     messages + [{"role": "user",
