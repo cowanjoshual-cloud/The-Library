@@ -113,6 +113,31 @@ class Hub:
                  "models": list(self.models.get(n, []))}
                 for n in sorted(names)]
 
+    async def close_all(self):
+        """Close every open peer connection so uvicorn's shutdown drain
+        doesn't block on a WebSocket a client never closes: previously a
+        live /api/mesh/ws socket made 'Shutting down ... Waiting for
+        connections to close' run the full TimeoutStopSec (30s) until
+        systemd SIGKILLed the service (15:11 CST, result=timeout, every
+        restart with a connected client hung). Closing here lets the drain
+        finish in seconds; close_timeout on the client side is handled by
+        the bridge's own reconnect loop."""
+        transports = []
+        for name in list(self.peers):
+            for t in list(self.peers[name]):
+                transports.append(t)
+            self.peers[name].clear()
+        for t in list(self.android):
+            transports.append(t)
+        self.android.clear()
+        self.models.clear()
+        for t in transports:
+            try:
+                await t.close()
+            except Exception:
+                pass
+        self._status()
+
     async def _send(self, transport, payload):
         try:
             await transport.send(json.dumps(payload))
@@ -214,6 +239,12 @@ class _FastAPITransport:
 
     async def send(self, text):
         await self.ws.send_text(text)
+
+    async def close(self):
+        try:
+            await self.ws.close()
+        except Exception:
+            pass
 
     def __aiter__(self):
         return self._gen()

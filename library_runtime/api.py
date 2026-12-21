@@ -36,6 +36,9 @@ def create(lib):
             if task:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+            hub = current_hub()
+            if hub is not None:
+                await hub.close_all()
             try:
                 desk.heartbeat.stop()
             except Exception:
@@ -64,7 +67,7 @@ def create(lib):
                             media_type="image/svg+xml")
 
     voice.mount(app, desk)
-    from .mesh import mount as _mesh_mount
+    from .mesh import mount as _mesh_mount, current_hub
     _mesh_mount(app, desk)
     mount_shelves(app, str(ROOT))
 
