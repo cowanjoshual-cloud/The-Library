@@ -28,11 +28,11 @@ class PrivateRoomProtocolTest {
 
     @Test
     fun restoresHistoryAndCorrelatesRepliesAndDelivery() {
-        val initial = PrivateRoomState(address = "http://hub.example.ts.net:8123", operator = "Josh")
+        val initial = PrivateRoomState(address = "http://hub.example.ts.net:8123", operator = "Operator")
         val snapshot = frame("""{
           "type": "room_snapshot",
           "participants": [{"name":"GreenHouse","online":true}],
-          "messages": [{"id":"one","sender":"Josh","target":"GreenHouse","body":"Hello",
+          "messages": [{"id":"one","sender":"Operator","target":"GreenHouse","body":"Hello",
                         "delivery":{"GreenHouse":"waiting"}}]
         }""")
         val reply = frame("""{"type":"reply","id":"two","reply_to":"one","sender":"GreenHouse",

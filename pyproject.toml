@@ -1,7 +1,7 @@
 # The Library — project tooling config.
 # Deliberately no [build-system]: this is an application tree run from
-# the checkout (voice-env on the P920), not a distributable package.
-# Lint/type tooling lives here so editors, CI, and the P920 venv agree.
+# the checkout (voice-env on the primary node), not a distributable package.
+# Lint/type tooling lives here so editors, CI, and the primary venv agree.
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

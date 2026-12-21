@@ -1,9 +1,9 @@
-"""Ingest every Unsloth Studio session into the Library.
+"""Ingest external chat sessions into the Library.
 
-Dumps all chat_threads/chat_messages from ~/.unsloth/studio/studio.db into
+Dumps chat_threads/chat_messages from database into
 readable per-thread markdown files under library/sessions/studio/ plus an
 index.json, then indexes the files into the DocumentRAG so memory recall
-and library_search can reach them. Read-only against studio.db.
+and library_search can reach them. Read-only against source db.
 
 Usage: python scripts/ingest_studio_sessions.py [--db PATH] [--root LIBRARY_ROOT]
 """
@@ -74,7 +74,7 @@ def index_into_rag(out, root):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=os.path.expanduser("~/.unsloth/studio/studio.db"))
+    ap.add_argument("--db", default=os.path.expanduser("~/.config/studio/studio.db"))
     ap.add_argument("--root", default=os.environ.get("LIBRARY_HOME")
                     or os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     a = ap.parse_args()

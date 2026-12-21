@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="color-scheme" content="dark"/>
+  <link rel="icon" href="/desk/assets/flower-of-life.svg" type="image/svg+xml"/>
+  <title>The Library · Tailscale Memory Station</title>
+  <meta name="description" content="Fast, remote-ready station for The Library featuring active tiered memory, atomic single-stream execution, and sacred minimal context."/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/desk/hub.css"/>
+</head>
+<body>
+
+  <!-- Masthead / Global Nav -->
+  <header class="hub-header">
+    <a href="/hub" class="hub-brand">
+      <svg class="hub-brand-logo" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M24 4 42 14v20L24 44 6 34V14Z" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M24 4v40M6 14l18 10 18-10" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".65"/>
+      </svg>
+      <div>
+        <div class="hub-brand-title">The Library</div>
+        <div class="hub-brand-sub">Tailscale Memory Station</div>
+      </div>
+    </a>
+
+    <!-- Tailscale Connection Indicator -->
+    <div class="hub-net-pill" id="netStatusPill" title="Network status">
+      <span class="hub-net-dot" id="netDot"></span>
+      <span id="netText">Detecting Node…</span>
+    </div>
+
+    <!-- Navigation to Other Views -->
+    <div class="hub-header-actions">
+      <a href="/" class="hub-btn" title="Grand 3D Hall">
+        <span>🏛️ Hall</span>
+      </a>
+      <a href="/reading-room" class="hub-btn" title="Fireside Reading Room">
+        <span>📖 Reading Room</span>
+      </a>
+      <a href="/workshop" class="hub-btn" title="Workshop Console">
+        <span>⚙️ Workshop</span>
+      </a>
+      <button id="syncMemoryBtn" class="hub-btn teal" type="button" title="Synchronize memory tiers">
+        <span>🔄 Sync</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Viewport -->
+  <main class="hub-main">
+
+    <!-- Left Column: Single Stream Chat & Adventure Trail -->
+    <section class="hub-chat-col" aria-label="Conversation and Adventure Trail">
+      <div class="hub-chat-head">
+        <div class="hub-persona-toggle" role="radiogroup" aria-label="Active Agent">
+          <button type="button" class="hub-toggle-btn active" id="btnJarvis" data-persona="jarvis">
+            Jarvis (Concierge)
+          </button>
+          <button type="button" class="hub-toggle-btn" id="btnLibrarian" data-persona="librarian">
+            The Librarian (Deep Memory)
+          </button>
+        </div>
+        <div class="hub-meta-badge" id="contextBadge" title="Atomic steps prevent context bloat">
+          ⚡ Sacred Context &lt;200t/hop
+        </div>
+      </div>
+
+      <!-- Chat Scroll Container -->
+      <div class="hub-chat-scroll" id="chatScroll">
+        <!-- Welcome banner -->
+        <div class="hub-msg assistant" id="welcomeMsg">
+          <div class="hub-msg-meta">
+            <strong id="agentNameDisplay">Jarvis</strong>
+            <span>Active Memory Station</span>
+          </div>
+          <div class="hub-msg-body">
+            Welcome to The Library. This station runs a <strong>single stream of thought</strong> with <strong>active tiered memory</strong>.
+            <ul style="margin: 8px 0 8px 20px; font-size: 0.86rem; color: var(--text-muted);">
+              <li><strong>Zero Context Bloat:</strong> Large tool dumps and gigantic histories are strictly excluded from the session prompt.</li>
+              <li><strong>Atomic Adventure Hops:</strong> Each tool execution is a single-step atomic call (<200 tokens injected), executed sequentially.</li>
+              <li><strong>Write-First Protocol:</strong> Every finding is immediately recorded to Tier 1 working memory before moving forward.</li>
+              <li><strong>Tailscale Native:</strong> Ultra-fast and lightweight from any mobile phone, tablet, or laptop on your tailnet.</li>
+            </ul>
+            What would you like to explore or record?
+          </div>
+        </div>
+
+        <div id="messagesContainer"></div>
+      </div>
+
+      <!-- Quick Suggestion Chips -->
+      <div style="padding: 0 20px 8px; display: flex; gap: 8px; overflow-x: auto; flex-shrink: 0;" id="quickChips">
+        <button type="button" class="hub-btn" data-prompt="Check the host system vitals and memory health.">📊 System Vitals</button>
+        <button type="button" class="hub-btn" data-prompt="Recall recent episodic memory folios from the library.">📜 Recall Folios</button>
+        <button type="button" class="hub-btn" data-prompt="What semantic claims and durable truths are currently recorded?">💎 Semantic Claims</button>
+        <button type="button" class="hub-btn" data-prompt="Read the first 10 lines of README.md.">📖 File Inspection</button>
+      </div>
+
+      <!-- Chat Input Bar -->
+      <div class="hub-input-bar">
+        <form id="chatForm" class="hub-input-row">
+          <input
+            type="text"
+            id="chatInput"
+            class="hub-text-input"
+            placeholder="Ask a question, assign work, or record knowledge…"
+            autocomplete="off"
+            required
+          />
+          <button type="submit" id="sendBtn" class="hub-send-btn">
+            <span>Send</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="22" y1="2" x2="11" y2="13"></line>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+          </button>
+        </form>
+        <div class="hub-input-footer">
+          <span id="activityStatus">Ready • Single stream of thought • Write-first protocol</span>
+          <span id="adventureCounter">0 steps taken</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Active Tiered Memory Console -->
+    <aside class="hub-memory-col" aria-label="Tiered Memory Console">
+      <!-- Tabs -->
+      <nav class="hub-mem-tabs">
+        <button type="button" class="hub-tab-btn active" data-tab="working" id="tabWorking">
+          Tier 1: Working (<span id="countWorking">0</span>)
+        </button>
+        <button type="button" class="hub-tab-btn" data-tab="episodic" id="tabEpisodic">
+          Tier 2: Episodic (<span id="countEpisodic">0</span>)
+        </button>
+        <button type="button" class="hub-tab-btn" data-tab="semantic" id="tabSemantic">
+          Tier 3: Semantic (<span id="countSemantic">0</span>)
+        </button>
+        <button type="button" class="hub-tab-btn" data-tab="network" id="tabNetwork">
+          Tailscale
+        </button>
+      </nav>
+
+      <!-- Pane 1: Working Memory (Tier 1) -->
+      <div class="hub-tab-content" id="paneWorking">
+        <div style="font-size: 0.78rem; color: var(--gold); font-family: var(--font-serif); font-weight: 600;">
+          ACTIVE IN-FLIGHT SCRATCHPAD
+        </div>
+        <div id="activeTraceBox" class="hub-card" style="border-color: var(--teal); background: rgba(61, 219, 217, 0.04);">
+          <div class="hub-card-head">
+            <span class="hub-card-key" id="activeTraceTitle">Idle</span>
+            <span class="hub-card-tag" id="activeTraceStatus">Standing By</span>
+          </div>
+          <div class="hub-card-text" id="activeTraceSteps" style="font-size: 0.8rem; color: var(--text-muted);">
+            No adventure currently in-flight. New queries start a dedicated single-stream trace.
+          </div>
+        </div>
+
+        <div style="margin-top: 8px; font-size: 0.78rem; color: var(--gold); font-family: var(--font-serif); font-weight: 600;">
+          RECENT ADVENTURE TRACES
+        </div>
+        <div id="recentTracesList" style="display: flex; flex-direction: column; gap: 8px;">
+          <!-- Loaded dynamically -->
+        </div>
+      </div>
+
+      <!-- Pane 2: Episodic Folios (Tier 2) -->
+      <div class="hub-tab-content" id="paneEpisodic" style="display: none;">
+        <div style="display: flex; gap: 8px;">
+          <input
+            type="text"
+            id="episodicSearch"
+            placeholder="Search folios & past dialogues…"
+            style="flex: 1; background: var(--bg); border: 1px solid var(--border-subtle); color: var(--text-main); padding: 8px 12px; border-radius: 6px; font-size: 0.8rem;"
+          />
+        </div>
+        <div id="episodicList" style="display: flex; flex-direction: column; gap: 8px;">
+          <!-- Loaded dynamically -->
+        </div>
+      </div>
+
+      <!-- Pane 3: Semantic Claims Ledger (Tier 3) -->
+      <div class="hub-tab-content" id="paneSemantic" style="display: none;">
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input
+            type="text"
+            id="semanticSearch"
+            placeholder="Search verified claims & facts…"
+            style="flex: 1; background: var(--bg); border: 1px solid var(--border-subtle); color: var(--text-main); padding: 8px 12px; border-radius: 6px; font-size: 0.8rem;"
+          />
+          <button type="button" class="hub-btn primary" id="openNewClaimBtn" style="padding: 7px 12px; font-size: 0.78rem;">
+            + New Claim
+          </button>
+        </div>
+        <div id="semanticList" style="display: flex; flex-direction: column; gap: 8px;">
+          <!-- Loaded dynamically -->
+        </div>
+      </div>
+
+      <!-- Pane 4: Tailscale Network Info -->
+      <div class="hub-tab-content" id="paneNetwork" style="display: none;">
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <span class="hub-card-key">NODE ACCESS INFORMATION</span>
+            <span class="hub-card-tag" id="netTypeTag">LAN / Tailscale</span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; margin-top: 6px;">
+            <div><strong>Client IP:</strong> <span id="infoClientIp" style="font-family: var(--font-mono); color: var(--teal);">--</span></div>
+            <div><strong>Server Host:</strong> <span id="infoHost" style="font-family: var(--font-mono); color: var(--teal);">--</span></div>
+            <div><strong>HTTP Port:</strong> <span id="infoPort" style="font-family: var(--font-mono); color: var(--gold);">3000</span></div>
+            <div><strong>Network Status:</strong> <span id="infoTip" style="color: var(--text-muted);">--</span></div>
+          </div>
+        </div>
+
+        <div class="hub-card" style="margin-top: 8px;">
+          <div class="hub-card-head">
+            <span class="hub-card-key">TAILSCALE FAST ACCESS</span>
+          </div>
+          <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.45;">
+            Because The Library runs on port 3000, you can point any mobile browser or desktop browser on your tailnet directly to:
+          </p>
+          <div style="background: var(--bg-subtle); padding: 8px 10px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.82rem; color: var(--gold); display: flex; justify-content: space-between; align-items: center;">
+            <span id="tailscaleShareUrl">http://localhost:3000/hub</span>
+            <button type="button" class="hub-btn" id="copyUrlBtn" style="padding: 3px 8px; font-size: 0.72rem;">Copy</button>
+          </div>
+          <p style="font-size: 0.76rem; color: var(--text-dim); margin-top: 4px;">
+            All memory updates, SSE streams, and atomic tool hops function seamlessly across your Tailscale mesh.
+          </p>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Modal: New Semantic Claim -->
+  <div class="hub-modal-backdrop" id="claimModalBackdrop">
+    <div class="hub-modal">
+      <h3>Commit Semantic Claim</h3>
+      <p style="font-size: 0.82rem; color: var(--text-muted);">
+        Durable claims are verified facts or rules stored in Tier 3 memory. They persist across sessions and are automatically referenced during atomic decider hops.
+      </p>
+      <form id="newClaimForm" style="display: flex; flex-direction: column; gap: 12px;">
+        <div class="hub-field">
+          <label for="claimKeyInput">Claim Key (Unique Identifier)</label>
+          <input type="text" id="claimKeyInput" placeholder="e.g. system.architecture.memory_protocol" required/>
+        </div>
+        <div class="hub-field">
+          <label for="claimKindSelect">Claim Kind</label>
+          <select id="claimKindSelect" style="background: var(--bg); border: 1px solid var(--border-subtle); color: var(--text-main); padding: 8px 10px; border-radius: 6px;">
+            <option value="fact">Fact (General verified knowledge)</option>
+            <option value="operational">Operational (Workflow / configuration)</option>
+            <option value="architectural">Architectural (System design standard)</option>
+            <option value="rule">Rule (Behavioral directive)</option>
+          </select>
+        </div>
+        <div class="hub-field">
+          <label for="claimContentInput">Claim Statement / Truth</label>
+          <textarea id="claimContentInput" rows="3" placeholder="State the durable truth or policy precisely…" required></textarea>
+        </div>
+        <div class="hub-modal-actions">
+          <button type="button" class="hub-btn" id="cancelClaimBtn">Cancel</button>
+          <button type="submit" class="hub-btn primary">Commit to Tier 3</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Folio Detail Inspector -->
+  <div class="hub-modal-backdrop" id="folioModalBackdrop">
+    <div class="hub-modal" style="max-width: 720px; max-height: 85vh; overflow-y: auto;">
+      <h3 id="folioModalTitle">Folio Details</h3>
+      <div id="folioModalBody" style="display: flex; flex-direction: column; gap: 12px;">
+        <!-- Injected dynamically -->
+      </div>
+      <div class="hub-modal-actions">
+        <button type="button" class="hub-btn" id="closeFolioBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/desk/hub.js"></script>
+</body>
+</html>

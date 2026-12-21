@@ -19,7 +19,7 @@ provider default instead of silently calling a model that isn't there
 — or, as before, silently calling whatever happened to be first.
 
 Provider model lists are cached with a TTL (``LIBRARY_MODEL_LIST_TTL_S``,
-default 60s) so swapping the loaded model in Unsloth/Ollama is picked
+default 60s) so swapping the loaded model in the local provider is picked
 up without a restart.
 """
 
@@ -209,11 +209,11 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
                          or str((item.get("status") or {}).get("value") or "").lower() == "loaded",
                          _is_generation(item))
                         for item in models if isinstance(item, dict)]
-                # Follow-loaded (Josh, 2026-12-15): the Librarian talks to Unsloth
-                # Studio regardless of which (chat) model is loaded there, so a
-                # provider whose list carries loaded flags (Studio's /v1/models
-                # does) sorts the loaded chat model first — swapping the loaded
-                # model in Studio is picked up live with no env change and no
+                # Follow-loaded: the Librarian talks to the local provider
+                # regardless of which (chat) model is loaded there, so a
+                # provider whose list carries loaded flags (/v1/models)
+                # sorts the loaded chat model first — swapping the loaded
+                # model is picked up live with no env change and no
                 # restart. Generation models never jump the queue. Providers
                 # without flags keep their listed order (stable sort).
                 rows = [(name, loaded, gen) for name, loaded, gen in rows if name]

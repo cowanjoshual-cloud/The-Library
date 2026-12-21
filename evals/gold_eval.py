@@ -148,7 +148,7 @@ class ModelClient:
                 "with HTTPS; remote paired eval sends questions, memory excerpts, and answer keys."
             )
         self.model = model or os.getenv("GOLD_EVAL_MODEL") or (
-            "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF" if local else None
+            "default-local-model" if local else None
         )
         if not self.model:
             raise ValueError("Set GOLD_EVAL_MODEL for remote paired eval.")

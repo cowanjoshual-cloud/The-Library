@@ -22,7 +22,7 @@ class JarvisModelRouterTest {
     @Test
     fun selectsModelsByRequestComplexity() {
         assertEquals(JarvisModelRouter.routine, JarvisModelRouter.forCommand("Hello, Jarvis!"))
-        assertEquals(JarvisModelRouter.balanced, JarvisModelRouter.forCommand("Ping P920"))
+        assertEquals(JarvisModelRouter.balanced, JarvisModelRouter.forCommand("Ping PrimaryNode"))
         assertEquals(JarvisModelRouter.reasoning, JarvisModelRouter.forCommand("Compare the logs"))
         assertEquals(JarvisModelRouter.reasoning, JarvisModelRouter.forCommand("x".repeat(240)))
     }

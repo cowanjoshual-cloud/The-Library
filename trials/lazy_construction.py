@@ -12,7 +12,7 @@ from collections import Counter
 
 ENTRIES = [
     "The home desk voice uses Kokoro backend with af_heart and am_adam voices.",
-    "Librarian runs on AtomicChat Qwen4-35B-A3B-Uncensored-GGUF model.",
+    "Librarian runs on local chat model.",
     "Document RAG uses hybrid rerank with lexical-weighted RRF scoring.",
     "GPU broker manages allocation between inference and embedding tasks.",
     "Shelves module organizes library entries into thematic categories.",

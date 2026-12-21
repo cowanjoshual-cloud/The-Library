@@ -18,6 +18,8 @@ import {
   validateEndpointUrl,
   type JarvisToolAction,
 } from "./src/modelBackend.ts";
+import { TieredMemorySystem } from "./src/tieredMemory.ts";
+import { AtomicAdventureEngine } from "./src/atomicAdventureEngine.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +33,8 @@ const HOST = "0.0.0.0";
 
 const store = new LibraryStore(ROOT);
 const smartRouter = new JarvisSmartRouter();
+const tieredMemory = new TieredMemorySystem(store);
+const atomicEngine = new AtomicAdventureEngine(store, smartRouter, tieredMemory);
 const app = express();
 app.use(express.json({ limit: "2mb" }));
 
@@ -593,43 +597,25 @@ async function handleLibrarianChat(rawInput: string): Promise<Record<string, unk
   };
   store.librarianConversation.push(userMsg);
 
-  const soul = readSoulExcerpt();
-  const pendingVerifs = store.verifications.filter((v) => v.status === "pending");
-  const prior = store.librarianConversation
-    .slice(-7, -1)
-    .map((m) => `${m.sender}: ${m.text}`)
-    .join("\n");
-
-  const system =
-    `You are The Librarian of The Library — entirely distinct from Jarvis at the front desk. ` +
-    `You run on your dedicated Librarian model (${store.librarianModel}). ` +
-    `You oversee memory consolidation, folios, deep analysis, and mandatory code verification whenever Jarvis proposes any change to Library or panel code. ` +
-    (store.userName ? `The operator's name is ${store.userName}. ` : "") +
-    `Current Library state: ${store.panels.size} panels, ${store.folios.size} folios, ${store.memoryNodes.length} memory claims, ${pendingVerifs.length} pending code/task verification(s).\n` +
-    (pendingVerifs.length
-      ? `Pending verification items:\n${pendingVerifs.map((v) => `- [${v.id}] (${v.kind}) ${v.title || v.task} by ${v.submitted_by}`).join("\n")}\n`
-      : "") +
-    `\n${soul}`;
-
-  const t0 = Date.now();
-  const out = await callLibrarianModel(store, system, (prior ? prior + "\n\n" : "") + `User: ${input}`);
-  let answer = out.text;
-  if (!answer) {
-    answer =
-      `[The Librarian · ${store.librarianModel}] I received your message in the workroom: "${input.slice(0, 140)}". ` +
-      (pendingVerifs.length
-        ? `There are ${pendingVerifs.length} pending verification item(s) waiting on the desk. `
-        : "") +
-      (out.fallbackReason ? `Note: ${out.fallbackReason}. Select an available model in Setup if needed.` : "");
-  }
+  // Run through atomic single stream of thought
+  const adv = await atomicEngine.runAdventure({
+    userQuery: input,
+    persona: "librarian",
+    maxSteps: 4,
+  });
 
   const assistantMsg: ChatMessageRecord = {
     id: store.newId("msg"),
     role: "assistant",
     sender: "The Librarian",
-    text: answer,
-    model: out.model,
-    provider: out.provider,
+    text: adv.final_answer,
+    model: adv.model,
+    provider: adv.provider,
+    toolActions: adv.trace.steps.map((s) => ({
+      panel: s.panel,
+      action: s.action,
+      summary: s.outputSnippet,
+    })),
     ts: new Date().toISOString(),
   };
   store.librarianConversation.push(assistantMsg);
@@ -637,21 +623,11 @@ async function handleLibrarianChat(rawInput: string): Promise<Record<string, unk
     store.librarianConversation.splice(0, store.librarianConversation.length - 60);
   }
 
-  store.recordActivity(
-    "librarian",
-    "librarian_chat",
-    { input, model: out.model },
-    { answer: answer.slice(0, 220), model: out.model, used_fallback: out.usedFallback },
-    Date.now() - t0,
-    "success"
-  );
-
   return {
-    final_answer: answer,
-    model: out.model,
-    provider: out.provider,
-    usedFallback: out.usedFallback,
-    fallbackReason: out.fallbackReason,
+    final_answer: adv.final_answer,
+    model: adv.model,
+    provider: adv.provider,
+    trace: adv.trace,
     history: store.librarianConversation.slice(-30),
     verifications: store.verifications,
   };
@@ -749,191 +725,28 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
     return { final_answer: reply, history: store.jarvisConversation.slice(-30) };
   }
 
-  const soul = readSoulExcerpt();
-  const catalog = buildPanelToolsCatalog(store.panels);
-  const system =
-    `You are Jarvis, the active concierge and full-access operator of The Library` +
-    (store.userName ? ` assisting ${store.userName}` : "") +
-    `. You are distinct from The Librarian (who has a separate chat and model: ${store.librarianModel}).\n` +
-    `RULES:\n` +
-    `1. Use your tools actively whenever the user asks you to check, compute, search, list, read shelves, run diagnostics, write memories, send letters, or push work through any Library panel.\n` +
-    `2. CRITICAL VERIFICATION RULE: If the user asks you to edit, write, or create Library source code or panel code, NEVER claim you bypassed review — ALWAYS call 'propose_library_code_change' so The Librarian verifies and approves the code first.\n` +
-    `3. Answer clearly and concisely, summarizing the exact panel actions you executed.\n\n` +
-    `Available Panels:\n${catalog}\n\n${soul}`;
-
-  const executeTool = async (name: string, args: Record<string, unknown>): Promise<{ result: unknown; action?: JarvisToolAction }> => {
-    switch (name) {
-      case "list_panels": {
-        const filter = String(args.filter || "").toLowerCase();
-        const list = store
-          .listPanels()
-          .filter((p) => !filter || `${p.id} ${p.name} ${p.description}`.toLowerCase().includes(filter));
-        store.recordActivity("router", "jarvis_tool", { tool: "list_panels", filter }, { count: list.length }, 6, "success");
-        return {
-          result: { panels: list },
-          action: { panel: "router", action: "list_panels", summary: `Listed ${list.length} Library panels` },
-        };
-      }
-      case "run_panel": {
-        const pid = String(args.panel_id || "").trim();
-        const payload = (args.payload && typeof args.payload === "object" ? args.payload : {}) as Record<string, unknown>;
-        const out = await executePanelById(pid, payload, "jarvis");
-        return {
-          result: out,
-          action: { panel: pid, action: String(payload.action || "run"), summary: out.functioning },
-        };
-      }
-      case "read_shelf": {
-        const shelfId = String(args.shelf_id || "day-books").trim();
-        const q = String(args.query || "").toLowerCase();
-        let entries = store.getShelfEntries(shelfId);
-        if (q) entries = entries.filter((e) => `${e.title} ${e.summary}`.toLowerCase().includes(q));
-        store.recordActivity("records", "jarvis_tool", { shelf_id: shelfId, query: q }, { count: entries.length }, 8, "success");
-        return {
-          result: { shelf_id: shelfId, count: entries.length, entries: entries.slice(0, 12) },
-          action: { panel: "records", action: `read_shelf:${shelfId}`, summary: `Read ${entries.length} volume(s) from ${shelfId}` },
-        };
-      }
-      case "write_memory_claim": {
-        const out = await executePanelById(
-          "memory",
-          {
-            action: "write",
-            content: String(args.content || ""),
-            kind: String(args.kind || "fact"),
-            claim_key: args.claim_key ? String(args.claim_key) : undefined,
-          },
-          "jarvis"
-        );
-        return {
-          result: out,
-          action: { panel: "memory", action: "write_memory", summary: `Recorded memory claim` },
-        };
-      }
-      case "send_letter": {
-        const to = String(args.to || "Librarian");
-        const subject = String(args.subject || "Note from Jarvis");
-        const body = String(args.body || "");
-        const letter: LetterRecord = {
-          id: store.newId("letter"),
-          kind: "letter",
-          letter_type: "note",
-          thread_id: store.newId("thread"),
-          reply_to: [],
-          from: "Jarvis",
-          to,
-          subject,
-          body,
-          status: "unread",
-          created_at: new Date().toISOString(),
-          read_at: null,
-          replied_by: null,
-          deliver_at: null,
-          dawn_delivered: true,
-          delivered: { desktop: new Date().toISOString(), mesh: { skipped: "web" } },
-        };
-        store.letters.set(letter.id, letter);
-        store.recordActivity("letters", "jarvis_tool", { to, subject }, { letter_id: letter.id }, 8, "success");
-        return {
-          result: { ok: true, letter_id: letter.id },
-          action: { panel: "letters", action: "send_letter", summary: `Sent letter "${subject}" to ${to}` },
-        };
-      }
-      case "propose_library_code_change": {
-        const kindRaw = String(args.kind || "panel_code");
-        const kind: VerificationRecord["kind"] =
-          kindRaw === "new_panel" || kindRaw === "library_file" ? kindRaw : "panel_code";
-        const targetId = String(args.target_id || "custom_panel");
-        const title = String(args.title || `Code update for ${targetId}`);
-        const rationale = String(args.rationale || "Proposed by Jarvis");
-        const code = String(args.code || "");
-        const rec: VerificationRecord = {
-          id: store.newId("verif"),
-          kind,
-          task: `${title}: ${rationale}`,
-          title,
-          targetId: kind === "library_file" ? undefined : targetId,
-          targetPath: kind === "library_file" ? targetId : undefined,
-          proposedCode: code,
-          panelName: args.panel_name ? String(args.panel_name) : undefined,
-          panelDescription: args.panel_description ? String(args.panel_description) : undefined,
-          submitted_by: "jarvis",
-          status: "pending",
-          created_at: new Date().toISOString(),
-        };
-        store.verifications.push(rec);
-        store.recordActivity(
-          "librarian",
-          "jarvis_code_proposal",
-          { verification_id: rec.id, target: targetId, title },
-          { status: "pending_librarian_verification" },
-          10,
-          "success"
-        );
-        return {
-          result: {
-            staged: true,
-            verification_id: rec.id,
-            status: "pending",
-            message: "Code proposal staged for mandatory Librarian verification before going live.",
-          },
-          action: {
-            panel: "librarian",
-            action: "propose_code",
-            summary: `Staged "${title}" for Librarian verification`,
-            pendingVerificationId: rec.id,
-          },
-        };
-      }
-      case "assign_librarian_task": {
-        const taskText = String(args.task || "");
-        const jobId = store.newId("job").replace(/^job_/, "");
-        store.jobs.push({
-          id: jobId,
-          owner: "jarvis",
-          status: "queued",
-          created: Math.floor(Date.now() / 1000),
-          created_at: new Date().toISOString(),
-          payload: { text: taskText },
-          panel: "librarian",
-        });
-        setTimeout(() => void runLibrarianJob(jobId, taskText), 50);
-        return {
-          result: { queued: true, job_id: jobId },
-          action: { panel: "librarian", action: "assign_task", summary: `Dispatched job ${jobId} to Librarian` },
-        };
-      }
-      case "get_router_status": {
-        const snap = smartRouter.getSnapshot();
-        return {
-          result: snap,
-          action: { panel: "router", action: "router_status", summary: "Checked Google Free Smart Router allowance" },
-        };
-      }
-      default:
-        return { result: { error: `Unknown tool ${name}` } };
-    }
-  };
-
+  // Single Stream of Thought: Sequential Atomic Adventure without session context clutter
   const t0 = Date.now();
-  const res = await runJarvisWithRouter({
-    prompt: text,
-    voiceMode: Boolean(data.voice),
-    store,
-    router: smartRouter,
-    systemInstruction: system,
-    executeTool,
+  const adv = await atomicEngine.runAdventure({
+    userQuery: text,
+    persona: "jarvis",
+    maxSteps: 5,
   });
+
+  const toolActions: JarvisToolAction[] = adv.trace.steps.map((s) => ({
+    panel: s.panel,
+    action: s.action,
+    summary: s.outputSnippet,
+  }));
 
   const assistantMsg: ChatMessageRecord = {
     id: store.newId("msg"),
     role: "assistant",
     sender: "Jarvis",
-    text: res.answer,
-    model: res.decision.model,
-    provider: res.decision.provider,
-    difficulty: res.decision.difficulty,
-    toolActions: res.toolActions,
+    text: adv.final_answer,
+    model: adv.model,
+    provider: adv.provider,
+    toolActions,
     ts: new Date().toISOString(),
   };
   store.jarvisConversation.push(assistantMsg);
@@ -944,24 +757,23 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
   store.recordActivity(
     "router",
     "jarvis_chat",
-    { input: text, difficulty: res.decision.difficulty, model: res.decision.model },
+    { input: text, model: adv.model },
     {
-      answer: res.answer.slice(0, 200),
-      model: res.decision.model,
-      rotated: res.decision.rotated,
-      tool_actions: res.toolActions.length,
+      answer: adv.final_answer.slice(0, 200),
+      model: adv.model,
+      atomic_steps: adv.trace.steps.length,
     },
     Date.now() - t0,
     "success"
   );
 
   return {
-    final_answer: res.answer,
-    model: res.decision.model,
-    difficulty: res.decision.difficulty,
-    routerDecision: res.decision,
+    final_answer: adv.final_answer,
+    model: adv.model,
+    provider: adv.provider,
+    trace: adv.trace,
+    toolActions,
     router: smartRouter.getSnapshot(),
-    toolActions: res.toolActions,
     pendingVerifications: store.verifications.filter((v) => v.status === "pending"),
     history: store.jarvisConversation.slice(-30),
   };
@@ -994,6 +806,129 @@ app.get("/reading-room", (_req, res) => {
 });
 app.get("/workshop", (_req, res) => {
   res.sendFile(path.join(ROOT, "desk", "index.html"));
+});
+app.get("/hub", (_req, res) => {
+  res.sendFile(path.join(ROOT, "desk", "hub.html"));
+});
+
+// =========================================================================
+// Active Tiered Memory Endpoints (Tier 1 Working, Tier 2 Episodic, Tier 3 Semantic)
+// =========================================================================
+app.get("/api/memory/snapshot", (_req, res) => {
+  res.json(tieredMemory.getSnapshot());
+});
+
+app.get("/api/memory/working/active", (_req, res) => {
+  res.json({ activeTrace: tieredMemory.getActiveTrace() });
+});
+
+app.get("/api/memory/working/list", (req, res) => {
+  const limit = Math.min(Number(req.query.limit || 20), 50);
+  res.json({ traces: tieredMemory.listRecentTraces(limit) });
+});
+
+app.get("/api/memory/folios", (req, res) => {
+  const q = String(req.query.q || "").trim();
+  if (q) {
+    res.json({ folios: tieredMemory.recallEpisodic(q, 15) });
+  } else {
+    res.json({ folios: tieredMemory.listFolios(30) });
+  }
+});
+
+app.get("/api/memory/folios/:id", (req, res) => {
+  const folio = tieredMemory.getFolio(req.params.id);
+  if (!folio) {
+    res.status(404).json({ error: "Folio not found" });
+    return;
+  }
+  res.json(folio);
+});
+
+app.get("/api/memory/claims", (req, res) => {
+  const q = String(req.query.q || "").trim();
+  const status = req.query.status ? (String(req.query.status) as any) : undefined;
+  if (q) {
+    res.json({ claims: tieredMemory.recallSemantic(q, 20) });
+  } else {
+    res.json({ claims: tieredMemory.listSemanticClaims(status, 50) });
+  }
+});
+
+app.post("/api/memory/claims", (req, res) => {
+  const data = req.body || {};
+  const claimKey = String(data.claimKey || data.key || "").trim();
+  const content = String(data.content || "").trim();
+  if (!claimKey || !content) {
+    res.status(400).json({ error: "claimKey and content required" });
+    return;
+  }
+  const claim = tieredMemory.commitClaim({
+    claimKey,
+    content,
+    kind: String(data.kind || "fact"),
+    sourceRef: String(data.sourceRef || "operator_entry"),
+  });
+  res.json({ claim });
+});
+
+app.post("/api/memory/adventure", async (req, res) => {
+  try {
+    const data = req.body || {};
+    const userQuery = String(data.query || data.input || "").trim();
+    if (!userQuery) {
+      res.status(400).json({ error: "query required" });
+      return;
+    }
+    const persona = String(data.persona || "jarvis").toLowerCase() === "librarian" ? "librarian" : "jarvis";
+    const out = await atomicEngine.runAdventure({
+      userQuery,
+      persona,
+      maxSteps: Number(data.maxSteps || 5),
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.get("/api/memory/events", (req, res) => {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+  });
+  res.write("data: " + JSON.stringify({ type: "connected", ts: Date.now() }) + "\n\n");
+
+  const unsubscribe = tieredMemory.subscribe((event) => {
+    try {
+      res.write("data: " + JSON.stringify(event) + "\n\n");
+    } catch {
+      // client disconnected
+    }
+  });
+
+  req.on("close", () => {
+    unsubscribe();
+  });
+});
+
+app.get("/api/network/info", (req, res) => {
+  const forwarded = req.headers["x-forwarded-for"];
+  const clientIp = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress || "127.0.0.1";
+  const host = req.headers["host"] || "127.0.0.1:3000";
+  const isTailscale = clientIp.startsWith("100.") || host.includes(".ts.net");
+
+  res.json({
+    clientIp,
+    host,
+    isTailscale,
+    port: PORT,
+    ts: Date.now(),
+    tip: isTailscale
+      ? "Connected via Tailscale mesh. Memory and atomic calls are synced live."
+      : "Connected locally or via web preview. Accessible on Tailscale via machine MagicDNS or 100.x.y.z IP.",
+  });
 });
 
 // Health & Core API
