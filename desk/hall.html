@@ -130,7 +130,7 @@
     </div>
     <div style="display:grid;grid-template-columns:1fr 340px;gap:14px;flex:1;min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr)">
       <div class="chat-wrap">
-        <div class="chat-messages" id="librarianMessages"></div>
+        <div class="chat-messages" id="librarianMessages" aria-live="polite"></div>
         <form class="chat-composer" id="librarianForm" novalidate>
           <textarea id="librarianInput" placeholder="Confer directly with The Librarian…" required></textarea>
           <div class="chat-row"><button class="brass" id="librarianSend" type="submit">Send</button></div>
