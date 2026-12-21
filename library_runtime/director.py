@@ -421,9 +421,11 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             # hint for the next round instead of failing work whose tools
             # may already have succeeded. The error save itself is guarded:
             # a checkpoint IO failure must not escape and kill the job.
+            import traceback as _tb
             hint = f"Invalid decision. Correct your JSON. {str(exc)[:200]}"
             try:
-                book.save("librarian", "decision_error", {}, {"error": hint})
+                book.save("librarian", "decision_error", {},
+                          {"error": hint, "traceback": _tb.format_exc()[-2000:]})
             except Exception:
                 pass
     # No exhaustion block: the loop runs until accepted. Loop detection and
