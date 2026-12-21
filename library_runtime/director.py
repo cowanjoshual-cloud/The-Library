@@ -4,7 +4,7 @@ import json
 import os
 import re
 import time
-from .context import Notebook, compact
+from .context import Notebook, compact, panel_brief
 # `ask` is re-exported as a test seam (tests monkeypatch director.ask);
 # ruff F401 would strip it — kept deliberately, see pyproject notes.
 from .models import ask, assigned, ask_brain, BrainChainExhausted  # noqa: F401
@@ -193,7 +193,7 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
                 # progress() takes exactly one argument everywhere (the worker
                 # passes a one-arg lambda); extra meta is dropped, not passed.
                 progress("Librarian review" if evidence else "Librarian planning")
-            state = book.enter("librarian", entry.user_prompt)
+            book.enter("librarian", entry.user_prompt)  # soul record; state not embedded
 
             def _excerpt(x):
                 # A file_read of a persisted evidence file IS the model's read
@@ -208,48 +208,48 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
                         return compact(res["data"], 20000)
                 return compact(x, 2200 if x == evidence[-1] else 800)
 
-            recent = "\n".join(_excerpt(x) for x in evidence[-4:])
-            prompt = (RULES + "\nPanels: " + ", ".join(panels) + "\n" + state +
-                      "\nPanel evidence (oldest first):\n" + (recent or "None yet. Dispatch first.") +
-                      "\n" + hint)
-            # Probed host facts ride every review round: the accept step must
-            # check the filesystem before reporting host state (a reviewer
-            # once claimed "no document index" over a 47MB index). These are
-            # measured now, not recalled — do not contradict them.
-            prompt += ("\nProbed host facts (verified by filesystem probe just "
-                       "now; trust over assumptions):\n" + compact(host_facts(lib), 700))
-            # Truncated-evidence escape hatch (Josh, 2026-12-18): evidence rows
-            # over the prompt budget are persisted in full under
-            # library/evidence/ — the decision model reads the whole output with
-            # file_read instead of reporting "queries were truncated".
+            # Atomic-call design law (Josh, 2026-12-20): every decision call
+            # carries only what that step acts on. The old shape re-sent the
+            # whole world every round (soul state + 4 evidence rows + host
+            # facts + catalog invitation + delegation boilerplate). Two scoped
+            # shapes now: PLAN = goal + panel roster; REVIEW = goal + newest
+            # evidence + the facts the accept/reject verdict needs.
             newest_file = evidence[-1].get("evidence_file") if evidence else None
-            if newest_file:
-                prompt += ("\nThe newest evidence row above is an excerpt; the FULL "
-                           "output is at " + str(newest_file) +
-                           " — read it ONCE with file_read and decide from what "
-                           "you read; do not re-read it or read other evidence "
-                           "files just to check.")
-            if not style:
-                prompt += ("\nDelegate host tools through systems, source edits "
-                           "through coding and web through research. This project's "
-                           "LoRA artifacts live at " + os.path.join(str(base) if base else ".",
-                           "loras") + " (weights/ and datasets/) — inspect there "
-                           "when the question concerns training artifacts.")
-            if style:
-                prompt += ("\nThis is a live appearance request. Dispatch coding to propose the requested "
-                           "fields with the built-in appearance tool. No source or filesystem changes needed. "
-                           "Accept the staged proposal when it matches. Publish occurs automatically after your approval.")
-            if hasattr(lib, "catalog"):
-                inventory = lib.catalog.snapshot()
-                prompt += invitation(inventory)
-                if any(term in entry.user_prompt.lower() for term in ("chatgpt", "copilot", "mesh", "peer")):
-                    peers = [r["model"] for r in inventory["models"].values() if r["state"] == "Connected peer"]
-                    prompt += ("\nUse the systems panel mesh tool for explicitly requested peers. Include "
-                               "the exact target in the task. ChatGPT-Work needs an active session. "
-                               "Last connected peers: " + compact(peers, 350))
-            if entry.user_prompt.startswith("Idle initiative") and "archivist evaluate action" in entry.user_prompt[:190]:
-                prompt += ("\nStart by dispatching archivist with task Run evaluate action. When you see summary, "
-                           "report actual counts and one reproducible weakest case. No additional queries needed.")
+            if not evidence:
+                prompt = (RULES + "\nGoal: " + entry.user_prompt[:600]
+                          + "\nPanels: " + ", ".join(panels) + "\n" + hint)
+                if not style:
+                    prompt += ("\nDelegate host tools through systems, source edits "
+                               "through coding and web through research.")
+                if style:
+                    prompt += ("\nThis is a live appearance request. Dispatch coding to propose the requested "
+                               "fields with the built-in appearance tool. No source or filesystem changes needed. "
+                               "Accept the staged proposal when it matches. Publish occurs automatically after your approval.")
+                if hasattr(lib, "catalog"):
+                    inventory = lib.catalog.snapshot()
+                    prompt += invitation(inventory)
+                    if any(term in entry.user_prompt.lower() for term in ("chatgpt", "copilot", "mesh", "peer")):
+                        peers = [r["model"] for r in inventory["models"].values() if r["state"] == "Connected peer"]
+                        prompt += ("\nUse the systems panel mesh tool for explicitly requested peers. Include "
+                                   "the exact target in the task. ChatGPT-Work needs an active session. "
+                                   "Last connected peers: " + compact(peers, 350))
+                if entry.user_prompt.startswith("Idle initiative") and "archivist evaluate action" in entry.user_prompt[:190]:
+                    prompt += ("\nStart by dispatching archivist with task Run evaluate action. When you see summary, "
+                               "report actual counts and one reproducible weakest case. No additional queries needed.")
+            else:
+                prompt = (RULES + "\nGoal: " + entry.user_prompt[:600]
+                          + "\nLatest evidence (newest row only; older rows stay in the folio):\n"
+                          + _excerpt(evidence[-1]) + "\n"
+                          + "Probed host facts (verified by filesystem probe just "
+                          "now; trust over assumptions):\n" + compact(host_facts(lib), 400))
+                if newest_file:
+                    prompt += ("\nThe evidence row above is an excerpt; the FULL "
+                               "output is at " + str(newest_file) +
+                               " — read it ONCE with file_read and decide from what "
+                               "you read; do not re-read it or read other evidence "
+                               "files just to check.")
+                prompt += "\n" + hint
+            latest = _excerpt(evidence[-1]) if evidence else ""
             try:
                 choice = ask_brain(lib, chief, prompt, 550)
                 brain_down = 0
@@ -325,9 +325,12 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             panel = lib.panel_registry.get(role)
             if progress:
                 progress(f"{role} · {op}")
-            brief = book.enter(role, task)
-            if recent:
-                brief += "\nPrevious evidence:\n" + recent
+            # Scoped panel brief (atomic-call design law): the panel step gets
+            # the task, the goal it serves, host context and only the memory
+            # claims matching the task — not the soul state or an evidence
+            # tail. Prior evidence rides only retry/verify steps, which need it.
+            brief = panel_brief(lib, entry, role, task,
+                                prior=latest if op in ("retry", "verify") else "")
             if role == "coding":
                 brief += "\nCurrent appearance: " + compact(theme.read(), 450)
             if style and not choice.get("public_task"):

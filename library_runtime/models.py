@@ -112,6 +112,7 @@ def ask_brain(lib, model, prompt, limit=500, structured=True):
     is Josh's design rule; panel work keeps its public_task discipline."""
     from .provider_http import generate
     from .mesh import delegate
+    from gateway import ledger_record
     attempts = []
     for kind, target in brain_chain(lib, model):
         label = target.get("model") if kind == "provider" else target
@@ -119,11 +120,15 @@ def ask_brain(lib, model, prompt, limit=500, structured=True):
             if kind == "gateway":
                 out = ask(lib, target, prompt, limit, structured)
             elif kind == "provider":
+                ledger_record("librarian_brain", {"prompt": prompt, "model": label,
+                                                  "num_predict": limit})
                 answer = generate(target, prompt, {}, length=max(900, limit * 2))
                 out = _parse_decision(answer, structured)
             else:
                 brief = prompt + ("\n\nReply with only the JSON decision described above."
                                   if structured else "")
+                ledger_record("librarian_brain", {"prompt": brief, "model": label,
+                                                  "num_predict": limit})
                 res = delegate(target, brief, timeout=90)
                 if res.get("error"):
                     raise RuntimeError(str(res["error"]))

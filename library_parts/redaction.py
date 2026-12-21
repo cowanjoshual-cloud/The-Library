@@ -24,12 +24,32 @@ _PATTERNS = [
 ]
 
 
+_CHUNK = 60_000
+
+
 def redact_text(text: Any) -> str:
     if not isinstance(text, str):
         text = str(text)
+    # Chunked scan: a single regex pass over a giant value can run away
+    # (observed live 2026-12-20: folio saves redacting multi-MB tool output
+    # hung the director loop in pat.sub). Chunking bounds each pass; secrets
+    # are far shorter than the chunk so boundary misses are negligible.
+    if len(text) <= _CHUNK:
+        for pat, repl in _PATTERNS:
+            text = pat.sub(repl, text)
+        return text
+    out = text
     for pat, repl in _PATTERNS:
-        text = pat.sub(repl, text)
-    return text
+        pieces, last = [], 0
+        for m in pat.finditer(out):
+            pieces.append(out[last:m.start()])
+            pieces.append(repl)
+            last = m.end()
+        if not pieces:
+            continue
+        pieces.append(out[last:])
+        out = "".join(pieces)
+    return out
 
 
 def redact(value: Any) -> Any:
