@@ -263,7 +263,7 @@ async function sendLibrarian(text) {
     renderMessage($("#librarianMessages"), "The Librarian", d.final_answer || String(d), d.model);
     loadVerifications();
   } catch (e) {
-    renderMessage($("#librarianMessages"), "Library", `She couldn't take it: ${e.message}`);
+    renderMessage($("#librarianMessages"), "Library", `It couldn't take it: ${e.message}`);
     toast(e.message, { kind: "err" });
   }
 }
@@ -587,3 +587,19 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 // unload: stop the dust loop
 window.addEventListener("pagehide", () => Magic.stop());
+
+// Direct link: http://host:8765/#librarian opens the Librarian workroom.
+if (location.hash === "#librarian") showView("viewLibrarian");
+
+// Enter sends, Shift+Enter makes a new line (Josh, 2026-12-21: the composer
+// only fired on the Send button, so Enter typed newlines forever).
+for (const [formSel, inputSel] of [["#chatForm", "#chatInput"], ["#librarianForm", "#librarianInput"]]) {
+  const inp = document.querySelector(inputSel);
+  if (!inp) continue;
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      document.querySelector(formSel).requestSubmit();
+    }
+  });
+}

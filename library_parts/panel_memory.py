@@ -12,7 +12,8 @@ class MemoryPanel(BasePanel):
             name="Memory & Document Library",
             description="Recalls and synthesizes episodic memory; searches and manages persistent document sources.",
             capabilities=["memory_hotload", "folio_create", "memory_recall", "memory_synthesize",
-                          "memory_evolve", "document_search", "document_sources", "document_index", "ai_completion"]
+                          "memory_evolve", "document_search", "document_sources", "document_index", "ai_completion",
+                          "working_memory"]
         )
         self.memory, self.gateway, self.document_rag = memory, gateway, document_rag
         self._working = []
@@ -274,6 +275,24 @@ class MemoryPanel(BasePanel):
             records = ledger.list(status=data.get("status"), kind=data.get("type")) if ledger else []
             return {"origin": "memory", "status": "success", "data": {"records": records, "result": records},
                     "functioning": f"Listed {len(records)} typed memory records."}
+        if action == "working_memory":
+            # The Librarian's bounded working memory (library_runtime.working_memory):
+            # list open jobs, or read one job's notes/digest by entry_id.
+            import os as _os
+            from library_runtime import working_memory as _wm
+            root = _os.path.dirname(getattr(self.memory, "storage_dir", "") or "") or None
+            entry_id = str(data.get("entry_id") or "").strip()
+            if entry_id:
+                mem = _wm.load(entry_id, root)
+                return {"origin": "memory", "status": "success" if mem else "error",
+                        "data": {"entry_id": entry_id, "memory": mem,
+                                 "digest": _wm.digest(entry_id, 800, root), "result": mem or {}},
+                        "functioning": (f"Read the working memory for {entry_id}." if mem
+                                        else f"No working memory found for {entry_id}.")}
+            opens = _wm.list_open(root)
+            return {"origin": "memory", "status": "success",
+                    "data": {"open": opens, "result": opens},
+                    "functioning": f"Listed {len(opens)} open working memories."}
         if action == "memory_search":
             records = ledger.search(query, top_k=int(data.get("top_k", 5)),
                                     include_candidates=bool(data.get("include_candidates", False))) if ledger and query else []

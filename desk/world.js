@@ -917,6 +917,10 @@ try {
   renderer = null;
 }
 
+// WebGL fallback (Josh, 2026-12-20): without WebGL the old code threw here,
+// which killed the whole module — every handler below never registered and the
+// Librarian overlay could not open at all. Now the 3D build is skipped but the
+// page (chats, overlays, forms) stays fully wired.
 if (!renderer) {
   if (fallbackEl) fallbackEl.hidden = false;
   // F5: the reading area and global search need shelf metadata even without
@@ -925,9 +929,9 @@ if (!renderer) {
   getJSON("/api/shelves")
     .then((d) => { state.shelves = d.shelves || d || []; })
     .catch(() => {});
-  throw new Error("WebGL unavailable — showing illustrated gallery view");
 }
 
+if (renderer) {
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
@@ -4020,6 +4024,7 @@ async function openLibrarianChat() {
 
 /* --------------------------------- boot ------------------------------------ */
 window.addEventListener("resize", () => {
+  if (!renderer) return;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
@@ -4074,6 +4079,8 @@ function afterDraw(cb) {
   };
   frameId = window.setTimeout(poll, 5);
 }
+
+} // end if (renderer) — 3D build stops here
 
 let last = performance.now();
 function tick(now = performance.now()) {
@@ -4196,4 +4203,4 @@ function tick(now = performance.now()) {
   else frameId = requestAnimationFrame(tick);
 }
 
-tick();
+if (renderer) tick();

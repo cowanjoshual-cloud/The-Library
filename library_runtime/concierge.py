@@ -214,18 +214,11 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 # Josh's design law (2026-12-19, reaffirmed 2026-12-20): thorough not fast —
 # NO caps on tool calls or time. The Librarian's tool loop runs until the
 # job is done; loop detection (verbatim-repeat guard) is what stops a runaway,
-# not a time budget.
-#
-# Live fix 2026-12-21: "unlimited" was unbounded in a literal sense and a
-# small local model spun — observed on the desk chat: sed -n one line of
-# EVOLUTION.md at a time, 625 messages / 50k chars / 5+ minutes, repeating
-# verbatim calls (349p, 348p...) that the exact-signature guard never caught
-# because the arguments changed every round. A spin bound (wall-clock) is
-# kept at a large value so a genuine multi-minute job still finishes, but a
-# stall is force-answered from the evidence already collected instead of
-# hanging Josh forever.
-TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "1800"))  # 30 min spin bound
-TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited (spin bound above governs)
+# not a time budget. TOOL_BUDGET_S is retained as a seam but set to a
+# effectively-unbounded value so a stalled call never decides the model is
+# unreachable mid-task.
+TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "86400"))  # 24h, effectively unbounded
+TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited
 # Context cap for the chat tool loop (atomic-call design law): total message
 # chars beyond this collapse the OLDEST tool observations to stubs. Observed
 # live 2026-12-20: a librarian chat loop reached 500 messages / 150k chars and
@@ -1189,9 +1182,8 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             answer = ""
             rounds = 0
             _call_seen: dict = {}
-            _loop_start = time.monotonic()
-            # Tool loop: runs until the job is done. Loop detection (verbatim-
-            # repeat guard, spin bound below) stops runaways.
+            # Unbounded tool loop: runs until the job is done. Loop detection
+            # (verbatim-repeat guard below) stops runaways, not a time cap.
             while TOOL_MAX_ROUNDS <= 0 or rounds < TOOL_MAX_ROUNDS:
                 if time.monotonic() - _loop_start > TOOL_BUDGET_S:
                     # Spin bound hit: force a plain answer from the evidence
@@ -1226,19 +1218,6 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     _sig = json.dumps([(c.get("name"), c.get("args")) for c in calls],
                                       sort_keys=True, default=str)
                     _call_seen[_sig] = _call_seen.get(_sig, 0) + 1
-                    # Same tool name 4+ times even with changing arguments is
-                    # the observed EVOLUTION.md line-by-line sed spin (each sed
-                    # differs by one line number, so the exact-signature guard
-                    # above never fired). Count per tool name too.
-                    for _c in calls:
-                        _nm = str(_c.get("name") or "")
-                        if _nm:
-                            _call_seen["name:" + _nm] = _call_seen.get("name:" + _nm, 0) + 1
-                            if _call_seen["name:" + _nm] >= 4:
-                                _sig = "name:" + _nm
-                                break
-                    else:
-                        _sig = _sig  # exact-match path; guard below uses final _sig
                     if _call_seen[_sig] >= 3:
                         messages.append({"role": "user",
                                          "content": "You ran the same tool call three "
@@ -1278,10 +1257,6 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                         for i in tool_idx[:-4]:
                             body = str(messages[i].get("content") or "")
                             if len(body) > 140:
-                                # Trimmed observations keep their leading content
-                                # (the first 110 chars) — the guard below relies
-                                # on that prefix surviving so a collapsed tool
-                                # message still counts as seen evidence.
                                 messages[i]["content"] = (body[:110]
                                                           + " …[earlier observation trimmed]")
                     rounds += 1

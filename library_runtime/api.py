@@ -54,7 +54,15 @@ def create(lib):
     # they can queue an async audit (refresh_requested) instead of blocking the
     # event loop with a synchronous probe. Set before any request can arrive.
     lib.desk = desk
-    app.mount("/desk", StaticFiles(directory=ROOT / "desk"), name="desk")
+    class NoCacheStaticFiles(StaticFiles):
+        # Desk JS/CSS/HTML always fresh (Josh, 2026-12-20: after a fix landed on
+        # the laptop the page looked identical — Chrome had cached the old files).
+        def file_response(self, full_path, stat_result, scope, status_code=200):
+            response = super().file_response(full_path, stat_result, scope, status_code)
+            response.headers["Cache-Control"] = "no-cache"
+            return response
+
+    app.mount("/desk", NoCacheStaticFiles(directory=ROOT / "desk"), name="desk")
     # The hall's house art (murals, stained glass, tapestries) lives under
     # src/assets and is referenced by world.js at /src/assets/... — without
     # this mount every image 404s and the 3D hall renders bare (2026-12-16).

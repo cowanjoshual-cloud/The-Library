@@ -120,7 +120,7 @@
       <div>
         <p class="eyebrow">The Librarian · Workroom &amp; Verification</p>
         <h2>The Librarian</h2>
-        <p id="libPlace">She keeps the record straight.</p>
+        <p id="libPlace">It keeps the record straight.</p>
       </div>
       <div class="page-actions con-toggles">
         <span class="model-chip" id="libModel">model: —</span>
@@ -128,9 +128,9 @@
         <button class="brass back-plaque" id="librarianClose" type="button">← Hall</button>
       </div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 340px;gap:14px;height:100%;min-height:0">
+    <div style="display:grid;grid-template-columns:1fr 340px;gap:14px;flex:1;min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr)">
       <div class="chat-wrap">
-        <div class="chat-messages" id="librarianMessages"></div>
+        <div class="chat-messages" id="librarianMessages" aria-live="polite"></div>
         <form class="chat-composer" id="librarianForm" novalidate>
           <textarea id="librarianInput" placeholder="Confer directly with The Librarian…" required></textarea>
           <div class="chat-row"><button class="brass" id="librarianSend" type="submit">Send</button></div>
@@ -230,7 +230,7 @@
         <button class="brass back-plaque" id="panelsClose" type="button">← Hall</button>
       </div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 360px;gap:14px;height:100%;min-height:0">
+    <div style="display:grid;grid-template-columns:1fr 360px;gap:14px;flex:1;min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr)">
       <div class="panel-list" id="panelList"></div>
       <div class="blackboard" id="panelBlackboard" aria-live="polite">No panel run yet. Open a room to tend it.</div>
     </div>
@@ -278,5 +278,7 @@
   </div>
 
 <script src="/desk/hall.js"></script>
+<link rel="stylesheet" href="/desk/chatfix.css">
+<script src="/desk/autoscroll.js"></script>
 </body>
 </html>
