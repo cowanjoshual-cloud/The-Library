@@ -931,6 +931,20 @@ def _librarian_system():
             encoding="utf-8").strip()
     except OSError:
         soul = ""
+    # Wire in the tested honesty prompt (config/system_prompt_honesty.md).
+    # Josh measured this against Qwen4-35B on 2026-12-19; it was never
+    # connected before 2026-12-21. If the file is missing, degrade to the
+    # embedded base rules — never silently skip honesty.
+    try:
+        honesty = (Path(__file__).resolve().parents[1] / "config" / "system_prompt_honesty.md").read_text(
+            encoding="utf-8").strip()
+        # Extract the verbatim prompt block between the ``` fences
+        m = re.search(r"```\s*\n(.*?)```", honesty, re.S)
+        honesty_block = m.group(1).strip() if m else honesty
+    except OSError:
+        honesty_block = ""
+    if honesty_block:
+        base = base + "\n\n## Honesty / Honor / Integrity (Josh's tested prompt, 2026-12-19)\n" + honesty_block
     try:
         _boxes = _boxes_registry()
         box_line = ("; ".join(f"{k} — {v.get('label', k)}" for k, v in _boxes.items())
@@ -1262,6 +1276,16 @@ def _jarvis_system():
             "is in a folder or which files exist, call list_dir or find_files "
             "BEFORE answering — never list filenames from memory. For ordinary "
             "conversation just talk back. Never invent file contents or history.")
+    # Wire in the tested honesty prompt (same file as the Librarian lane).
+    try:
+        honesty = (Path(__file__).resolve().parents[1] / "config" / "system_prompt_honesty.md").read_text(
+            encoding="utf-8").strip()
+        m = re.search(r"```\s*\n(.*?)```", honesty, re.S)
+        honesty_block = m.group(1).strip() if m else honesty
+    except OSError:
+        honesty_block = ""
+    if honesty_block:
+        base = base + "\n\n## Honesty / Honor / Integrity (Josh's tested prompt, 2026-12-19)\n" + honesty_block
     return base + "\n\n## Clock\n" + now_line()
 
 
