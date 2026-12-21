@@ -45,61 +45,96 @@ class Articles:
         )
 
         # Compile a compact, evidence-linked knowledge synthesis with the configured model.
-        # Keep every background compilation call small. The prior compiled
-        # article carries durable knowledge forward; recent records add changes.
-        previous_knowledge = ""
+        # Keep every background compilation call small (atomic-call design law,
+        # Josh 2026-12-20): the old shape inlined up to 16 folios × ~500 chars
+        # plus 1800 of prior knowledge plus 1000 of soul context ≈ 12k per topic,
+        # five topics per pass, recompiled on every entry completion. Now: 8
+        # folios with tighter trims, prior knowledge capped at 1000, soul at 500
+        # — and an unchanged-cluster fingerprint skips the model call entirely.
+        marker = "## Compiled Knowledge from Evidence"
+        prior_compiled = ""
         if os.path.exists(path):
             try:
                 with open(path, "r", encoding="utf-8") as fh:
-                    previous_knowledge = fh.read()
-                marker = "## Compiled Knowledge from Evidence"
-                if marker in previous_knowledge:
-                    previous_knowledge = previous_knowledge.split(marker, 1)[1]
-                previous_knowledge = " ".join(previous_knowledge.split())[:1800]
+                    text = fh.read()
+                if marker in text:
+                    seg = text.split(marker, 1)[1]
+                    # Only the synthesis itself: stop at the next section heading
+                    # so reused text never drags folio references along.
+                    cut = seg.find("\n## ")
+                    prior_compiled = seg[:cut] if cut != -1 else seg
             except OSError:
-                previous_knowledge = ""
-        selected_folios = folios_sorted[-16:]
+                prior_compiled = ""
+        previous_knowledge = " ".join(prior_compiled.split())[:1000]
+        selected_folios = folios_sorted[-8:]
         evidence = []
         for folio in selected_folios:
             evidence.append({
                 "folio_id": folio.get("id"),
                 "created_at": folio.get("created_at"),
-                "prompt": (folio.get("user_prompt") or "")[:180],
-                "synthesis": (folio.get("synthesis") or "")[:320],
+                "prompt": (folio.get("user_prompt") or "")[:140],
+                "synthesis": (folio.get("synthesis") or "")[:220],
                 "tags": folio.get("tags", []),
             })
-        compiled_synthesis = ""
+        # Fingerprint of what the model would see: the selected folio identities
+        # and the prior compiled section. Same fingerprint + existing article =
+        # nothing changed; reuse the prior synthesis and spend no model call.
+        import hashlib
+        fingerprint = hashlib.sha256(json.dumps(
+            [[f.get("id"), f.get("created_at")] for f in selected_folios],
+            ensure_ascii=False).encode() + prior_compiled.encode("utf-8", "ignore")
+        ).hexdigest()[:16]
+        meta_path = os.path.join(self.knowledge_dir, f"{topic_slug}.meta.json")
+        unchanged = False
         try:
-            from soul import SoulPanel
-            soul_result = SoulPanel(self.base_dir, self.memory).execute({
-                "entry_id": f"background-compile-{topic_slug}",
-                "location": f"librarian/knowledge_compilation/{topic_slug}",
-                "phase": "background_compilation",
-                "next_need": f"Compile {len(selected_folios)} recent {title} records with prior compiled knowledge.",
-                "memory_refs": [folio.get("id") for folio in selected_folios],
-                "last_step": {"panel_id": "librarian", "action": "knowledge_compilation"},
-            })
-            soul_context = soul_result.get("data", {}).get("soul_context", "")
-            self.gateway.grant_permission("librarian", "ai_completion")
-            result = self.gateway.execute("librarian", "ai_completion", {
-                "prompt": (
-                    "You are The Library compiling a fresh background knowledge step. "
-                    "Use only the compact identity, current location, prior compiled article, and selected records below. "
-                    "Separate explicit records from inferences, preserve disagreements and dates, "
-                    "do not invent missing facts, cite contributing folio IDs, and state open questions. "
-                    "Carry forward durable knowledge from the prior article and add only supported changes. "
-                    "Return concise Markdown.\n\n"
-                    f"Library Soul and current location:\n{soul_context[:1000] or '(not loaded)'}\n\n"
-                    f"Prior compiled knowledge:\n{previous_knowledge or '(none)'}\n\n"
-                    "Selected recent records:\n"
-                    + json.dumps(evidence, ensure_ascii=False, default=str)
-                ),
-                "num_predict": 550,
-            })
-            if isinstance(result, dict):
-                compiled_synthesis = (result.get("response") or "").strip()
-        except Exception:
+            if os.path.exists(path) and os.path.exists(meta_path):
+                with open(meta_path, "r", encoding="utf-8") as fh:
+                    unchanged = json.load(fh).get("fingerprint") == fingerprint
+        except (OSError, ValueError):
+            unchanged = False
+        if unchanged:
+            compiled_synthesis = prior_compiled.strip()
+        else:
             compiled_synthesis = ""
+        if not unchanged:
+            try:
+                from soul import SoulPanel
+                soul_result = SoulPanel(self.base_dir, self.memory).execute({
+                    "entry_id": f"background-compile-{topic_slug}",
+                    "location": f"librarian/knowledge_compilation/{topic_slug}",
+                    "phase": "background_compilation",
+                    "next_need": f"Compile {len(selected_folios)} recent {title} records with prior compiled knowledge.",
+                    "memory_refs": [folio.get("id") for folio in selected_folios],
+                    "last_step": {"panel_id": "librarian", "action": "knowledge_compilation"},
+                })
+                soul_context = soul_result.get("data", {}).get("soul_context", "")
+                self.gateway.grant_permission("librarian", "ai_completion")
+                result = self.gateway.execute("librarian", "ai_completion", {
+                    "prompt": (
+                        "You are The Library compiling a fresh background knowledge step. "
+                        "Use only the compact identity, current location, prior compiled article, and selected records below. "
+                        "Separate explicit records from inferences, preserve disagreements and dates, "
+                        "do not invent missing facts, cite contributing folio IDs, and state open questions. "
+                        "Carry forward durable knowledge from the prior article and add only supported changes. "
+                        "Return concise Markdown.\n\n"
+                        f"Library Soul and current location:\n{soul_context[:500] or '(not loaded)'}\n\n"
+                        f"Prior compiled knowledge:\n{previous_knowledge or '(none)'}\n\n"
+                        "Selected recent records:\n"
+                        + json.dumps(evidence, ensure_ascii=False, default=str)
+                    ),
+                    "num_predict": 550,
+                })
+                if isinstance(result, dict):
+                    compiled_synthesis = (result.get("response") or "").strip()
+            except Exception:
+                compiled_synthesis = ""
+            if compiled_synthesis:
+                try:
+                    with open(meta_path, "w", encoding="utf-8") as fh:
+                        json.dump({"fingerprint": fingerprint,
+                                   "compiled_at": now.isoformat(timespec="seconds")}, fh)
+                except OSError:
+                    pass
 
         # Domain-specific timeline / synthesis section
         if "crypto" in topic:
