@@ -62,30 +62,48 @@ def _entries() -> list:
 
 
 # ------------------------------------------------------------------ routes
+_NO_STORE = {"Cache-Control": "no-store, no-cache, must-revalidate"}
+
+
+def _page(name):
+    """Serve a desk HTML page with no-store headers and mtime-versioned asset
+    references, so a laptop browser can never show a stale layout again
+    (Josh, 2026-12-21: repeated 'nothing changed' complaints traced to cached
+    assets and cached HTML)."""
+    text = (Path(BASE) / "desk" / name).read_text(encoding="utf-8")
+    desk = Path(BASE) / "desk"
+    for asset in ("hall.css", "hall.js", "scene.css", "scene.js", "reading-room.css",
+                  "reading-room.js", "index.css", "index.js", "base.css", "status.css"):
+        f = desk / asset
+        if f.exists() and f"/{asset}" in text:
+            text = text.replace(f"/{asset}" , f"/{asset}?v={int(f.stat().st_mtime)}")
+    return HTMLResponse(text, headers=_NO_STORE)
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     """The Library opens at the light hall (static picture, CSS transitions,
     parchment folios). The Three.js living hall is retired from the default
     route because it drags on laptops; desk/world.html remains in the tree
     as a reference asset."""
-    return (Path(BASE) / "desk/hall.html").read_text(encoding="utf-8")
+    return _page("hall.html")
 
 
 @app.get("/classic", response_class=HTMLResponse)
 def classic():
     """The original flat scene, kept for comparison."""
-    return (Path(BASE) / "desk/scene.html").read_text(encoding="utf-8")
+    return _page("scene.html")
 
 
 @app.get("/reading-room", response_class=HTMLResponse)
 def reading_room():
     """The reading room: letters, Jarvis and the Librarian in one room."""
-    return (Path(BASE) / "desk/reading-room.html").read_text(encoding="utf-8")
+    return _page("reading-room.html")
 
 
 @app.get("/workshop", response_class=HTMLResponse)
 def workshop():
-    return (Path(BASE) / "desk/index.html").read_text(encoding="utf-8")
+    return _page("index.html")
 
 
 @app.get("/api/health")
@@ -96,7 +114,7 @@ def health():
 @app.get("/status", response_class=HTMLResponse)
 def status_page():
     """Fleet status board: live probes of the Library's world (L-53)."""
-    return (Path(BASE) / "desk/status.html").read_text(encoding="utf-8")
+    return _page("status.html")
 
 
 @app.get("/api/status")

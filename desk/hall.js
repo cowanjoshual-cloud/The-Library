@@ -587,3 +587,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 // unload: stop the dust loop
 window.addEventListener("pagehide", () => Magic.stop());
+
+// Direct link: http://host:8765/#librarian opens the Librarian workroom.
+if (location.hash === "#librarian") showView("viewLibrarian");
