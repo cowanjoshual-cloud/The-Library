@@ -110,10 +110,42 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
 
     def execute(self, panel_id: str, action: str, params: Dict[str, Any]) -> Dict[str, Any]:
         """Validates and executes an action for a specific panel."""
+        if action == "ai_completion" and isinstance(params, dict):
+            self._ledger(panel_id, params)
         result = self._dispatch(panel_id, action, params)
         if action in self._MUTATING:
             self._audit(panel_id, action, params or {}, result if isinstance(result, dict) else {"result": str(result)})
         return result
+
+    def _ledger(self, panel_id: str, params: Dict[str, Any]) -> None:
+        """Prompt ledger (Josh, 2026-12-20): one line per model call so prompt
+        size and scoping are observable. Atomic-call design law: every call is
+        precisely scoped to one step; this makes drift visible.
+        Never raises; best-effort append."""
+        try:
+            import json as _json
+            import time as _time
+            base = os.environ.get("LIBRARY_HOME") or os.getcwd()
+            path = os.path.join(base, "library", "activity", "prompt_ledger.jsonl")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            prompt = str(params.get("prompt") or "")
+            messages = params.get("messages") or []
+            msg_chars = sum(len(str(m.get("content") or "")) for m in messages if isinstance(m, dict))
+            rec = {
+                "ts": round(_time.time(), 3),
+                "panel": panel_id,
+                "model": params.get("model"),
+                "prompt_chars": len(prompt),
+                "messages": len(messages),
+                "message_chars": msg_chars,
+                "tools": len(params.get("tools") or []),
+                "num_predict": params.get("num_predict"),
+                "preview": (prompt or (messages[-1].get("content", "") if messages else ""))[:160],
+            }
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(_json.dumps(rec, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
 
     def _dispatch(self, panel_id: str, action: str, params: Dict[str, Any]) -> Dict[str, Any]:
         """Routes an authorized action to its implementation."""
