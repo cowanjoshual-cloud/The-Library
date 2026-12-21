@@ -219,6 +219,11 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 # unreachable mid-task.
 TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "86400"))  # 24h, effectively unbounded
 TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited
+# Context cap for the chat tool loop (atomic-call design law): total message
+# chars beyond this collapse the OLDEST tool observations to stubs. Observed
+# live 2026-12-20: a librarian chat loop reached 500 messages / 150k chars and
+# resent the whole world every second, starving Josh's chat behind it.
+CHAT_CONTEXT_CAP = int(os.environ.get("LIBRARY_CHAT_CONTEXT_CAP", "24000"))
 TOOL_OBS_CAP = 1400
 
 
@@ -1176,6 +1181,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             messages.append({"role": "user", "content": text})
             answer = ""
             rounds = 0
+            _call_seen: dict = {}
             # Unbounded tool loop: runs until the job is done. Loop detection
             # (verbatim-repeat guard below) stops runaways, not a time cap.
             while TOOL_MAX_ROUNDS <= 0 or rounds < TOOL_MAX_ROUNDS:
@@ -1189,6 +1195,26 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     if not text_out and not calls:
                         break
                 if calls:
+                    # Repeat guard (Josh, 2026-12-20): the same tool call three
+                    # times in a row is a spin, not work. Observed live: the same
+                    # grep/sed pair ran ~250 rounds resending a 150k context every
+                    # second. Force a plain answer from what the loop already has.
+                    _sig = json.dumps([(c.get("name"), c.get("args")) for c in calls],
+                                      sort_keys=True, default=str)
+                    _call_seen[_sig] = _call_seen.get(_sig, 0) + 1
+                    if _call_seen[_sig] >= 3:
+                        messages.append({"role": "user",
+                                         "content": "You ran the same tool call three "
+                                                    "times with no new information. Stop "
+                                                    "calling tools; answer Josh plainly "
+                                                    "from what you already found."})
+                        try:
+                            plain, _pc = _local_chat(desk, system, messages)
+                        except Exception:
+                            plain = ""
+                        if plain and plain.strip():
+                            answer = plain
+                            break
                     # Record the assistant's tool request, then run each tool
                     # and append its observation as a tool message.
                     messages.append({
@@ -1205,6 +1231,18 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                         messages.append({"role": "tool",
                                          "tool_call_id": c.get("id") or f"call_{i}",
                                          "content": obs})
+                    # Context cap: collapse the OLDEST tool observations once the
+                    # loop passes the cap; the newest four stay whole. The request
+                    # stays small no matter how long the loop runs.
+                    total = sum(len(str(m.get("content") or "")) for m in messages)
+                    if total > CHAT_CONTEXT_CAP:
+                        tool_idx = [i for i, m in enumerate(messages)
+                                    if m.get("role") == "tool"]
+                        for i in tool_idx[:-4]:
+                            body = str(messages[i].get("content") or "")
+                            if len(body) > 140:
+                                messages[i]["content"] = (body[:110]
+                                                          + " …[earlier observation trimmed]")
                     rounds += 1
                     continue
                 # No tool requested: this is its answer.

@@ -263,7 +263,7 @@ async function sendLibrarian(text) {
     renderMessage($("#librarianMessages"), "The Librarian", d.final_answer || String(d), d.model);
     loadVerifications();
   } catch (e) {
-    renderMessage($("#librarianMessages"), "Library", `She couldn't take it: ${e.message}`);
+    renderMessage($("#librarianMessages"), "Library", `It couldn't take it: ${e.message}`);
     toast(e.message, { kind: "err" });
   }
 }

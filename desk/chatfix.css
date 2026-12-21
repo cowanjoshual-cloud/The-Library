@@ -1,0 +1,6 @@
+/* Long replies get their own scroll instead of burying the composer. */
+.messages > *, .con-log > *, #librarianMessages > *, #chatMessages > *,
+#libWorkshopLog > *, .chat-messages > * {
+  max-height: 42vh;
+  overflow-y: auto;
+}
