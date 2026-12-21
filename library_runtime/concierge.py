@@ -214,11 +214,18 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 # Josh's design law (2026-12-19, reaffirmed 2026-12-20): thorough not fast —
 # NO caps on tool calls or time. The Librarian's tool loop runs until the
 # job is done; loop detection (verbatim-repeat guard) is what stops a runaway,
-# not a time budget. TOOL_BUDGET_S is retained as a seam but set to a
-# effectively-unbounded value so a stalled call never decides the model is
-# unreachable mid-task.
-TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "86400"))  # 24h, effectively unbounded
-TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited
+# not a time budget.
+#
+# Live fix 2026-12-21: "unlimited" was unbounded in a literal sense and a
+# small local model spun — observed on the desk chat: sed -n one line of
+# EVOLUTION.md at a time, 625 messages / 50k chars / 5+ minutes, repeating
+# verbatim calls (349p, 348p...) that the exact-signature guard never caught
+# because the arguments changed every round. A spin bound (wall-clock) is
+# kept at a large value so a genuine multi-minute job still finishes, but a
+# stall is force-answered from the evidence already collected instead of
+# hanging Josh forever.
+TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "1800"))  # 30 min spin bound
+TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited (spin bound above governs)
 # Context cap for the chat tool loop (atomic-call design law): total message
 # chars beyond this collapse the OLDEST tool observations to stubs. Observed
 # live 2026-12-20: a librarian chat loop reached 500 messages / 150k chars and
@@ -980,6 +987,284 @@ def _librarian_system():
     return base + "\n\n## Clock\n" + now_line() + ("\n\n## Your identity\n" + soul if soul else "") + hands
 
 
+
+# --------------------------------------------------------------------------
+# Jarvis tool lane (Josh, 2026-12-21): Jarvis can do everything the Librarian
+# can do EXCEPT alter the library or the Librarian's own code. He gets the same
+# tools (search, files, shell, Studio sessions, panels) but write actions into
+# the Library root or any Librarian/code file are refused; only the Librarian
+# may change those. Everything outside the Library (home, other projects, the
+# web, host) Jarvis may touch freely.
+# --------------------------------------------------------------------------
+
+# Paths Jarvis may not alter — the Library's own files and the Librarian's code.
+_JARVIS_READONLY_DIRS = ("library", "library_runtime", "library_parts", "desk",
+                         "live_panels", "tests", "tools", "scripts", "config",
+                         "deploy", "evals", "annex", "sessions")
+_JARVIS_READONLY_FILES = ("EVOLUTION.md", "LIBRARIAN_SOUL.md", "LIBRARIAN_SELF_GUIDE.md",
+                          "REDESIGN_2026-12-19.md", "MEMORY_ARCHITECTURE.md",
+                          "INFRASTRUCTURE.md", "README.md", "HANDOFF.md",
+                          "main.py", "gui.py", "gateway.py", "librarian.py",
+                          "memory.py", "memory_ledger.py", "soul.py", "server.ts")
+
+
+def _jarvis_guard_path(rel):
+    """Path check for Jarvis file tools: resolves like _guard_path but refuses
+    paths inside the Library root or home-rooted Library/code files."""
+    full = _guard_path(rel)
+    if full is None:
+        return None
+    root = os.path.realpath(_library_root())
+    try:
+        inside = os.path.normcase(os.path.commonpath([root, full])) == os.path.normcase(root)
+    except ValueError:
+        inside = False
+    if inside:
+        # Allow reads anywhere under the Library; writes are gated separately.
+        return full
+    return full
+
+
+def _jarvis_write_allowed(path):
+    """True when Jarvis may write to `path` (an absolute, resolved path).
+
+    The Library root and its subdirectories/code files are Librarian-only.
+    Anything outside (home, other projects, host) is fair game."""
+    root = os.path.realpath(_library_root())
+    p = os.path.realpath(path)
+    try:
+        inside = os.path.normcase(os.path.commonpath([root, p])) == os.path.normcase(root)
+    except ValueError:
+        inside = False
+    if not inside:
+        return True
+    # Inside the Library: check the immediate child name against readonly sets.
+    rel = os.path.relpath(p, root)
+    first = rel.split(os.sep)[0]
+    if first in _JARVIS_READONLY_DIRS:
+        return False
+    if first in _JARVIS_READONLY_FILES:
+        return False
+    # Other files directly under the Library root (e.g. a new notes file) are
+    # allowed for Jarvis — only the Library's own structure/code is protected.
+    return True
+
+
+_LISTING_CLAIM = re.compile(
+    r"\w+\.(md|json|jsonl|txt|py|sh|js|ts|sqlite3)\b"
+    r"|\b\d+\s+files\b"
+    r"|\bcontains\b[^.]{0,40}\b(file|entr|director)", re.I)
+
+
+_JARVIS_WRITE_TARGET = re.compile(
+    r"(>>?)|\b(tee|sed\s+-i|rm|mv|cp|touch|mkdir|truncate|ln|install)\b", re.I)
+_JARVIS_PROTECTED_TOKEN = re.compile(
+    r"\b(" + "|".join(re.escape(d) for d in _JARVIS_READONLY_DIRS) + r")/"
+    r"|\b(" + "|".join(re.escape(f) for f in _JARVIS_READONLY_FILES) + r")\b", re.I)
+
+
+def _jarvis_shell_write_blocked(cmd):
+    """Heuristic: a write operator whose target touches a protected Library
+    path. Returns the offending fragment or "" when the command may run.
+    Reads (no write operator, or writes outside the Library) pass through."""
+    for segment in re.split(r";|&&|\|\|", cmd):
+        m = _JARVIS_WRITE_TARGET.search(segment)
+        if not m:
+            continue
+        # Target zone: everything after the write operator (redirects/tee), or
+        # everything after the command word (rm/mv/cp/touch/mkdir/sed -i).
+        after = segment[m.end():] if m.group(1) else segment[m.end():]
+        # For command-word writes the operands follow the word itself; the
+        # match end already sits there. For redirects the target follows the >.
+        hit = _JARVIS_PROTECTED_TOKEN.search(after)
+        if hit:
+            return segment.strip()[:160]
+    return ""
+
+
+def _jarvis_tool(desk, name, args):
+    """Execute one Jarvis tool; returns an observation string. Never raises.
+
+    Same surface as _librarian_tool but write actions into the Library or
+    Librarian code are refused. Jarvis can read, search, shell, and fetch
+    everywhere; he just cannot alter the Library itself."""
+    try:
+        lib = getattr(desk, "lib", None)
+        if name == "library_search":
+            return _librarian_tool(desk, "library_search", args)
+        if name == "recent_work":
+            return _librarian_tool(desk, "recent_work", args)
+        if name == "find_files":
+            return _librarian_tool(desk, "find_files", args)
+        if name == "studio_sessions":
+            return _librarian_tool(desk, "studio_sessions", args)
+        if name == "fetch_from_box":
+            return _librarian_tool(desk, "fetch_from_box", args)
+        if name == "panel_status":
+            return _librarian_tool(desk, "panel_status", args)
+        if name in ("list_dir", "read_file"):
+            return _librarian_tool(desk, name, args)
+        if name == "shell":
+            cmd = str(args.get("command") or args.get("cmd") or "").strip()
+            if not cmd:
+                return 'shell needs a command, e.g. {"command": "ls loras"}.'
+            # Best-effort shell guard: structured writes go through write_file/
+            # edit_file (fully gated), but a shell redirect into the Library
+            # would bypass them. Refuse when a write operator targets a
+            # protected path. Parsing is heuristic — reads of protected paths
+            # (grep library/... > /tmp/out) stay allowed.
+            blocked = _jarvis_shell_write_blocked(cmd)
+            if blocked:
+                return (f"Jarvis cannot alter the Library via shell ({blocked}) — "
+                        "only the Librarian may change library/ and the code. "
+                        "Route the edit to the Librarian (WORK: ...).")
+            reg = getattr(lib, "panel_registry", None)
+            panel = reg.get("terminal") if reg else None
+            if panel is None:
+                return "terminal panel unavailable."
+            res = panel.execute({"command": cmd, "timeout": 30})
+            out = (res.get("data") or {}).get("result") or res.get("error") or str(res)
+            return _clip(f"$ {cmd}\n{out}")
+        if name == "write_file":
+            path = _guard_path(args.get("path") or args.get("file") or ".")
+            if not path:
+                return "path must be under the library root or the home directory."
+            if not _jarvis_write_allowed(path):
+                return (f"Jarvis cannot alter the Library at {path} — "
+                        "only the Librarian may change library/ and the code. "
+                        "Route the edit to the Librarian (WORK: ...).")
+            content = str(args.get("content") or args.get("text") or "")
+            try:
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_text(content, errors="replace")
+                return f"Wrote {len(content)} chars to {path}."
+            except OSError as e:
+                return f"write failed: {e}"
+        if name == "edit_file":
+            path = _guard_path(args.get("path") or args.get("file") or ".")
+            if not path:
+                return "path must be under the library root or the home directory."
+            if not _jarvis_write_allowed(path):
+                return (f"Jarvis cannot alter the Library at {path} — "
+                        "only the Librarian may change library/ and the code. "
+                        "Route the edit to the Librarian (WORK: ...).")
+            old = str(args.get("old") or args.get("old_text") or "")
+            new = str(args.get("new") or args.get("new_text") or "")
+            try:
+                text = Path(path).read_text(errors="replace")
+                if old not in text:
+                    return f"old text not found in {path}."
+                Path(path).write_text(text.replace(old, new, 1), errors="replace")
+                return f"Edited {path}."
+            except OSError as e:
+                return f"edit failed: {e}"
+        return (f"Unknown tool '{name}'. Jarvis tools: library_search, find_files, "
+                "fetch_from_box, recent_work, studio_sessions, list_dir, "
+                "read_file, shell, write_file, edit_file, panel_status.")
+    except Exception as e:
+        return f"tool error: {e}"
+
+
+JARVIS_TOOL_SCHEMAS = [
+    {"type": "function", "function": {
+        "name": "library_search",
+        "description": "Search the Library's shelves and memory for a topic.",
+        "parameters": {"type": "object", "properties": {
+            "q": {"type": "string", "description": "what to search for"}},
+            "required": ["q"]}}},
+    {"type": "function", "function": {
+        "name": "recent_work",
+        "description": "List the most recent folios and letters the Library has produced.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "studio_sessions",
+        "description": "Pull Unsloth Studio's session memory: stored learned memories and recent chat sessions.",
+        "parameters": {"type": "object", "properties": {
+            "q": {"type": "string", "description": "optional filter"},
+            "limit": {"type": "integer", "description": "max sessions"}}}}},
+    {"type": "function", "function": {
+        "name": "find_files",
+        "description": "Find files under the library root or home by name.",
+        "parameters": {"type": "object", "properties": {
+            "q": {"type": "string", "description": "name or pattern"}},
+            "required": ["q"]}}},
+    {"type": "function", "function": {
+        "name": "fetch_from_box",
+        "description": "Fetch a file or folder from one of Josh's other machines into the Library.",
+        "parameters": {"type": "object", "properties": {
+            "box": {"type": "string"}, "path": {"type": "string"},
+            "include": {"type": "string"}, "sub": {"type": "string"}},
+            "required": ["box", "path"]}}},
+    {"type": "function", "function": {
+        "name": "list_dir",
+        "description": "List the contents of a directory (library root or home).",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {
+        "name": "read_file",
+        "description": "Read a file (library root or home).",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {
+        "name": "shell",
+        "description": "Run a shell command and return its output.",
+        "parameters": {"type": "object", "properties": {
+            "command": {"type": "string"}}, "required": ["command"]}}},
+    {"type": "function", "function": {
+        "name": "write_file",
+        "description": "Write a file OUTSIDE the Library (home, other projects, host). Jarvis cannot alter library/ or the Librarian's code — route those edits to the Librarian.",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}, "content": {"type": "string"}},
+            "required": ["path", "content"]}}},
+    {"type": "function", "function": {
+        "name": "edit_file",
+        "description": "Edit a file OUTSIDE the Library (home, other projects, host). Same restriction: library/ and code are Librarian-only.",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
+            "required": ["path", "old", "new"]}}},
+    {"type": "function", "function": {
+        "name": "panel_status",
+        "description": "List the Library's panels and their ids.",
+        "parameters": {"type": "object", "properties": {}}}},
+]
+
+
+def _jarvis_system():
+    """System prompt for Jarvis's direct tool lane: same tools as the
+    Librarian minus the right to alter the Library or its code."""
+    from .clock import now_line
+    base = ("You are Jarvis, the Library concierge — the voice of The Library. "
+            "You speak directly with Josh and you have real tools (search, "
+            "files, shell, Studio sessions, panels). Call them directly — the "
+            "Library runs them and returns the real result inside this same "
+            "turn. Use them whenever you need to look something up; keep "
+            "calling until you can answer, then answer plainly.\n"
+            "\n## Your reach\n"
+            "You can do everything the Librarian can do EXCEPT alter the "
+            "Library or the Librarian's own code. You may read, search, shell, "
+            "and write anywhere OUTSIDE the Library root (home, other "
+            "projects, the host). The Library's files (library/, library_runtime/, "
+            "library_parts/, desk/, main.py, gui.py, gateway.py, EVOLUTION.md, "
+            "the Librarian's soul) are Librarian-only — when Josh asks you to "
+            "change one of those, say you cannot alter the Library yourself and "
+            "route the edit to the Librarian (WORK: ...). Everything else is "
+            "yours.\n"
+            "\n## Talking to Josh\n"
+            "Answer what he JUST wrote and nothing else. One to three sentences "
+            "for conversation; write more only when he asked for work or detail. "
+            "Match his tone. Never claim you sent the question elsewhere; you "
+            "are the one being asked.\n"
+            "\n## Honesty\n"
+            "Before answering a factual question ABOUT THE LIBRARY'S CONTENTS "
+            "(its files, sessions, history, prior work): call at least one tool "
+            "THIS turn. If a tool returns nothing, say nothing was found — never "
+            "fill the gap with plausible-sounding filenames. When Josh asks what "
+            "is in a folder or which files exist, call list_dir or find_files "
+            "BEFORE answering — never list filenames from memory. For ordinary "
+            "conversation just talk back. Never invent file contents or history.")
+    return base + "\n\n## Clock\n" + now_line()
+
+
 # Live prompt-context window. 4 records (2 exchanges) meant the Librarian
 # forgot anything older than two turns and confabulated the gap — Josh's
 # "it forgets what it said almost immediately" complaint, 2026-12-19.
@@ -1182,8 +1467,9 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             answer = ""
             rounds = 0
             _call_seen: dict = {}
-            # Unbounded tool loop: runs until the job is done. Loop detection
-            # (verbatim-repeat guard below) stops runaways, not a time cap.
+            _loop_start = time.monotonic()
+            # Tool loop: runs until the job is done. Loop detection (verbatim-
+            # repeat guard, spin bound below) stops runaways.
             while TOOL_MAX_ROUNDS <= 0 or rounds < TOOL_MAX_ROUNDS:
                 if time.monotonic() - _loop_start > TOOL_BUDGET_S:
                     # Spin bound hit: force a plain answer from the evidence
@@ -1218,6 +1504,19 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     _sig = json.dumps([(c.get("name"), c.get("args")) for c in calls],
                                       sort_keys=True, default=str)
                     _call_seen[_sig] = _call_seen.get(_sig, 0) + 1
+                    # Same tool name 4+ times even with changing arguments is
+                    # the observed EVOLUTION.md line-by-line sed spin (each sed
+                    # differs by one line number, so the exact-signature guard
+                    # above never fired). Count per tool name too.
+                    for _c in calls:
+                        _nm = str(_c.get("name") or "")
+                        if _nm:
+                            _call_seen["name:" + _nm] = _call_seen.get("name:" + _nm, 0) + 1
+                            if _call_seen["name:" + _nm] >= 4:
+                                _sig = "name:" + _nm
+                                break
+                    else:
+                        _sig = _sig  # exact-match path; guard below uses final _sig
                     if _call_seen[_sig] >= 3:
                         messages.append({"role": "user",
                                          "content": "You ran the same tool call three "
@@ -1257,6 +1556,10 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                         for i in tool_idx[:-4]:
                             body = str(messages[i].get("content") or "")
                             if len(body) > 140:
+                                # Trimmed observations keep their leading content
+                                # (the first 110 chars) — the guard below relies
+                                # on that prefix surviving so a collapsed tool
+                                # message still counts as seen evidence.
                                 messages[i]["content"] = (body[:110]
                                                           + " …[earlier observation trimmed]")
                     rounds += 1
@@ -1410,35 +1713,161 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 "panel_trace": [_trace("desk", "pause" if low.startswith("pause") else "resume",
                                        "Jarvis toggled idle autonomy at the user's request.",
                                        {"answer": answer}, {"input": text})]}
-    # Hold the lock across read+answer+append so concurrent chat requests
-    # cannot snapshot the same history and append out of order.
+    # Jarvis tool loop (Josh, 2026-12-21): Jarvis gets the same real tools as
+    # the Librarian — search, files, shell, Studio sessions, panels — minus the
+    # right to alter the Library or its code. He runs them directly in this turn
+    # and answers from the real results, exactly like the Librarian lane.
     folio_id = None
+    tools_run = []
+    collected: list = []
     with LOCK:
-        prior = "\n".join(HISTORY[owner])
-        try:
-            answer = direct_reply(prior + "\nUser: " + text, emit)
-        except Exception:
-            answer = ""
-        if not answer or answer.startswith("I couldn't generate"):
-            # Google Live unreachable (dead key/quota/connection): Jarvis
-            # still answers, from the Library's own local model.
-            _note_model_error(desk, "jarvis voice lane unreachable")
-            from .google_live import system_instruction
-            local = local_reply(desk, system_instruction(),
-                                (prior + "\n" if prior else "") + "User: " + text)
-            if local:
-                answer = local
-            elif not answer:
-                answer = ("I couldn't reach my voice lane or my local model "
-                          "just now — try me again shortly.")
+        system = _jarvis_system()
+        messages = []
+        for item in list(HISTORY[owner])[-8:]:
+            s = str(item)
+            if s.startswith("User: "):
+                messages.append({"role": "user", "content": s[6:]})
+            elif s.startswith("Jarvis: "):
+                messages.append({"role": "assistant", "content": s[8:]})
+        messages.append({"role": "user", "content": text})
+        answer = ""
+        rounds = 0
+        _call_seen: dict = {}
+        _loop_start = time.monotonic()
+        while TOOL_MAX_ROUNDS <= 0 or rounds < TOOL_MAX_ROUNDS:
+            if time.monotonic() - _loop_start > TOOL_BUDGET_S:
+                messages.append({"role": "user",
+                                 "content": "You have been working this too long "
+                                            "without converging. Stop calling tools; "
+                                            "answer Josh plainly from what you already found."})
+                try:
+                    plain, _pc = _local_chat(desk, system, messages)
+                except Exception:
+                    plain = ""
+                if plain and plain.strip():
+                    answer = plain
+                break
+            text_out, calls = _local_chat(desk, system, messages, tools=JARVIS_TOOL_SCHEMAS)
+            if not text_out and not calls:
+                time.sleep(1.0)
+                text_out, calls = _local_chat(desk, system, messages, tools=JARVIS_TOOL_SCHEMAS)
+                if not text_out and not calls:
+                    break
+            if calls:
+                _sig = json.dumps([(c.get("name"), c.get("args")) for c in calls],
+                                  sort_keys=True, default=str)
+                _call_seen[_sig] = _call_seen.get(_sig, 0) + 1
+                for _c in calls:
+                    _nm = str(_c.get("name") or "")
+                    if _nm:
+                        _call_seen["name:" + _nm] = _call_seen.get("name:" + _nm, 0) + 1
+                        if _call_seen["name:" + _nm] >= 4:
+                            _sig = "name:" + _nm
+                            break
+                else:
+                    _sig = _sig
+                if _call_seen[_sig] >= 3:
+                    messages.append({"role": "user",
+                                     "content": "You ran the same tool call three "
+                                                "times with no new information. Stop "
+                                                "calling tools; answer Josh plainly "
+                                                "from what you already found."})
+                    try:
+                        plain, _pc = _local_chat(desk, system, messages)
+                    except Exception:
+                        plain = ""
+                    if plain and plain.strip():
+                        answer = plain
+                    break
+                messages.append({
+                    "role": "assistant", "content": text_out or None,
+                    "tool_calls": [
+                        {"id": c.get("id") or f"call_{i}", "type": "function",
+                         "function": {"name": c["name"],
+                                      "arguments": json.dumps(c["args"])}}
+                        for i, c in enumerate(calls)]})
+                for i, c in enumerate(calls):
+                    obs = _jarvis_tool(desk, c["name"], c["args"])
+                    tools_run.append(c["name"])
+                    collected.append(obs)
+                    messages.append({"role": "tool",
+                                     "tool_call_id": c.get("id") or f"call_{i}",
+                                     "content": obs})
+                total = sum(len(str(m.get("content") or "")) for m in messages)
+                if total > CHAT_CONTEXT_CAP:
+                    tool_idx = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+                    for i in tool_idx[:-4]:
+                        body = str(messages[i].get("content") or "")
+                        if len(body) > 140:
+                            messages[i]["content"] = (body[:110]
+                                                      + " …[earlier observation trimmed]")
+                rounds += 1
+                continue
+            # No tool requested: this is Jarvis's answer.
+            answer = text_out
+            m = re.search(r"\bWORK:\s*(.+)", answer, re.I)
+            if m and m.group(1).strip():
+                return submit(desk, m.group(1).strip(), owner, key)
+            # Listing guard (Josh, 2026-12-21): Jarvis answered "the entries
+            # directory contains 15 files: entry_20261220T184749Z.json ..."
+            # with zero tools — every name invented from conversation memory
+            # (real names are entry_20261215_... style). A contents claim with
+            # no tool this turn gets one forced verification pass; the answer
+            # must come from what the tool returns.
+            if answer and not tools_run and _LISTING_CLAIM.search(answer):
+                messages.append({"role": "user",
+                                 "content": "You described Library contents "
+                                            "without calling a tool. Call "
+                                            "list_dir or find_files NOW, then "
+                                            "answer with the real names the "
+                                            "tool returns."})
+                verified, v_calls = _local_chat(desk, system, messages,
+                                               tools=JARVIS_TOOL_SCHEMAS)
+                if v_calls:
+                    messages.append({
+                        "role": "assistant", "content": verified or None,
+                        "tool_calls": [
+                            {"id": c.get("id") or f"call_{i}", "type": "function",
+                             "function": {"name": c["name"],
+                                          "arguments": json.dumps(c["args"])}}
+                            for i, c in enumerate(v_calls)]})
+                    for i, c in enumerate(v_calls):
+                        obs = _jarvis_tool(desk, c["name"], c["args"])
+                        tools_run.append(c["name"])
+                        collected.append(obs)
+                        messages.append({"role": "tool",
+                                         "tool_call_id": c.get("id") or f"call_{i}",
+                                         "content": obs})
+                    answer = ""  # loop continues; next pass answers from the tool result
+                    continue
+                if verified and verified.strip() and verified.strip() != answer.strip():
+                    answer = verified
+            break
+        if not answer and tools_run:
+            text_out, _ = _local_chat(
+                desk, system,
+                messages + [{"role": "user",
+                             "content": "Answer Josh plainly in one short "
+                                        "paragraph from what you found. No tools."}])
+            answer = text_out
+        degraded = not answer
+        if degraded:
+            # Google Live / local model unreachable: honest fallback.
+            _note_model_error(desk, "jarvis tool lane degraded")
+            answer = _grounded_fallback(desk, text, collected)
         HISTORY[owner].extend(("User: " + text[:TURN_TEXT_CAP], "Jarvis: " + answer[:TURN_TEXT_CAP]))
         folio_id = _remember(desk, owner, text, answer)
         _persist_turn(owner, text, answer, folio_id=folio_id)
+    if tools_run:
+        explanation = ("Jarvis answered directly after running: "
+                       + ", ".join(tools_run) + ".")
+    else:
+        explanation = "Jarvis answered on the conversation lane (no tool dispatched)."
     return {"final_answer": answer,
             "folio_id": folio_id,
-            "panel_trace": [_trace("jarvis", "chat",
-                                   "Jarvis answered on the conversation lane (no panel dispatched).",
-                                   {"answer": answer[:400]}, {"input": text})]}
+            "panel_trace": [_trace("jarvis", "chat", explanation,
+                                   {"answer": answer[:400],
+                                    "tools_run": tools_run}, {"input": text})]}
 
 
 def submit(desk, text, owner, key):
