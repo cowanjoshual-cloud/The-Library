@@ -1,8 +1,0 @@
-{
-  "name": "The Library",
-  "description": "Real-time Tailscale multi-agent room for coordinating Hermes, GitHub Copilot, and Codex CLI agents.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}
