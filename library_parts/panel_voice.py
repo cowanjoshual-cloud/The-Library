@@ -42,7 +42,7 @@ class VoicePanel(BasePanel):
 
         if action == "speak":
             text = str(input_data.get("text") or
-                       "I am Hermes. I run on a ThinkStation P920, in Josh's office.")[:800]
+                       "I am Jarvis. I run on a ThinkStation P920, in Josh's office.")[:800]
             try:
                 data = voice_lib.speak(text)
             except Exception as exc:  # noqa: BLE001 - panel reports, never raises
