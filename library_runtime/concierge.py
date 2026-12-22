@@ -48,7 +48,7 @@ def direct_reply(prompt, emit):
 
 
 def local_reply(desk, system, prompt, num_predict=500):
-    """Answer from the Library's own local model (Unsloth Studio lane).
+    """Answer from the Library's own local model (local model studio lane).
 
     This is the never-dead fallback: Jarvis and the Librarian must answer
     even when the Google Live lane is unreachable. Returns '' on any
@@ -84,7 +84,7 @@ def local_reply(desk, system, prompt, num_predict=500):
 
 
 # --------------------------------------------------------------------------
-# Native function calling (Josh, 2026-12-19): the old text TOOL protocol made
+# Native function calling (Operator, 2026-12-19): the old text TOOL protocol made
 # the model *write* its tool calls as markup and hope the parser caught them —
 # fragile, and it leaked raw calls into the chat. Studio's :8888 (llama.cpp
 # --jinja) returns structured tool_calls, so the Librarian now uses real
@@ -105,7 +105,7 @@ TOOL_SCHEMAS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "studio_sessions",
-        "description": "Pull Unsloth Studio's session memory: stored learned memories and recent chat sessions (titles, timestamps, message counts). Use this for anything about prior Studio sessions or memory.",
+        "description": "Pull local model studio's session memory: stored learned memories and recent chat sessions (titles, timestamps, message counts). Use this for anything about prior Studio sessions or memory.",
         "parameters": {"type": "object", "properties": {
             "q": {"type": "string", "description": "optional filter; empty = everything"},
             "limit": {"type": "integer", "description": "max sessions to list (default 8)"}}}}},
@@ -117,7 +117,7 @@ TOOL_SCHEMAS = [
             "required": ["q"]}}},
     {"type": "function", "function": {
         "name": "fetch_from_box",
-        "description": "Fetch a file or folder from one of Josh's other machines (see the boxes in your prompt, e.g. home) into the Library so you can read it. Use this when he says something lives on another machine — do not deny it exists first. For big folders, pass include (e.g. '*.md' or '*.md,*.txt') to pull just the documents first.",
+        "description": "Fetch a file or folder from one of Operator's other machines (see the boxes in your prompt, e.g. home) into the Library so you can read it. Use this when he says something lives on another machine — do not deny it exists first. For big folders, pass include (e.g. '*.md' or '*.md,*.txt') to pull just the documents first.",
         "parameters": {"type": "object", "properties": {
             "box": {"type": "string", "description": "which machine, e.g. home"},
             "path": {"type": "string", "description": "absolute path on that machine, e.g. C:/Users/user/Desktop/Greek History"},
@@ -201,8 +201,8 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 
 
 # --------------------------------------------------------------------------
-# The Librarian's hands (Josh, 2026-12-17: in office chat it could not find
-# the Library's work, files, or Unsloth history — its lane was a single
+# The Librarian's hands (Operator, 2026-12-17: in office chat it could not find
+# the Library's work, files, or local_studio history — its lane was a single
 # fire-and-forget completion, so the tool markup it emitted went nowhere and
 # its prompt carried zero library context). It now runs a real tool loop:
 # the model asks for a tool with a TOOL: line, the Library executes it
@@ -211,7 +211,7 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 # Deterministic, panel-backed, and honest: the trace records what ran.
 # --------------------------------------------------------------------------
 
-# Josh's design law (2026-12-19, reaffirmed 2026-12-20): thorough not fast —
+# Operator's design law (2026-12-19, reaffirmed 2026-12-20): thorough not fast —
 # NO caps on tool calls or time. The Librarian's tool loop runs until the
 # job is done; loop detection (verbatim-repeat guard) is what stops a runaway,
 # not a time budget.
@@ -223,13 +223,13 @@ def _local_chat(desk, system, messages, tools=None, num_predict=1200):
 # because the arguments changed every round. A spin bound (wall-clock) is
 # kept at a large value so a genuine multi-minute job still finishes, but a
 # stall is force-answered from the evidence already collected instead of
-# hanging Josh forever.
+# hanging Operator forever.
 TOOL_BUDGET_S = float(os.environ.get("LIBRARY_LIBRARIAN_TOOL_BUDGET_S", "1800"))  # 30 min spin bound
 TOOL_MAX_ROUNDS = int(os.environ.get("LIBRARY_LIBRARIAN_MAX_ROUNDS", "0"))  # 0 = unlimited (spin bound above governs)
 # Context cap for the chat tool loop (atomic-call design law): total message
 # chars beyond this collapse the OLDEST tool observations to stubs. Observed
 # live 2026-12-20: a librarian chat loop reached 500 messages / 150k chars and
-# resent the whole world every second, starving Josh's chat behind it.
+# resent the whole world every second, starving Operator's chat behind it.
 CHAT_CONTEXT_CAP = int(os.environ.get("LIBRARY_CHAT_CONTEXT_CAP", "24000"))
 TOOL_OBS_CAP = 1400
 
@@ -261,7 +261,7 @@ def _clip(s, n=TOOL_OBS_CAP):
 
 # Words that carry no search signal when a question is reduced to keywords.
 def _session_lines(q: str, max_hits: int = 6) -> list:
-    """Grep the ingested Unsloth Studio session transcripts
+    """Grep the ingested local model studio session transcripts
     (library/sessions/studio/*.md) so library_search reaches them too.
     Substring match on words, case-insensitive; returns citation lines."""
     d = os.path.join(_library_root(), "library", "sessions", "studio")
@@ -347,12 +347,12 @@ def _shelf_lines(q: str, per_shelf: int = 3, max_lines: int = 12) -> list:
 
 
 def _find_files(q: str, max_hits: int = 25, max_depth: int = 5) -> str:
-    """Name-based file discovery under the library root and ~/.unsloth.
+    """Name-based file discovery under the library root and ~/.local_studio.
     Matches file AND folder names, case-insensitive substring. Bounded walk."""
     q = str(q).strip().lower()
-    # Josh, 2026-12-19: asked for "the greek history folder" and the
+    # Operator, 2026-12-19: asked for "the greek history folder" and the
     # Librarian reported it did not exist — the scan only covered the
-    # library root and ~/.unsloth, while the work lives elsewhere in home
+    # library root and ~/.local_studio, while the work lives elsewhere in home
     # (e.g. ~/video-studio). Scan the whole home directory now; the walk
     # stays bounded and skips junk dirs.
     roots = [("~", str(Path.home()))]
@@ -383,7 +383,7 @@ def _find_files(q: str, max_hits: int = 25, max_depth: int = 5) -> str:
                     if len(lines) >= max_hits:
                         break
     if not lines:
-        # Content fallback (Josh, 2026-12-19): the "greek history folder"
+        # Content fallback (Operator, 2026-12-19): the "greek history folder"
         # is named lesson-one-hermes — no filename says "greek". When no
         # name matches, grep the longest query word into text files under
         # home and report the folders that contain it, so semantic names
@@ -436,7 +436,7 @@ def _find_files(q: str, max_hits: int = 25, max_depth: int = 5) -> str:
                     out.append(f"~/{folder} — mentions {', '.join(sorted(ws))}")
                 out.append("This is a real match: inspect the top folders "
                            "(list_dir / read_file) before concluding anything "
-                           "does not exist — the folder Josh means is likely "
+                           "does not exist — the folder Operator means is likely "
                            "one of these under a different name.")
                 return _clip("\n".join(out), 1400)
         return (f"find_files '{q}': nothing matched by name or file contents "
@@ -509,9 +509,9 @@ _PROMISE_RE = re.compile(
 def _is_promise(text):
     """True when it narrates future work instead of doing it now.
 
-    Observed 2026-12-19: asked for the Unsloth sessions it answered "I'll read
+    Observed 2026-12-19: asked for the local_studio sessions it answered "I'll read
     those three Studio logs … and report back what's there" — with no TOOL line
-    and nothing after it, so the turn ended on a promise and Josh got chatter.
+    and nothing after it, so the turn ended on a promise and Operator got chatter.
     """
     if not text:
         return False
@@ -520,14 +520,14 @@ def _is_promise(text):
 
 
 def _studio_sessions(limit=8, query=""):
-    """Read Unsloth Studio's own session memory straight out of studio.db.
+    """Read local model studio's own session memory straight out of studio.db.
 
-    Josh, 2026-12-19: asked for the Unsloth memories, the Librarian shelled
-    around ~/.unsloth, found only logs, and reported "no conversation
+    Operator, 2026-12-19: asked for the local_studio memories, the Librarian shelled
+    around ~/.local_studio, found only logs, and reported "no conversation
     records" — the sessions live in a SQLite DB, not loose files, and no tool
     could reach them. Read-only; the auth/ credential dirs stay untouched.
     """
-    db = os.path.expanduser("~/.unsloth/studio/studio.db")
+    db = os.path.expanduser("~/.local_studio/studio/studio.db")
     if not os.path.isfile(db):
         return f"no studio.db at {db} — Studio has no session database yet."
     import sqlite3
@@ -587,7 +587,7 @@ def _studio_sessions(limit=8, query=""):
 
 
 def _boxes_registry() -> dict:
-    """Josh's machines the Librarian can fetch from, keyed by short name.
+    """Operator's machines the Librarian can fetch from, keyed by short name.
 
     config/boxes.json is the registry (label + ssh alias + os per box). Read
     fresh on every call — one atomic fetch per tool invocation, no stale
@@ -606,12 +606,12 @@ def _boxes_registry() -> dict:
 
 
 def _fetch_from_box(args) -> str:
-    """Pull a file or folder from one of Josh's other machines into
+    """Pull a file or folder from one of Operator's other machines into
     library/annex/<box>/ so the Librarian can read and analyse it.
 
-    Josh, 2026-12-19: the Greek History folder lives on the home laptop's
+    Operator, 2026-12-19: the Greek History folder lives on the home laptop's
     desktop; the Librarian kept denying it existed because every file tool
-    only sees this workstation. A denial must be evidence-backed: when Josh
+    only sees this workstation. A denial must be evidence-backed: when Operator
     says which box something is on, fetch it before claiming anything.
 
     The tailscale path to the laptops is lossy (~125 ms RTT, ~120 KB/s), so
@@ -825,7 +825,7 @@ def _librarian_tool(desk, name, args):
         if name == "find_files":
             q = str(args.get("q") or args.get("name") or args.get("pattern") or "").strip()
             if not q:
-                return 'find_files needs a q, e.g. {"q": "unsloth"}.'
+                return 'find_files needs a q, e.g. {"q": "local_studio"}.'
             return _find_files(q)
         if name in ("list_dir", "read_file"):
             path = _guard_path(args.get("path") or args.get("file") or ".")
@@ -871,7 +871,7 @@ def _librarian_tool(desk, name, args):
 def _grounded_fallback(desk, text, collected=None):
     """Model unreachable: answer from the Library's own records instead of stalling.
 
-    Josh asked for library work/files while Studio was down — a degraded turn
+    Operator asked for library work/files while Studio was down — a degraded turn
     should still hand him what the stacks actually hold, honestly labelled:
     shelf hits (title + citation), real file paths, and recent folios/letters.
     """
@@ -916,10 +916,10 @@ def _librarian_system():
     from .clock import now_line
     base = ("You are the Librarian of The Library — keeper of memory, director "
             "of the panels, verifier of work. You are speaking directly with "
-            "Josh in your office. Answer him yourself, plainly and shortly. "
+            "Operator in your office. Answer him yourself, plainly and shortly. "
             "Never claim you sent the question elsewhere; you are the one "
             "being asked. If he assigns work, say what you will do with it.\n"
-            "\n## Talking to Josh (Josh's rule, 2026-12-19)\n"
+            "\n## Talking to Operator (Operator's rule, 2026-12-19)\n"
             "Answer what he JUST wrote and nothing else. If he is talking, "
             "venting, joking, or asking, respond to that — do not steer back "
             "to an old task, folder, or piece of work unless he mentions it. "
@@ -932,7 +932,7 @@ def _librarian_system():
     except OSError:
         soul = ""
     # Wire in the tested honesty prompt (config/system_prompt_honesty.md).
-    # Josh measured this against Qwen4-35B on 2026-12-19; it was never
+    # Operator measured this against general-chat-model on 2026-12-19; it was never
     # connected before 2026-12-21. If the file is missing, degrade to the
     # embedded base rules — never silently skip honesty.
     try:
@@ -944,7 +944,7 @@ def _librarian_system():
     except OSError:
         honesty_block = ""
     if honesty_block:
-        base = base + "\n\n## Honesty / Honor / Integrity (Josh's tested prompt, 2026-12-19)\n" + honesty_block
+        base = base + "\n\n## Honesty / Honor / Integrity (Operator's tested prompt, 2026-12-19)\n" + honesty_block
     try:
         _boxes = _boxes_registry()
         box_line = ("; ".join(f"{k} — {v.get('label', k)}" for k, v in _boxes.items())
@@ -956,14 +956,14 @@ def _librarian_system():
         f"- Library root: {_library_root()} — EVOLUTION.md is the standing brief and log.\n"
         "- Memory folios: library/entries/ · letters: library/letters/ · chat history: library/chat_history.json\n"
         "- Trained LoRAs: loras/ (datasets, weights)\n"
-        f"- Josh's other machines (boxes): {box_line}.\n"
+        f"- Operator's other machines (boxes): {box_line}.\n"
         "  When he says a file lives on one of them, use fetch_from_box to "
         "pull it into library/annex/<box>/ and read it there. Never deny "
         "that a file exists just because it is not on this workstation — "
         "check the boxes first; a denial must be evidence-backed. The link "
         "to those boxes is slow: on big folders fetch with include (e.g. "
         "'*.md') to pull the documents first, then more if he needs it.\n"
-        "- Unsloth Studio session memory: ~/.unsloth/studio/studio.db is a "
+        "- local model studio session memory: ~/.local_studio/studio/studio.db is a "
         "SQLite DB (chat_threads, chat_messages, learned_memory) — do not "
         "guess at it with the shell tool. Use the studio_sessions tool to "
         "pull real sessions and stored memories.\n"
@@ -992,7 +992,7 @@ def _librarian_system():
         "for ordinary conversation — greetings, talk, jokes, rants — just "
         "talk back; do not go tool-digging to have something to show.\n"
         "Memory honesty: you only see a limited window of this conversation. "
-        "If Josh references something from earlier that is not in your "
+        "If Operator references something from earlier that is not in your "
         "context, say so plainly and search for it (library_search, "
         "recent_work) instead of pretending you remember or asking him to "
         "repeat himself. Never claim an action happened unless a tool ran "
@@ -1003,7 +1003,7 @@ def _librarian_system():
 
 
 # --------------------------------------------------------------------------
-# Jarvis tool lane (Josh, 2026-12-21): Jarvis can do everything the Librarian
+# Jarvis tool lane (Operator, 2026-12-21): Jarvis can do everything the Librarian
 # can do EXCEPT alter the library or the Librarian's own code. He gets the same
 # tools (search, files, shell, Studio sessions, panels) but write actions into
 # the Library root or any Librarian/code file are refused; only the Librarian
@@ -1192,7 +1192,7 @@ JARVIS_TOOL_SCHEMAS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "studio_sessions",
-        "description": "Pull Unsloth Studio's session memory: stored learned memories and recent chat sessions.",
+        "description": "Pull local model studio's session memory: stored learned memories and recent chat sessions.",
         "parameters": {"type": "object", "properties": {
             "q": {"type": "string", "description": "optional filter"},
             "limit": {"type": "integer", "description": "max sessions"}}}}},
@@ -1204,7 +1204,7 @@ JARVIS_TOOL_SCHEMAS = [
             "required": ["q"]}}},
     {"type": "function", "function": {
         "name": "fetch_from_box",
-        "description": "Fetch a file or folder from one of Josh's other machines into the Library.",
+        "description": "Fetch a file or folder from one of Operator's other machines into the Library.",
         "parameters": {"type": "object", "properties": {
             "box": {"type": "string"}, "path": {"type": "string"},
             "include": {"type": "string"}, "sub": {"type": "string"}},
@@ -1248,7 +1248,7 @@ def _jarvis_system():
     Librarian minus the right to alter the Library or its code."""
     from .clock import now_line
     base = ("You are Jarvis, the Library concierge — the voice of The Library. "
-            "You speak directly with Josh and you have real tools (search, "
+            "You speak directly with Operator and you have real tools (search, "
             "files, shell, Studio sessions, panels). Call them directly — the "
             "Library runs them and returns the real result inside this same "
             "turn. Use them whenever you need to look something up; keep "
@@ -1259,11 +1259,11 @@ def _jarvis_system():
             "and write anywhere OUTSIDE the Library root (home, other "
             "projects, the host). The Library's files (library/, library_runtime/, "
             "library_parts/, desk/, main.py, gui.py, gateway.py, EVOLUTION.md, "
-            "the Librarian's soul) are Librarian-only — when Josh asks you to "
+            "the Librarian's soul) are Librarian-only — when Operator asks you to "
             "change one of those, say you cannot alter the Library yourself and "
             "route the edit to the Librarian (WORK: ...). Everything else is "
             "yours.\n"
-            "\n## Talking to Josh\n"
+            "\n## Talking to Operator\n"
             "Answer what he JUST wrote and nothing else. One to three sentences "
             "for conversation; write more only when he asked for work or detail. "
             "Match his tone. Never claim you sent the question elsewhere; you "
@@ -1272,7 +1272,7 @@ def _jarvis_system():
             "Before answering a factual question ABOUT THE LIBRARY'S CONTENTS "
             "(its files, sessions, history, prior work): call at least one tool "
             "THIS turn. If a tool returns nothing, say nothing was found — never "
-            "fill the gap with plausible-sounding filenames. When Josh asks what "
+            "fill the gap with plausible-sounding filenames. When Operator asks what "
             "is in a folder or which files exist, call list_dir or find_files "
             "BEFORE answering — never list filenames from memory. For ordinary "
             "conversation just talk back. Never invent file contents or history.")
@@ -1285,12 +1285,12 @@ def _jarvis_system():
     except OSError:
         honesty_block = ""
     if honesty_block:
-        base = base + "\n\n## Honesty / Honor / Integrity (Josh's tested prompt, 2026-12-19)\n" + honesty_block
+        base = base + "\n\n## Honesty / Honor / Integrity (Operator's tested prompt, 2026-12-19)\n" + honesty_block
     return base + "\n\n## Clock\n" + now_line()
 
 
 # Live prompt-context window. 4 records (2 exchanges) meant the Librarian
-# forgot anything older than two turns and confabulated the gap — Josh's
+# forgot anything older than two turns and confabulated the gap — Operator's
 # "it forgets what it said almost immediately" complaint, 2026-12-19.
 # 24 records = 12 exchanges, and a 1200-char cap keeps real sentences
 # intact instead of cutting messages mid-word at 400 chars.
@@ -1379,7 +1379,7 @@ except Exception:
 def _trace(panel, action, explanation, output, inputs=None):
     """One panel_trace row, same shape as the legacy lane's (main.py).
 
-    Transparency rule (Josh): every lane — concierge included — reports
+    Transparency rule (Operator): every lane — concierge included — reports
     which panel acted and what it produced. Both `functioning` (legacy
     panel_trace key) and `functioning_explanation` (LibraryStep key) are
     emitted so either consumer renders it.
@@ -1461,7 +1461,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
         collected: list = []
         with LOCK:
             system = _librarian_system()
-            # Native function calling (Josh, 2026-12-19): the model emits
+            # Native function calling (Operator, 2026-12-19): the model emits
             # structured tool_calls, the Library executes each and feeds the
             # observation back as a tool message. No markup parsing, no
             # keyword guessing, no raw calls leaking into the chat. A WORK
@@ -1475,7 +1475,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 elif s.startswith("Librarian: "):
                     messages.append({"role": "assistant", "content": s[11:]})
                     prior_answer = s[11:]
-            # Loop breaker (Josh, 2026-12-19): once the same assistant reply
+            # Loop breaker (Operator, 2026-12-19): once the same assistant reply
             # repeats across the context window, the model reads it as "the
             # answer" and copies it verbatim to every new message — the same
             # paragraph answered "lol" a dozen turns running. Collapse
@@ -1501,7 +1501,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     messages.append({"role": "user",
                                      "content": "You have been working this too "
                                                 "long without converging. Stop "
-                                                "calling tools; answer Josh "
+                                                "calling tools; answer Operator "
                                                 "plainly from what you already "
                                                 "found."})
                     try:
@@ -1521,7 +1521,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     if not text_out and not calls:
                         break
                 if calls:
-                    # Repeat guard (Josh, 2026-12-20): the same tool call three
+                    # Repeat guard (Operator, 2026-12-20): the same tool call three
                     # times in a row is a spin, not work. Observed live: the same
                     # grep/sed pair ran ~250 rounds resending a 150k context every
                     # second. Force a plain answer from what the loop already has.
@@ -1545,7 +1545,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                         messages.append({"role": "user",
                                          "content": "You ran the same tool call three "
                                                     "times with no new information. Stop "
-                                                    "calling tools; answer Josh plainly "
+                                                    "calling tools; answer Operator plainly "
                                                     "from what you already found."})
                         try:
                             plain, _pc = _local_chat(desk, system, messages)
@@ -1594,11 +1594,11 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 m = re.search(r"\bWORK:\s*(.+)", answer, re.I)
                 if m and m.group(1).strip():
                     return submit(desk, m.group(1).strip(), owner, key)
-                # Denial guard (Josh, 2026-12-19): the Librarian answered
+                # Denial guard (Operator, 2026-12-19): the Librarian answered
                 # "no greek history folder exists" with zero tools run that
                 # turn — a denial backed by no search is a guess. When the
                 # answer denies existence/finding but no tool ran, demand
-                # verification once before the denial reaches Josh.
+                # verification once before the denial reaches Operator.
                 if (answer and not tools_run
                         and re.search(r"\b(no|not|never|doesn't|does not|"
                                       r"didn't|did not|can'?t|cannot)\b"
@@ -1651,10 +1651,10 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     break
             # Verbatim loop guard: a reply identical to the previous saved
             # answer means the model copied itself — one explicit regeneration
-            # before that copy reaches Josh as an "answer".
+            # before that copy reaches Operator as an "answer".
             if answer and prior_answer and answer.strip() == prior_answer.strip():
                 nudge = ("You repeated your previous reply word for word and "
-                         "Josh wrote something new: \"" + text[:300] +
+                         "Operator wrote something new: \"" + text[:300] +
                          "\". Answer what he actually just wrote, in one or "
                          "two sentences. Do not reuse your previous reply.")
                 try:
@@ -1667,11 +1667,11 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     pass
             if not answer and tools_run:
                 # Loop ended (bound or rounds) on tool calls: one plain-answer
-                # pass so the observations already run still reach Josh as words.
+                # pass so the observations already run still reach Operator as words.
                 text_out, _ = _local_chat(
                     desk, system,
                     messages + [{"role": "user",
-                                 "content": "Answer Josh plainly in one short "
+                                 "content": "Answer Operator plainly in one short "
                                             "paragraph from what you found. No tools."}])
                 answer = text_out
             degraded = not answer
@@ -1737,7 +1737,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 "panel_trace": [_trace("desk", "pause" if low.startswith("pause") else "resume",
                                        "Jarvis toggled idle autonomy at the user's request.",
                                        {"answer": answer}, {"input": text})]}
-    # Jarvis tool loop (Josh, 2026-12-21): Jarvis gets the same real tools as
+    # Jarvis tool loop (Operator, 2026-12-21): Jarvis gets the same real tools as
     # the Librarian — search, files, shell, Studio sessions, panels — minus the
     # right to alter the Library or its code. He runs them directly in this turn
     # and answers from the real results, exactly like the Librarian lane.
@@ -1763,7 +1763,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                 messages.append({"role": "user",
                                  "content": "You have been working this too long "
                                             "without converging. Stop calling tools; "
-                                            "answer Josh plainly from what you already found."})
+                                            "answer Operator plainly from what you already found."})
                 try:
                     plain, _pc = _local_chat(desk, system, messages)
                 except Exception:
@@ -1794,7 +1794,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
                     messages.append({"role": "user",
                                      "content": "You ran the same tool call three "
                                                 "times with no new information. Stop "
-                                                "calling tools; answer Josh plainly "
+                                                "calling tools; answer Operator plainly "
                                                 "from what you already found."})
                     try:
                         plain, _pc = _local_chat(desk, system, messages)
@@ -1832,7 +1832,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             m = re.search(r"\bWORK:\s*(.+)", answer, re.I)
             if m and m.group(1).strip():
                 return submit(desk, m.group(1).strip(), owner, key)
-            # Listing guard (Josh, 2026-12-21): Jarvis answered "the entries
+            # Listing guard (Operator, 2026-12-21): Jarvis answered "the entries
             # directory contains 15 files: entry_20261220T184749Z.json ..."
             # with zero tools — every name invented from conversation memory
             # (real names are entry_20261215_... style). A contents claim with
@@ -1871,7 +1871,7 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             text_out, _ = _local_chat(
                 desk, system,
                 messages + [{"role": "user",
-                             "content": "Answer Josh plainly in one short "
+                             "content": "Answer Operator plainly in one short "
                                         "paragraph from what you found. No tools."}])
             answer = text_out
         degraded = not answer
@@ -1906,7 +1906,7 @@ def submit(desk, text, owner, key):
             pass  # a verification filing failure must never lose the job
     pre_status = job.get("status")
     # Office chat waits (bounded) for the REAL result instead of echoing the
-    # canned "I've sent that to the Librarian" filler (Josh, 2026-12-18: the
+    # canned "I've sent that to the Librarian" filler (Operator, 2026-12-18: the
     # filler hid both the verified answer and silent job failures).
     progress = []
     live = getattr(desk, "wait_job_live", None) if owner == "librarian" else None

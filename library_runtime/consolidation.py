@@ -1,4 +1,4 @@
-"""A7 — Nightly consolidation: what the library did while Josh slept.
+"""A7 — Nightly consolidation: what the library did while Operator slept.
 
 A scheduled pass the heartbeat tend run triggers on the first beat at or
 after ``LIBRARY_CONSOLIDATION_HOUR`` (default 23, local — one hour after
@@ -23,7 +23,7 @@ the daily letter composes at 22):
 
 The night's report is written to ``library/consolidation/<day>.md`` (the
 archive) and filed as its own folio in ``library/entries/`` so it lands
-on the day-books, the conversations shelf and the reading area — Josh
+on the day-books, the conversations shelf and the reading area — Operator
 can read what the library did while he slept.
 
 Scheduling (``tend``, called by the heartbeat every beat): run on the

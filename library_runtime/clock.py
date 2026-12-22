@@ -1,6 +1,6 @@
 """Grounded clock — the brain never guesses the time.
 
-Josh (2026-12-14): Hermes agents get the time wrong often, and the
+Operator (2026-12-14): Hermes agents get the time wrong often, and the
 Librarian must not. The host clock is authoritative (America/Chicago,
 NTP-synced); models have no sense of it and will confabulate one from
 training priors. The rule: every prompt lane that reaches a model gets

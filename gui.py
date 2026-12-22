@@ -68,7 +68,7 @@ _NO_STORE = {"Cache-Control": "no-store, no-cache, must-revalidate"}
 def _page(name):
     """Serve a desk HTML page with no-store headers and mtime-versioned asset
     references, so a laptop browser can never show a stale layout again
-    (Josh, 2026-12-21: repeated 'nothing changed' complaints traced to cached
+    (Operator, 2026-12-21: repeated 'nothing changed' complaints traced to cached
     assets and cached HTML)."""
     text = (Path(BASE) / "desk" / name).read_text(encoding="utf-8")
     desk = Path(BASE) / "desk"

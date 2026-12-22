@@ -7,7 +7,7 @@ records in the tier index (one human-readable digest plus one record per
 step, all tagged with the folio id as route_id), so request routes feed the
 tiered memory system: "the folio gets stored as the full route of that
 request, then broken down into human-readable folios and compiled
-(daily/weekly)" — Josh's redesign brief, 2026-12-19.
+(daily/weekly)" — Operator's redesign brief, 2026-12-19.
 
 Idempotent: a folio whose route_id is already in the tier index is skipped,
 so the nightly consolidation pass, forced runs, and direct orchestrator

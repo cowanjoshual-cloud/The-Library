@@ -42,7 +42,7 @@ class Desk:
         base = Path(lib.memory.storage_dir)
         self.store = JobStore(str(base / "jobs.json"))
         self.pause_file = base / "idle.paused"
-        # Fresh-install gate (Josh, 2026-12-15): a Library nobody has ever
+        # Fresh-install gate (Operator, 2026-12-15): a Library nobody has ever
         # accessed must not generate work or memory for itself. The marker
         # is touched on first real access (any GUI/API request except
         # /api/health, any chat/work submission — see note_access callers);
@@ -56,7 +56,7 @@ class Desk:
         self.stopping = False
         self.interval = _env_float("LIBRARY_IDLE_SECONDS", 300)
         self.next_idle = time.time() + self.interval
-        # Expeditions (Josh, 2026-12-18): the Librarian's own goal engine runs
+        # Expeditions (Operator, 2026-12-18): the Librarian's own goal engine runs
         # bounded cycles on the worker when it would otherwise be idle — fleet
         # sweep, agent interviews, project registry, step dispatch. Same pause
         # switch as idle work (idle.paused) and the same access gate.
@@ -114,7 +114,7 @@ class Desk:
     def _run_expedition(self):
         """One bounded expedition cycle on the worker (daemon thread + join cap,
         the idle brain-loop pattern): a stalled lane can delay the narrative but
-        never holds the worker. Real movement files a letter to Josh."""
+        never holds the worker. Real movement files a letter to Operator."""
         from . import expedition
         self.phase = "Expedition · fleet sweep and project work"
         try:
@@ -141,7 +141,7 @@ class Desk:
                 from . import mailbox_tidy
                 if mailbox_tidy.expedition_letter_due():
                     from .letters import create
-                    create("Librarian", "Josh", letter,
+                    create("Librarian", "Operator", letter,
                            subject=(f"Expedition: {moved.get('projects', 0)} projects, "
                                    f"{moved.get('steps_done', 0)} steps done"),
                            letter_type="note")
@@ -256,9 +256,9 @@ class Desk:
     def _mailbox_reply_job(self, jobs):
         """Enqueue ONE grouped-reply job when letters wait on the Librarian.
 
-        Operator patch 2026-12-14 (Josh: "it doesn't look like the librarian
+        Operator patch 2026-12-14 (Operator: "it doesn't look like the librarian
         is ever responding to the letters"): letters.create() only saved the
-        folio — nothing woke the Librarian, so Josh's letters sat unanswered
+        folio — nothing woke the Librarian, so Operator's letters sat unanswered
         indefinitely. Now, unanswered letters addressed to the Librarian
         (from someone else, unread or read, never replied to) enqueue one
         jarvis-owned job carrying trusted reply IDs for direct mailbox composition. Deduped three ways: a queued/working
@@ -363,7 +363,7 @@ class Desk:
                 self.cv.wait(2)
                 return True
             job = self.select()
-            # Expeditions (Josh, 2026-12-18): the goal engine preempts audits and
+            # Expeditions (Operator, 2026-12-18): the goal engine preempts audits and
             # idle-initiative creation when due — user jobs still outrank it
             # (select returns them first), and idle resumes right after a cycle
             # because next_idle is untouched while suppressed. The cycle itself
@@ -380,7 +380,7 @@ class Desk:
         if audit:
             audits.run(self)
             return True
-        from .unsloth import ready
+        from .local_studio import ready
         try:
             available, provider = ready()
         except Exception as exc:  # ready() should not raise; belt and braces

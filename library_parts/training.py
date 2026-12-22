@@ -12,7 +12,7 @@ class Training:
         self, topic: str, jsonl_path: str, base_model: str
     ) -> str:
         """
-        Generates a ready-to-run Python training script using unsloth
+        Generates a ready-to-run Python training script using local_studio
         (with trl SFTTrainer fallback). This script can be run directly:
             python loras/train_lora_{topic}.py
         """
@@ -27,7 +27,7 @@ Topic: {topic}
 Generated: {datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
 
 Usage:
-    pip install unsloth trl transformers datasets peft bitsandbytes
+    pip install local_studio trl transformers datasets peft bitsandbytes
     python {os.path.basename(path)}
 
 This script trains a LoRA adapter on The Library\'s distilled memory dataset.
@@ -98,10 +98,10 @@ dataset = raw_dataset.map(format_chatml, remove_columns=["messages", "metadata"]
 print(f"[LoRA Trainer] Dataset formatted.")
 
 # ------------------------------------------------------------------
-# Try unsloth first; fall back to standard transformers + peft
+# Try local_studio first; fall back to standard transformers + peft
 # ------------------------------------------------------------------
 try:
-    from unsloth import FastLanguageModel
+    from local_studio import FastLanguageModel
     import torch
 
     model, tokenizer = FastLanguageModel.from_pretrained(
@@ -119,7 +119,7 @@ try:
         lora_dropout=lora_params["lora_dropout"],
         bias=lora_params["bias"],
         use_rslora=lora_params.get("use_rslora", True),
-        use_gradient_checkpointing="unsloth",
+        use_gradient_checkpointing="local_studio",
         random_state=42,
     )
 
@@ -149,7 +149,7 @@ try:
         ),
     )
 
-    print("[LoRA Trainer] Starting unsloth training...")
+    print("[LoRA Trainer] Starting local_studio training...")
     trainer.train()
     model.save_pretrained(ADAPTER_OUTPUT)
     tokenizer.save_pretrained(ADAPTER_OUTPUT)
@@ -157,7 +157,7 @@ try:
 
 except ImportError:
     # ---- Standard transformers + peft fallback ----
-    print("[LoRA Trainer] unsloth not available, falling back to transformers + peft...")
+    print("[LoRA Trainer] local_studio not available, falling back to transformers + peft...")
 
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer, TrainingArguments, Trainer

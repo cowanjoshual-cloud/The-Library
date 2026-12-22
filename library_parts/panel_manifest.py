@@ -14,7 +14,7 @@ panel contract:
   ``enforce_scope`` is set, or recorded as a deviation when it is not.
 - The orchestrator (L2) reads manifests to route requests and assign models.
 
-Josh's design law (2026-12-19): panels are stand-alone "mini agents" that
+Operator's design law (2026-12-19): panels are stand-alone "mini agents" that
 can only do that panel's specific task; built-ins are enforced, user-made
 (hot/custom) panels are observe-only so modularity never straitjackets the
 operator. Scope is a task boundary, independent of filesystem openness

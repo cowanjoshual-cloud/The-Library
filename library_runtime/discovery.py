@@ -43,7 +43,7 @@ def peers():
 
 
 def scan():
-    # Ollama removed 2026-12-19 (Josh): gone from the host, no local scan.
+    # Ollama removed 2026-12-19 (Operator): gone from the host, no local scan.
     loaders = {"google": google, "openrouter": lambda: routed("openrouter"),
                "nous": lambda: routed("nous"), "mesh": peers}
     for name in ("groq", "cerebras", "mistral", "ollama-cloud"):

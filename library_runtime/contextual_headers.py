@@ -1,6 +1,6 @@
 """Contextual retrieval headers: session anchors prepended before embedding.
 
-Queue item 8b (Josh, 2026-12-13): LLM-generated 1-2 sentence anchors that
+Queue item 8b (Operator, 2026-12-13): LLM-generated 1-2 sentence anchors that
 situate a chunk/folio/claim in its originating session/document, prepended
 to the text *before embedding* (never to the evidence returned to the
 model), so dense retrieval matches on session context, not just chunk words.
@@ -8,7 +8,7 @@ model), so dense retrieval matches on session context, not just chunk words.
 Rules that shape this module:
 - The header is an embedding-side prefix only. Source text, folios, ledger
   records, and DocumentRAG rows are never mutated; the header rides along
-  as a ``contextual_header`` annotation so Josh/Jarvis can see exactly what
+  as a ``contextual_header`` annotation so Operator/Jarvis can see exactly what
   was embedded (transparency rule).
 - Generation is cached by (kind, source id, text hash) in
   ``library/contextual_headers.json`` (or ``LIBRARY_CONTEXTUAL_HEADERS_FILE``).

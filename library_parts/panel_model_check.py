@@ -1,10 +1,10 @@
-"""R2 — the Librarian model-check panel (Josh, 2026-12-17).
+"""R2 — the Librarian model-check panel (Operator, 2026-12-17).
 
 A panel that activates on a library error or once daily, re-checks which
 models are actually available (local, Google free tier, OpenRouter/Nvidia
 rotation), and assigns them per role. The catalog audit (``Catalog.audit`` ->
 ``assignments.assign``) is the existing mechanism; this panel is its visible
-surface: Josh can open it to see the live inventory and the current per-role
+surface: Operator can open it to see the live inventory and the current per-role
 assignments, and force a re-check on demand.
 
 Actions:

@@ -1,5 +1,5 @@
 {
-  "$comment": "Josh's machines the Librarian can fetch from (fetch_from_box). The ssh alias must resolve from the machine running the Library (ssh config on P920). Never put credentials here.",
+  "$comment": "Operator's machines the Librarian can fetch from (fetch_from_box). The ssh alias must resolve from the machine running the Library (ssh config on primary-node). Never put credentials here.",
   "boxes": {
     "home": {
       "label": "Home laptop (Windows)",

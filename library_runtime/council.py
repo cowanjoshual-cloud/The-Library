@@ -1,13 +1,13 @@
 """Council room — one room, everyone talks at once.
 
-L5 (REDESIGN_2026-12-19.md): Josh opens the room and speaks to the Librarian,
+L5 (REDESIGN_2026-12-19.md): Operator opens the room and speaks to the Librarian,
 Jarvis/concierge, and seated panel agents at the same time. Native, not
 bolted: members answer on their own lanes (concierge local lanes for the
 natives, real panel.execute for seated panels), hear each other between
 rounds, and the whole sitting is filed through the L3 write-first route
 protocol and the L4 tiered-memory seam.
 
-Thorough, not fast: no cap on members or rounds (Josh's design law), but
+Thorough, not fast: no cap on members or rounds (Operator's design law), but
 thorough LOOP DETECTION — an utterance that near-duplicates another member's
 recent line is marked "aligned" instead of echoed, and a round where every
 member is aligned ends the sitting early. Honest degradation: a member whose
@@ -100,7 +100,7 @@ DEFAULT_MEMBERS = [
 
 
 def seatable_panels(lib) -> List[Dict[str, str]]:
-    """Panel agents Josh can seat in the room (id + title from the registry)."""
+    """Panel agents Operator can seat in the room (id + title from the registry)."""
     try:
         out = []
         registry = getattr(lib, "panel_registry", None)
@@ -175,7 +175,7 @@ def _speak(member: Dict[str, Any], desk, prompt: str, context: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Loop detection — thorough, per Josh's design law: no action caps, but a
+# Loop detection — thorough, per Operator's design law: no action caps, but a
 # near-duplicate utterance is "aligned", not echoed, and an all-aligned round
 # ends the sitting.
 # --------------------------------------------------------------------------

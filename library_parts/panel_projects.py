@@ -1,8 +1,8 @@
-"""Josh-directed (2026-12-20) — Projects Panel.
+"""Operator-directed (2026-12-20) — Projects Panel.
 
 The visible answer to "can you tell me if the library has a projects list
 its working on?": long-form work the Library is carrying, each project
-broken into steps, with done/in-progress status per project — so Josh can
+broken into steps, with done/in-progress status per project — so Operator can
 see at a glance what work has been done and what is in progress.
 
 Reads the expedition registry (library/expedition/state.json, the same

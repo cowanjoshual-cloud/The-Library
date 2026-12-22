@@ -1,4 +1,4 @@
-// Keep every chat view pinned to the newest message (Josh, 2026-12-20:
+// Keep every chat view pinned to the newest message (Operator, 2026-12-20:
 // replies arrived off-screen and the composer had to be hunted for).
 (() => {
   const SEL = ".messages,.con-log,#librarianMessages,#chatMessages,#libWorkshopLog,.chat-messages";

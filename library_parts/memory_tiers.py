@@ -1,7 +1,7 @@
 """
 memory_tiers.py — Tiered memory layer (Redesign Lane L4, 2026-12-19).
 
-Josh's design (REDESIGN_2026-12-19.md): memory is tiered across the library
+Operator's design (REDESIGN_2026-12-19.md): memory is tiered across the library
 and its two agent programs —
 
   * library    — shared house memory: everyone sees it (panels, both agents,

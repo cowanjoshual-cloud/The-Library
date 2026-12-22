@@ -13,7 +13,7 @@ class LibrarianPanel(BasePanel):
     Autonomous memory consolidation, thematic synthesis into library/knowledge/,
     and LoRA dataset preparation.
     """
-    # REDESIGN L1: the Librarian is Josh's stand-alone agent with full access
+    # REDESIGN L1: the Librarian is Operator's stand-alone agent with full access
     # (computer, internet, library tools) — unrestricted scope by design.
     MANIFEST = PanelManifest(
         panel_id="librarian",

@@ -571,3 +571,166 @@ body {
   gap: 10px;
   margin-top: 10px;
 }
+
+/* Mobile Visibility Utilities */
+.mobile-only {
+  display: none !important;
+}
+
+.desktop-only {
+  display: inline-flex !important;
+}
+
+.hub-mem-badge {
+  background: rgba(212, 175, 55, 0.25);
+  color: var(--gold);
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 0.7rem;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+/* Mobile Drawer Overlay and Sheet */
+.hub-drawer-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 7, 12, 0.75);
+  backdrop-filter: blur(6px);
+  z-index: 550;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.hub-drawer-top {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg);
+}
+
+.hub-drawer-drag-pill {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.hub-drawer-title {
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  color: var(--gold);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.hub-drawer-close {
+  background: transparent;
+  color: var(--text-muted);
+  border: none;
+  font-size: 1.1rem;
+  padding: 4px 8px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.hub-drawer-close:hover {
+  color: var(--text-main);
+  background: var(--bg-subtle);
+}
+
+/* Responsive Breakpoint: Phone and Tablet Ergonomics */
+@media (max-width: 960px) {
+  .mobile-only {
+    display: inline-flex !important;
+  }
+
+  .desktop-only {
+    display: none !important;
+  }
+
+  .hub-header {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .hub-brand-title {
+    font-size: 1.05rem;
+  }
+
+  .hub-net-pill {
+    padding: 3px 8px;
+    font-size: 0.7rem;
+  }
+
+  .hub-main {
+    grid-template-columns: 1fr;
+    min-height: calc(100vh - 58px);
+  }
+
+  .hub-chat-col {
+    height: calc(100vh - 58px);
+    border-right: none;
+  }
+
+  .hub-chat-head {
+    padding: 8px 14px;
+  }
+
+  .hub-input-bar {
+    padding: 10px 14px;
+  }
+
+  /* Off-Canvas Memory Drawer Sheet */
+  .hub-drawer-backdrop {
+    display: block;
+  }
+
+  .hub-drawer-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .hub-drawer-top {
+    display: flex;
+    position: relative;
+    padding-top: 18px;
+  }
+
+  .hub-memory-col {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: auto;
+    max-height: 80vh;
+    border-radius: 18px 18px 0 0;
+    border-left: none;
+    border-top: 1px solid var(--gold);
+    box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.85);
+    z-index: 600;
+    transform: translateY(105%);
+    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .hub-memory-col.open {
+    transform: translateY(0);
+  }
+
+  .hub-tab-content {
+    max-height: calc(80vh - 95px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+

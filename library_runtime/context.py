@@ -7,7 +7,7 @@ def compact(value, size):
 
 
 def panel_brief(lib, entry, role, task, prior=""):
-    """Scoped brief for one panel step (atomic-call design law, Josh 2026-12-20):
+    """Scoped brief for one panel step (atomic-call design law, Operator 2026-12-20):
     the task, the goal it serves, host context, and only the memory claims that
     match the task. No core block, no soul state, no document excerpts, no
     evidence tail — a panel step sees exactly what its step needs. `prior`

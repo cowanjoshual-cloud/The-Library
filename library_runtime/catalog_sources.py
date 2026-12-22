@@ -47,7 +47,7 @@ def routed(provider):
 
 
 def _mark_rotation(rows, items):
-    """R2 (Josh, 2026-12-17): Josh's Nvidia rotation family from
+    """R2 (Operator, 2026-12-17): Operator's Nvidia rotation family from
     config/models.json must be visible in the catalog even when a member is
     not a free route (paid members) or absent from OpenRouter. Free members
     keep their candidate state and gain `rotating`; the Librarian's
@@ -127,7 +127,7 @@ def _section_free(section):
 
 
 def rotation_ids():
-    """Josh's Nvidia rotation family (config/models.json nvidia_rotating),
+    """Operator's Nvidia rotation family (config/models.json nvidia_rotating),
     read live. Empty list when the config is missing or malformed — the
     catalog then behaves exactly as before."""
     try:
@@ -161,7 +161,7 @@ def google():
 
 
 def local():
-    """Removed 2026-12-19 (Josh): Ollama is gone from the host. Kept as a
+    """Removed 2026-12-19 (Operator): Ollama is gone from the host. Kept as a
     seam for catalog callers; always empty."""
     return []
 

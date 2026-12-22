@@ -576,7 +576,7 @@ $("#letterSend").onclick = async () => {
   const body = $("#letterText").value.trim();
   if (!body) return;
   try {
-    await postJSON("/api/letters/send", { body, sender: "Josh", to: "Librarian" });
+    await postJSON("/api/letters/send", { body, sender: "Operator", to: "Librarian" });
     $("#letterText").value = "";
     SceneFX.chime(); // the letter is sealed and sent
     loadLetters();

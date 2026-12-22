@@ -1,4 +1,4 @@
-"""Fleet discovery and agent conversation (Josh, 2026-12-18: the Library must
+"""Fleet discovery and agent conversation (Operator, 2026-12-18: the Library must
 look through the computer and the tailscale network on its own, discover the
 various Hermes agents, and talk to them).
 
@@ -45,13 +45,13 @@ def hermes_home() -> Path:
 
     Env override wins; otherwise the first candidate directory that actually
     holds a .env or config.yaml (HOME may point at a sandbox home without a
-    hermes install — e.g. the Unsloth Studio shell)."""
+    hermes install — e.g. the local model studio shell)."""
     candidates = []
     env = os.getenv("LIBRARY_HERMES_HOME") or os.getenv("HERMES_HOME")
     if env:
         candidates.append(Path(env))
     candidates.append(Path(os.path.expanduser("~/.hermes")))
-    candidates.append(Path("/home/josh/.hermes"))
+    candidates.append(Path("/home/operator/.hermes"))
     for cand in candidates:
         if (cand / ".env").is_file() or (cand / "config.yaml").is_file():
             return cand
@@ -204,7 +204,7 @@ def _machine_id() -> str:
     if env:
         candidates.append(Path(env) / "machine-id")
     candidates.append(Path("~/.hermes/machine-id").expanduser())
-    candidates.append(Path("/home/josh/.hermes/machine-id"))
+    candidates.append(Path("/home/operator/.hermes/machine-id"))
     for p in candidates:
         if p.is_file():
             try:

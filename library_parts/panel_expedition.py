@@ -1,14 +1,14 @@
 """Expedition panel — the visible surface of the Librarian's own goal engine.
 
-Josh (2026-12-18): the Library must look through the computer and the tailscale
+Operator (2026-12-18): the Library must look through the computer and the tailscale
 network on its own, discover the Hermes agents, talk to them, build a massive
 project list broken into steps, and assign the work to models and agents.
 The Desk worker runs bounded expedition cycles when otherwise idle
-(queue.py); this panel is what Josh can see and trigger by hand:
+(queue.py); this panel is what Operator can see and trigger by hand:
 
 - status    registry stats + fleet summary + recent cycle log (fast)
 - fleet     force a fresh sweep of this machine + the tailscale network
-- seed      build projects from real material now (backlog, weaknesses, Josh)
+- seed      build projects from real material now (backlog, weaknesses, Operator)
 - ideas     interview the online agents for project ideas now (bounded)
 - decompose give the first step-less project its steps (model, template fallback)
 - advance   execute up to `max_steps` pending steps now (bounded)

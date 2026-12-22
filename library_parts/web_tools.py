@@ -16,7 +16,7 @@ def _ssrf_blocked(url: str) -> bool:
 
     Web/research panels fetch model-chosen URLs; loopback/private targets
     would let a fetched page (or a prompt-injected instruction) reach local
-    services such as Unsloth, Ollama, or the mesh room. Localhost access
+    services such as local_studio, Ollama, or the mesh room. Localhost access
     stays available to the systems/terminal panels, and callers may pass
     ``allow_local=true`` explicitly. DNS failure is not blocked here: the
     fetch itself will fail honestly.

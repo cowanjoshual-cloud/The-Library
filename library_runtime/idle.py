@@ -197,10 +197,10 @@ def agenda(lib, previous):
     if last_idle and (time.time() - last_idle) < _IDLE_RATE_LIMIT_S:
         return ""
 
-    # F9 (Josh, 2026-12-18): the librarian is not supposed to have rules. No
-    # fixed topic rotation — she gets the library's real weak spots and Josh's
+    # F9 (Operator, 2026-12-18): the librarian is not supposed to have rules. No
+    # fixed topic rotation — she gets the library's real weak spots and Operator's
     # recent concerns and chooses what to genuinely improve. The floor is a
-    # Josh Brief she can leave on disk; outcome-based backoff (in the queue)
+    # Operator Brief she can leave on disk; outcome-based backoff (in the queue)
     # keeps a nothing-useful run from spinning.
     material = _real_material(lib)
     if not material:
@@ -213,9 +213,9 @@ def agenda(lib, previous):
         if msgs else "none recorded today"
 
     return (f"Idle initiative {date.today()}. The library's weak spots right now:\n{weaknesses}\n"
-            f"Josh's recent concerns: {operator_s}\n"
+            f"Operator's recent concerns: {operator_s}\n"
             f"Choose the most important weak spot you can genuinely improve and verify today. "
-            f"Leave your work on disk. Your floor deliverable is a Josh Brief summarizing what you "
+            f"Leave your work on disk. Your floor deliverable is a Operator Brief summarizing what you "
             f"found or fixed — file it under library/idle_artifacts/. If you only explored, you "
             f"produced nothing.")
 
@@ -223,7 +223,7 @@ def agenda(lib, previous):
 # --------------------------------------------------------------------------
 # F8 (2026-12-18): idle jobs must leave a TANGIBLE ARTIFACT on disk.
 #
-# Diagnosis (Josh: "is it just programmed for bullshit busy work?"): the 2026-12-18
+# Diagnosis (Operator: "is it just programmed for bullshit busy work?"): the 2026-12-18
 # idle jobs were model-driven exploration — 61 steps of re-reading EVOLUTION.md,
 # 4 failed / 3 "done" jobs that re-ran the same evaluation or found one paper.
 # Nothing was written, nothing was committed, nothing was researched onto disk.
@@ -277,7 +277,7 @@ def _norm(s) -> str:
     return re.sub(r"\s+", " ", str(s)).strip()
 
 
-_BRIEF_VOLATILE = re.compile(r"^(# Josh Brief|Today so far:)", re.I)
+_BRIEF_VOLATILE = re.compile(r"^(# Operator Brief|Today so far:)", re.I)
 
 
 def _brief_key(text: str) -> str:
@@ -286,7 +286,7 @@ def _brief_key(text: str) -> str:
     Whole-file comparison never matched because the "Today so far" tally line
     changes every run — four briefs with identical content landed 09:08-09:27
     on 2026-12-18. Volatile lines (title/date, daily tally) are excluded; what
-    counts is weak spots, Josh's concerns, and the recommended action."""
+    counts is weak spots, Operator's concerns, and the recommended action."""
     keep = [ln.strip() for ln in str(text).splitlines()
             if ln.strip() and not _BRIEF_VOLATILE.match(ln.strip())]
     return _norm(" ".join(keep))
@@ -396,9 +396,9 @@ def collect_weaknesses(lib, root: str, previous_idle_text: str = "") -> str:
 
 
 def _produce_brief(root: str, lib) -> str | None:
-    """F9 floor artifact: a Josh Brief — real, readable, useful.
+    """F9 floor artifact: a Operator Brief — real, readable, useful.
 
-    Compiles today's job tally, the latest weak-spot signal, and Josh's recent
+    Compiles today's job tally, the latest weak-spot signal, and Operator's recent
     concerns into one page he can actually read, plus one recommended action.
     Skips writing when the brief would be identical to the last one (no new
     material) so it never becomes artifact-for-artifact's-sake.
@@ -431,7 +431,7 @@ def _produce_brief(root: str, lib) -> str | None:
     msgs = _operator_messages(root)[-3:]
     operator_s = "\n".join(f"- \"{' '.join(t.split())[:120]}\"" for _, t in msgs) \
         if msgs else "(none recorded today)"
-    # No-delta rotation note for the brief too (Josh reads it).
+    # No-delta rotation note for the brief too (Operator reads it).
     try:
         jpath_b = os.path.join(root, "library", "jobs.json")
         _jobs = json.load(open(jpath_b, encoding="utf-8")).get("jobs", {})
@@ -445,10 +445,10 @@ def _produce_brief(root: str, lib) -> str | None:
         pass
     first_weak = weaknesses.splitlines()[0] if weaknesses != "nothing measured weak yet" \
         else "Keep tending; no weak spot measured yet."
-    body = (f"# Josh Brief — {today}\n\n"
+    body = (f"# Operator Brief — {today}\n\n"
             f"Today so far: {done} job(s) done, {failed} failed.\n\n"
             f"## Weak spots\n\n{weaknesses}\n\n"
-            f"## What Josh recently cared about\n\n{operator_s}\n\n"
+            f"## What Operator recently cared about\n\n{operator_s}\n\n"
             f"## Recommended next action\n\n{first_weak}\n")
     if notable:
         body += "\n## Notable finished work\n\n" + "\n".join(f"- {n}" for n in notable[:3]) + "\n"

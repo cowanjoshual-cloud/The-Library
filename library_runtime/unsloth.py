@@ -1,6 +1,6 @@
 """Follow Studio across worker restarts. Never start a model, change quant, or reconfigure Studio.
 
-Follow-loaded (Josh, 2026-12-15): the Librarian points at Unsloth Studio
+Follow-loaded (Operator, 2026-12-15): the Librarian points at local model studio
 regardless of which model is loaded there. Studio itself ignores unknown
 model names and serves the loaded model, so readiness is simply "Studio
 has a model loaded" — no pinned LIBRARY_LIBRARIAN_MODEL / LIBRARY_QUANT
@@ -12,13 +12,13 @@ from urllib.request import urlopen
 
 
 def ready():
-    if os.getenv("LIBRARY_UNSLOTH") != "1":
+    if os.getenv("LIBRARY_local_studio") != "1":
         return True, "Configured provider"
     # Env reads stay inside the guarded block: a missing variable must
     # report "waiting", never raise and kill the Desk worker thread.
     base = (os.getenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL") or "").rstrip("/").removesuffix("/v1")
     if not base:
-        return False, "Waiting for Unsloth configuration (LIBRARY_OPENAI_COMPATIBLE_BASE_URL)"
+        return False, "Waiting for local_studio configuration (LIBRARY_OPENAI_COMPATIBLE_BASE_URL)"
     try:
         with urlopen(base + "/api/inference/status", timeout=2) as response:
             snapshot = json.load(response)
@@ -30,9 +30,9 @@ def ready():
             # so the Librarian waits — paused, not failed — until a chat
             # model is loaded again. (Broker media leases pause the queue
             # earlier; this covers a model loaded directly in Studio.)
-            return False, f"Waiting for a chat model in Unsloth (generation model loaded: {loaded[0] if loaded else '?'})"
+            return False, f"Waiting for a chat model in local_studio (generation model loaded: {loaded[0] if loaded else '?'})"
         if not loaded:
-            return False, "Waiting for Unsloth to load a model"
-        return True, f"Unsloth · {loaded[0]} · {snapshot.get('gguf_variant', '')}"
+            return False, "Waiting for local_studio to load a model"
+        return True, f"local_studio · {loaded[0]} · {snapshot.get('gguf_variant', '')}"
     except (OSError, TypeError, ValueError) as exc:
-        return False, f"Waiting for Unsloth · {type(exc).__name__}"
+        return False, f"Waiting for local_studio · {type(exc).__name__}"

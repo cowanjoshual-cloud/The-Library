@@ -24,7 +24,7 @@ def create(lib):
 
     @asynccontextmanager
     async def lifetime(app):
-        from .unsloth import ready
+        from .local_studio import ready
         _, desk.provider = await asyncio.to_thread(ready)
         desk.start()
         task = None
@@ -55,7 +55,7 @@ def create(lib):
     # event loop with a synchronous probe. Set before any request can arrive.
     lib.desk = desk
     class NoCacheStaticFiles(StaticFiles):
-        # Desk JS/CSS/HTML always fresh (Josh, 2026-12-20: after a fix landed on
+        # Desk JS/CSS/HTML always fresh (Operator, 2026-12-20: after a fix landed on
         # the laptop the page looked identical — Chrome had cached the old files).
         def file_response(self, full_path, stat_result, scope, status_code=200):
             response = super().file_response(full_path, stat_result, scope, status_code)
@@ -487,7 +487,7 @@ def create(lib):
         if not body:
             return JSONResponse({"error": "A letter needs a body."}, 400)
         letter = create(
-            sender=str(data.get("sender") or data.get("from") or "Josh"),
+            sender=str(data.get("sender") or data.get("from") or "Operator"),
             to=str(data.get("to") or "Librarian"),
             body=body,
             subject=str(data.get("subject") or ""),

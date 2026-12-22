@@ -1,6 +1,6 @@
 """Tier-1 core block: slot-addressable always-in-context state (<800 tokens).
 
-Queue item 8b (Josh, 2026-12-13): a structured, always-in-context block with
+Queue item 8b (Operator, 2026-12-13): a structured, always-in-context block with
 ``claim_key`` slots, updated in place. Soul identity + the working-state
 snapshot + the compact request context (``Notebook.enter``) already fill this
 lane; this module makes that lane *slot-addressable* — every piece of state

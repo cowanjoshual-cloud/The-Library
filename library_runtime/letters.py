@@ -71,7 +71,7 @@ def create(
 ) -> Dict[str, Any]:
     """Create one letter folio (JSON + Markdown) and return it.
 
-    Reply linking (operator patch 2026-12-14, Josh's rule): a reply sent
+    Reply linking (operator patch 2026-12-14, Operator's rule): a reply sent
     with only a thread_id (the desk reply form) is linked to the newest
     letter in that thread from the other side, and that parent is marked
     replied by this letter. An explicit reply_to is honored as given
@@ -251,7 +251,7 @@ def mark_replied(letter_ids: List[str], reply_id: str) -> int:
 def archive(ids: Optional[List[str]] = None, all_stale: bool = False) -> Dict[str, Any]:
     """Archive explicit ids, or every letter past the age threshold.
 
-    Thread rule (operator patch 2026-12-14, Josh's request): archiving ANY
+    Thread rule (operator patch 2026-12-14, Operator's request): archiving ANY
     letter archives its WHOLE thread — one Archive click on a reply puts
     the originals it answers away too. Explicit ids still work; they are
     expanded to their thread groups first.
@@ -396,7 +396,7 @@ def compose_group_reply(
     """ONE Librarian reply covering a chosen set of letters.
 
     Which letters the reply covers is the caller's choice, never the
-    library's rule (Josh, 2026-12-13 — the Librarian makes the rules,
+    library's rule (Operator, 2026-12-13 — the Librarian makes the rules,
     not the library):
     - `letter_ids`  reply covers exactly those letters;
     - `thread_id`   reply covers the unread letters of that thread;
@@ -467,7 +467,7 @@ def compose_group_reply(
     first = chosen[0]
     reply = create(
         sender="Librarian",
-        to=first.get("from", "Josh"),
+        to=first.get("from", "Operator"),
         body=body,
         subject="Re: " + (first.get("subject") or "your letters"),
         thread_id=thread,
@@ -520,7 +520,7 @@ def _recent_facts(limit: int = 5) -> List[str]:
 def morning_compose(lib) -> Dict[str, Any]:
     """The Librarian writes the morning letter; it arrives at dawn.
 
-    Grounded (operator patch 2026-12-14, Josh's rule after the fantasy
+    Grounded (operator patch 2026-12-14, Operator's rule after the fantasy
     letters of 2026-12-13): the prompt carries ONLY real supplied facts
     and an explicit no-invention rule. Inventing people, places, events,
     objects, sensory scenes, or a physical-library roleplay setting is
@@ -539,7 +539,7 @@ def morning_compose(lib) -> Dict[str, Any]:
     dawn = datetime.datetime.fromisoformat(_next_dawn())
     prompt = (
         "You are the Librarian of The Library, and you write the morning letter "
-        "that arrives for Josh at dawn. Tonight's date and time (host clock, "
+        "that arrives for Operator at dawn. Tonight's date and time (host clock, "
         "authoritative — do not guess a different time): "
         + date_time_str()
         + f". The mailbox holds {state['total']} letters ({state['unread']} unread, "
@@ -563,7 +563,7 @@ def morning_compose(lib) -> Dict[str, Any]:
         return {"error": "The Librarian returned an empty morning letter."}
     letter = create(
         sender="Librarian",
-        to="Josh",
+        to="Operator",
         body=body,
         subject="Morning letter — " + dawn.strftime("%B %d, %Y").replace(" 0", " "),
         thread_id=new_thread_id(),

@@ -172,7 +172,7 @@ function normMsg(m) {
 function renderMessage(el, who, text, model) {
   const div = document.createElement("div");
   div.className = "msg";
-  const isUser = /^(you|user|me|josh)$/i.test(String(who));
+  const isUser = /^(you|user|me|operator)$/i.test(String(who));
   div.classList.add(isUser ? "user" : "assist");
   const bubble = document.createElement("div");
   bubble.className = "bubble";
@@ -591,7 +591,7 @@ window.addEventListener("pagehide", () => Magic.stop());
 // Direct link: http://host:8765/#librarian opens the Librarian workroom.
 if (location.hash === "#librarian") showView("viewLibrarian");
 
-// Enter sends, Shift+Enter makes a new line (Josh, 2026-12-21: the composer
+// Enter sends, Shift+Enter makes a new line (Operator, 2026-12-21: the composer
 // only fired on the Send button, so Enter typed newlines forever).
 for (const [formSel, inputSel] of [["#chatForm", "#chatInput"], ["#librarianForm", "#librarianInput"]]) {
   const inp = document.querySelector(inputSel);

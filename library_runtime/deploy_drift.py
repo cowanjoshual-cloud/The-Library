@@ -1,7 +1,7 @@
 """A11 — the drift watchdog.
 
 Incidents that motivated this: X5 (the backend ran a full day without a
-restart while every "restart" Josh performed was actually a model reload) and
+restart while every "restart" Operator performed was actually a model reload) and
 the 2026-12-19 17:05 reconciliation (runtime git HEAD stale at f586a82 while
 its disk files were current). The runtime checkout, the repo checkout and
 GitHub can drift apart silently, and until a human notices, the live library
@@ -14,7 +14,7 @@ This pass runs at the end of every heartbeat beat:
   offline / no-git / disabled / paused;
 * auto-heal the safe case: runtime behind origin/main -> fetch + ff-only
   merge. Dirty files the incoming commits also carry are stashed (preserved,
-  never lost) and GitHub's version takes over — Josh's law: the runtime must
+  never lost) and GitHub's version takes over — Operator's law: the runtime must
   never diverge from GitHub. Byte-identical stashes are dropped after the
   merge; anything genuinely local-only stays in `git stash` and the brief
   says so. fleet.json (the runtime-local fleet board) is auto-stashed around
@@ -24,7 +24,7 @@ This pass runs at the end of every heartbeat beat:
   (LIBRARY_DRIFT_RESTART_EVERY_S, default 900s) has elapsed. The restart runs
   detached after LIBRARY_DRIFT_RESTART_DELAY_S (default 20s); the L-52
   postboot probe records the boot, so the restart is verified, not assumed;
-* diverged / dirty-code / conflict / healed states file one deduplicated Josh
+* diverged / dirty-code / conflict / healed states file one deduplicated Operator
   Brief under library/idle_artifacts/ (same class+HEAD pair briefs once), so
   the Librarian's idle agenda sees them. Data-file dirt (fleet.json, .md,
   .json — runtime state, not drift) is tolerated silently; code-file dirt
@@ -34,7 +34,7 @@ This pass runs at the end of every heartbeat beat:
 
 Fetch order: origin first (bounded by LIBRARY_DRIFT_FETCH_TIMEOUT_S, default
 10s), then a fallback fetch from the local repo checkout (LIBRARY_REPO_HOME,
-default /home/josh/The-Library) — so healing works even when the service has
+default /home/operator/The-Library) — so healing works even when the service has
 no SSH agent or GitHub is unreachable.
 
 Repo checkout sync is push-aware (L-62): when the repo checkout is AHEAD of
@@ -69,7 +69,7 @@ from .settings import env_flag, env_float
 
 log = logging.getLogger(__name__)
 
-REPO_HOME_DEFAULT = "/home/josh/The-Library"
+REPO_HOME_DEFAULT = "/home/operator/The-Library"
 SERVICE_NAME_DEFAULT = "the-library"
 
 # Files whose on-disk modification counts as CODE drift (hotfix on disk that
@@ -236,7 +236,7 @@ def check(runtime_dir: str, repo_dir: str, *,
 
         stashed_blockers = False
         if blockers:
-            # Josh's law: GitHub is the single source of truth — the runtime
+            # Operator's law: GitHub is the single source of truth — the runtime
             # must never diverge from it. Dirty files the incoming commits
             # also carry get stashed (preserved, never lost); GitHub's
             # versions take over. Nothing is silently discarded.
@@ -398,7 +398,7 @@ def _save_state(runtime_home: str, state: Dict[str, Any]) -> None:
 
 
 def _write_brief(runtime_home: str, result: Dict[str, Any]) -> None:
-    """One grounded Josh Brief for a drift state — every line comes from the
+    """One grounded Operator Brief for a drift state — every line comes from the
     classification, nothing is invented."""
     ts = time.strftime("%Y-%m-%d_%H%M%S")
     path = Path(runtime_home) / "library" / "idle_artifacts" / f"drift-{ts}.md"

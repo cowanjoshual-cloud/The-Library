@@ -1,6 +1,6 @@
 """Grounded clock — the brain never guesses the time.
 
-Josh (2026-12-14): Hermes agents get the time wrong often, and the
+Operator (2026-12-14): Hermes agents get the time wrong often, and the
 Librarian must not. ``now_line()``/``date_time_str()`` are built from the
 host clock at call time, and every prompt lane that reaches a model
 (Notebook.enter, the Jarvis concierge instruction, the morning letter)

@@ -1,7 +1,7 @@
 """A4 — the task verification loop.
 
 Jarvis submits work → it lands in the verification queue → the Librarian
-accepts or rejects it with a rationale letter to Josh. The verdict is visible
+accepts or rejects it with a rationale letter to Operator. The verdict is visible
 in the office (the letter in the mailbox) and on the shelves (day pages and
 task dossiers carry the verdict).
 
@@ -10,7 +10,7 @@ shape of contract as the JobStore: atomic saves, one reader, append-or-update
 records. A record moves ``pending → accepted|rejected`` exactly once; the
 decision writes two things:
 
-* a **rationale letter** — Librarian → Josh, ``letter_type="verification"``
+* a **rationale letter** — Librarian → Operator, ``letter_type="verification"``
   — delivered through the letterbox (mesh side channel included, best-effort);
 * a **decision record** on the typed memory ledger (claim key
   ``verification.<id>``), evidence-linked to the queue file — so the verdict
@@ -269,7 +269,7 @@ class VerificationQueue:
     # ---------------------------------------------------------------- echoes
 
     def _write_letter(self, rec: Dict[str, Any]) -> Optional[str]:
-        """The rationale letter to Josh — best-effort, like every delivery."""
+        """The rationale letter to Operator — best-effort, like every delivery."""
         try:
             verdict = rec["verdict"].upper()
             subject = f"Verification: {verdict} — {_excerpt(rec['task'], 60)}"
@@ -285,7 +285,7 @@ class VerificationQueue:
                 f"ledger. — The Librarian"
             )
             letter = letters.create(
-                sender="Librarian", to="Josh", body=body, subject=subject,
+                sender="Librarian", to="Operator", body=body, subject=subject,
                 letter_type="verification")
             try:
                 letters.deliver(letter)

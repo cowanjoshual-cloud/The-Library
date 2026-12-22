@@ -3,7 +3,7 @@
 The heartbeat is the Librarian's pulse, but a pulse alone is not memory. This
 module keeps a small session-memory file — ``library/continuity.json`` — that
 the Librarian *reads at each beat* (what it was doing, which loops are open,
-what it promised Josh) and *updates at the end of each beat*, so "the
+what it promised Operator) and *updates at the end of each beat*, so "the
 librarian" persists across beats and across restarts.
 
 The file carries:
@@ -13,7 +13,7 @@ The file carries:
   cold;
 * ``open_loops`` — derived from real signals: queued jobs, letters awaiting a
   reply, verifications awaiting a verdict, a running job;
-* ``promises`` — letters addressed to Josh that have not been answered (the
+* ``promises`` — letters addressed to Operator that have not been answered (the
   Librarian's standing debts to its human);
 * ``notes`` — an append-only journal of what the Librarian noticed, filed on
   state transitions and every ``CONTINUITY_EVERY`` beats (default 10), so the
@@ -232,7 +232,7 @@ class Continuity:
                                   "text": "the desk is paused — the library is resting"})
                 self._data["open_loops"] = loops
 
-                # -- promises to Josh: unanswered letters addressed to him ----
+                # -- promises to Operator: unanswered letters addressed to him ----
                 self._data["promises"] = self._promises(desk)
 
                 # -- a note on transitions and every note_every beats ---------

@@ -68,6 +68,13 @@
   // Quick Chips
   const quickChips = document.getElementById('quickChips');
 
+  // Mobile Drawer DOM
+  const memoryCol = document.getElementById('memoryCol');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+  const mobileDrawerOpenBtn = document.getElementById('mobileDrawerOpenBtn');
+  const mobileDrawerCloseBtn = document.getElementById('mobileDrawerCloseBtn');
+  const mobileDrawerBadge = document.getElementById('mobileDrawerBadge');
+
   // -------------------------------------------------------------
   // Initialization
   // -------------------------------------------------------------
@@ -177,6 +184,10 @@
     } else if (event.type === 'claim_committed' || event.type === 'claim_superseded') {
       fetchSnapshot();
       loadSemanticClaims();
+    } else if (event.type === 'idle_consolidation') {
+      activityStatus.textContent = `Idle consolidation: filed ${event.data?.consolidatedCount || 1} novel claim(s)`;
+      fetchSnapshot();
+      loadSemanticClaims();
     }
   }
 
@@ -192,6 +203,11 @@
       countWorking.textContent = String(data.tier1WorkingCount ?? data.workingTraceCount ?? 0);
       countEpisodic.textContent = String(data.tier2FoliosCount ?? data.episodicFolioCount ?? 0);
       countSemantic.textContent = String(data.tier3ClaimsCount ?? data.semanticClaimCount ?? 0);
+
+      const totalMem = (data.tier2FoliosCount || 0) + (data.tier3ClaimsCount || 0);
+      if (mobileDrawerBadge) {
+        mobileDrawerBadge.textContent = String(totalMem);
+      }
 
       const active = data.activeTrace || data.activeWorkingTrace;
       if (active) {
@@ -630,6 +646,28 @@
     cancelClaimBtn.addEventListener('click', closeClaimModal);
     newClaimForm.addEventListener('submit', handleClaimSubmit);
     closeFolioBtn.addEventListener('click', closeFolioModal);
+
+    // Mobile drawer handlers
+    if (mobileDrawerOpenBtn) {
+      mobileDrawerOpenBtn.addEventListener('click', () => {
+        if (memoryCol) memoryCol.classList.add('open');
+        if (drawerBackdrop) drawerBackdrop.classList.add('open');
+      });
+    }
+
+    if (mobileDrawerCloseBtn) {
+      mobileDrawerCloseBtn.addEventListener('click', () => {
+        if (memoryCol) memoryCol.classList.remove('open');
+        if (drawerBackdrop) drawerBackdrop.classList.remove('open');
+      });
+    }
+
+    if (drawerBackdrop) {
+      drawerBackdrop.addEventListener('click', () => {
+        if (memoryCol) memoryCol.classList.remove('open');
+        if (drawerBackdrop) drawerBackdrop.classList.remove('open');
+      });
+    }
 
     // Quick chips
     quickChips.addEventListener('click', (e) => {

@@ -82,7 +82,7 @@ def _peer_targets(lib):
 
 
 def brain_chain(lib, chief):
-    """Ordered hops for the Librarian's own voice (router-owned, Josh +
+    """Ordered hops for the Librarian's own voice (router-owned, Operator +
     Mercury, 2026-12-17): the chief model, then the operator-set
     LIBRARY_BRAIN_FAILOVER alternates. Catalog-tested providers and mesh
     peers were self-evacuation surfaces — the Librarian could evacuate
@@ -109,7 +109,7 @@ def ask_brain(lib, model, prompt, limit=500, structured=True):
     """ask() with the never-hard-fail chain. A successful failover carries
     _failover (when structured) so the folio records which hop answered.
     Provider hops may send host paths to external free models — the chain
-    is Josh's design rule; panel work keeps its public_task discipline."""
+    is Operator's design rule; panel work keeps its public_task discipline."""
     from .provider_http import generate
     from .mesh import delegate
     from gateway import ledger_record

@@ -1,4 +1,4 @@
-"""Fresh-install gate (Josh, 2026-12-15): a Library nobody has ever
+"""Fresh-install gate (Operator, 2026-12-15): a Library nobody has ever
 accessed must not start idle loops, audits, or any self-generated work.
 Only first real access (note_access) unlocks autonomous behaviour."""
 import threading

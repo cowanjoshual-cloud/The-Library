@@ -381,11 +381,11 @@ def test_final_self_review_survives_dead_brain_chain(desk, monkeypatch):
 
 
 def test_mailbox_uses_reply_action_not_generic_review(desk, monkeypatch):
-    from library_runtime import letters, unsloth
+    from library_runtime import letters, local_studio
     monkeypatch.setenv("LIBRARY_HOME", desk.lib.base_dir)
     monkeypatch.setenv("LIBRARY_LETTERS_TELEGRAM", "1")
     monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "other-room")
-    monkeypatch.setattr(unsloth, "ready", lambda: (True, "test local model"))
+    monkeypatch.setattr(local_studio, "ready", lambda: (True, "test local model"))
     monkeypatch.setattr(models, "ask_brain", lambda *a, **k: pytest.fail("no cloud failover"))
     monkeypatch.setattr(desk.lib, "process_input", lambda *a, **k: pytest.fail("no generic review"))
     monkeypatch.setattr(letters, "_mesh_post", lambda *a: pytest.fail("no room post"))
@@ -398,7 +398,7 @@ def test_mailbox_uses_reply_action_not_generic_review(desk, monkeypatch):
         return "I received your letter."
 
     monkeypatch.setattr(models, "ask", answer)
-    first = letters.create("Josh", "Librarian", "Your local test letter")
+    first = letters.create("Operator", "Librarian", "Your local test letter")
     desk._mailbox_reply_job([])
     other = letters.create("Visitor", "Librarian", "Different sender's private letter")
     assert desk._loop_once()
@@ -407,22 +407,22 @@ def test_mailbox_uses_reply_action_not_generic_review(desk, monkeypatch):
     stored = letters.load(first["id"])
     reply = letters.load(stored["replied_by"])
     assert reply["body"] == "I received your letter."
-    assert reply["to"] == "Josh"
+    assert reply["to"] == "Operator"
     assert reply["delivered"]["desktop"]
     assert not letters.load(other["id"]).get("replied_by")
 
 
 def test_automatic_reply_model_failure_leaves_letter_pending(desk, monkeypatch):
-    from library_runtime import letters, unsloth
+    from library_runtime import letters, local_studio
     monkeypatch.setenv("LIBRARY_HOME", desk.lib.base_dir)
-    monkeypatch.setattr(unsloth, "ready", lambda: (True, "test local model"))
+    monkeypatch.setattr(local_studio, "ready", lambda: (True, "test local model"))
     monkeypatch.setattr(models, "ask_brain", lambda *a, **k: pytest.fail("no cloud fallback"))
 
     def unavailable(*args, **kwargs):
         raise RuntimeError("backend down")
 
     monkeypatch.setattr(models, "ask", unavailable)
-    first = letters.create("Josh", "Librarian", "Your local test letter")
+    first = letters.create("Operator", "Librarian", "Your local test letter")
     desk._mailbox_reply_job([])
     assert desk._loop_once()
     assert desk.jobs()[0]["status"] == "failed"

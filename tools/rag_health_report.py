@@ -3,7 +3,7 @@
 import sqlite3
 import sys
 
-DB = '/home/josh/library_project/library/document_rag.sqlite3'
+DB = '/home/operator/library_project/library/document_rag.sqlite3'
 
 def main():
     conn = sqlite3.connect(DB)

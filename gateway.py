@@ -237,7 +237,7 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
 
 
 def ledger_record(panel_id: str, params: Dict[str, Any]) -> None:
-    """Prompt ledger (Josh, 2026-12-20): one line per model call so prompt
+    """Prompt ledger (Operator, 2026-12-20): one line per model call so prompt
     size and scoping are observable. Atomic-call design law: every call is
     precisely scoped to one step; this makes drift visible.
     Never raises; best-effort append. Module-level so every call site —

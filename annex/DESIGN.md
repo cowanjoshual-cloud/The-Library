@@ -7,8 +7,8 @@ decides whether/how to integrate any of this into the main library. If the
 Librarian says no, this repo still stands on its own as a client of the
 main library's existing HTTP API.
 
-Authored by P920-Hermes at Josh's direction, 2026-12-14.
-Josh is the dreamer/product owner here, not the coder: treat the *intent*
+Authored by primary-node-Hermes at Operator's direction, 2026-12-14.
+Operator is the dreamer/product owner here, not the coder: treat the *intent*
 sections (Experience, Principles) as authoritative and the *implementation*
 sections as a concrete proposal to react to.
 
@@ -21,7 +21,7 @@ library, with a fast local cache of that desk's recent life.*
 
 ## 2. User experience (what a human actually does)
 
-### Main Library (P920) — one-click install
+### Main Library (primary-node) — one-click install
 1. Double-click the installer / run `install.sh`.
 2. A desktop shortcut appears; the service auto-starts on login.
 3. First run opens the UI. The library is usable immediately.
@@ -37,13 +37,13 @@ library, with a fast local cache of that desk's recent life.*
 3. The annex connects to the main library in the background (tailnet
    address + per-device pairing token). No SSH windows, no ports, no
    `ssh -L` rituals.
-4. Josh is in — talking to the *same* Librarian, with the *same* shared
+4. Operator is in — talking to the *same* Librarian, with the *same* shared
    memory — but the Librarian knows he is sitting at Home, and the annex
    quickloaded Home's recent context so opening is instant.
 
-## 3. Principles (Josh's decisions, 2026-12-14)
+## 3. Principles (Operator's decisions, 2026-12-14)
 
-1. **P920 down ⇒ annexes down. Fine.** No offline mode is required.
+1. **primary-node down ⇒ annexes down. Fine.** No offline mode is required.
    The annex shows "can't reach the Library" and retries quietly
    (e.g. GreenHouse WiFi drops). This deletes offline sync/conflict
    resolution — deliberately.
@@ -54,7 +54,7 @@ library, with a fast local cache of that desk's recent life.*
    conversation and job is stamped with its origin box
    (`device_id`, device name, timestamp, via). Recall can foreground
    "last time *from this box*" while still searching all shared memory.
-   Example: Josh on the Home laptop chatting via Telegram is a
+   Example: Operator on the Home laptop chatting via Telegram is a
    Home-stamped conversation in the shared memory.
 4. **Per-box speed comes from a cache, not a separate truth.** Each
    annex keeps a local quickload pack (recent entries from its box,
@@ -65,7 +65,7 @@ library, with a fast local cache of that desk's recent life.*
    - *Overnight (on main):* sleep-time consolidation produces a short
      per-box summary ("Home Desk", "GreenHouse Desk", …). Annexes
      quickload from the summary first, deep memory second.
-   - *On demand:* Josh (or the Librarian) says "sync this desk" —
+   - *On demand:* Operator (or the Librarian) says "sync this desk" —
      the annex pushes anything queued locally and pulls a fresh pack.
 6. **The Librarian makes the rules; the library provides mechanisms.**
    (Existing Library design principle.) The annex is a mechanism:
@@ -75,7 +75,7 @@ library, with a fast local cache of that desk's recent life.*
 ## 4. Architecture
 
 ```
-┌──────────────────────────── P920 (Main Library) ────────────────────────────┐
+┌──────────────────────────── primary-node (Main Library) ────────────────────────────┐
 │ the-library.service  :8765  (proposed: tailnet bind + pairing-token auth)   │
 │   ├─ Librarian + brain (:8888)      ├─ panels / jobs / desk (Jarvis)        │
 │   ├─ shared memory & knowledge      ├─ entries stamped with origin box      │
@@ -116,7 +116,7 @@ library, with a fast local cache of that desk's recent life.*
 - If main is unreachable, chat/note entries are queued locally and the
   annex says so plainly. Nothing pretends to have synced.
 
-Verified against the live P920 library (see README "Smoke test").
+Verified against the live primary-node library (see README "Smoke test").
 
 ## 6. Integration checklist — FOR THE LIBRARIAN (main-side, not done here)
 
@@ -127,7 +127,7 @@ change only the Librarian may make:
    loopback + a managed tunnel shipped by the annex installer).
 2. **Pairing-token auth:** issue/revoke a token per annex at pairing;
    require it on annex-originated requests. Loopback/localhost stays
-   keyless for the P920's own desk.
+   keyless for the primary-node's own desk.
 3. **Origin stamping:** ingest the annex metadata already sent by this
    client and stamp main-side entries/conversations with
    `device_id`/box name.
@@ -145,7 +145,7 @@ change only the Librarian may make:
 # Home Desk — last consolidated 2026-12-14 03:00
 - Open thread: ANT-E wiring harness, waiting on connector order
 - Last session (Home): library annex spec agreed; main bind TBD
-- Recurring context: Josh works from Home most weekdays
+- Recurring context: Operator works from Home most weekdays
 ```
 
 ## 8. Non-goals (v1)

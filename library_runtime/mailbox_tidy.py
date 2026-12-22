@@ -13,7 +13,7 @@ archive. Letters are never deleted; the archive deepens forever, exactly as
 letters.age_stale does.
 
 Junk rules (everything else is sacred — morning letters, daily letters,
-Josh's own letters, live threads, the newest expedition note):
+Operator's own letters, live threads, the newest expedition note):
 
 * expedition notes older than LIBRARY_MAILBOX_TIDY_EXPEDITION_AGE_H
   (default 6h) are archived; the NEWEST one is always kept;
@@ -194,7 +194,7 @@ def sweep(force: bool = False) -> Dict[str, Any]:
     ids = [letter["id"] for letter in junk]
     result = letters.archive(ids=ids)
     letter = letters.create(
-        "Jarvis", "Josh", _digest(expeditions, verifications),
+        "Jarvis", "Operator", _digest(expeditions, verifications),
         subject=f"{SWEEP_PREFIX} — {result['count']} letters archived",
         letter_type="note",
     )

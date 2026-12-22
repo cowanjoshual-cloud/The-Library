@@ -18,10 +18,10 @@ def shortlist(rows, role=None):
     return sorted(candidates, key=lambda pair: (-len(pair[1]["passes"]), pair[1]["ms"]))[:16]
 
 
-# Standing routing floor (Josh, 2026-12-17): the Library runs on the local
-# Unsloth Studio model (follow-loaded — the same model Hermes runs on). The
+# Standing routing floor (Operator, 2026-12-17): the Library runs on the local
+# local model studio model (follow-loaded — the same model Hermes runs on). The
 # Nvidia NIM free lane is retired: its upstream capacity dropped out
-# 2026-12-17 (504s/no capacity) and Josh ordered the local model everywhere.
+# 2026-12-17 (504s/no capacity) and Operator ordered the local model everywhere.
 # Null roles fall through to the resolver's provider default (local).
 # The Librarian's catalog assignments override these when a tested candidate
 # exists. Keep in step with config/models.json roles.
@@ -29,7 +29,7 @@ DEFAULTS = {"coding": None, "reasoning": None}
 
 
 def defaults():
-    """Standing routing defaults (Josh, 2026-12-17): the everyday lane is the
+    """Standing routing defaults (Operator, 2026-12-17): the everyday lane is the
     free Google tier; the stronger Google model is reserved for coding and
     deep-reasoning roles. The Librarian may override these per catalog
     assignment; these are the floor the router falls back to."""
@@ -44,7 +44,7 @@ def standing_floor(rows):
 
 
 def _rotation_floor(rows):
-    """Standing floor + Nvidia rotation preference (R2, Josh 2026-12-17):
+    """Standing floor + Nvidia rotation preference (R2, Operator 2026-12-17):
     when a floor role's default model is out of quota or ineligible, rotate
     to a tested rotation-family candidate with spare free quota instead of
     burning one model's limit."""
@@ -53,7 +53,7 @@ def _rotation_floor(rows):
     for role, token in picked.items():
         default_row = next((r for k, r in rows.items() if k == token), None)
         if default_row is None or not default_row.get("rotating"):
-            continue  # not part of Josh's rotation family
+            continue  # not part of Operator's rotation family
         if eligible(default_row, role) and default_row.get("remaining", 1) > 0:
             continue  # the default still has quota — no rotation needed
         candidates = [(k, r) for k, r in rotating.items()
@@ -78,7 +78,7 @@ def _rotation_floor(rows):
 
 
 def assign(lib, rows):
-    """Hardcoded router (converged lane map, Josh + Mercury, 2026-12-17).
+    """Hardcoded router (converged lane map, Operator + Mercury, 2026-12-17).
 
     The Librarian no longer picks models for panels — the old prompt offered
     "use 0 for your own local model", a self-move surface that could land

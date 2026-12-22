@@ -1,4 +1,4 @@
-"""Expeditions — the Librarian's own goal engine (Josh, 2026-12-18).
+"""Expeditions — the Librarian's own goal engine (Operator, 2026-12-18).
 
 "The librarians job isnt just to manage the library or complete folios its to
 use the libraries resources to the best of their abilit for their own goals and
@@ -10,14 +10,14 @@ An expedition cycle is one bounded pass of that job:
              tailscale network + configured bot peers.
 2. HARVEST — interview the online agents for project ideas (bounded, 2 agents).
 3. SEED    — when the registry is empty, build projects from real material:
-             unchecked backlog items, library weaknesses, Josh's recent
+             unchecked backlog items, library weaknesses, Operator's recent
              concerns — plus honest seed ideas so the list is never empty.
 4. DECOMPOSE — break projects into concrete steps (model-driven, template
              fallback), assigned across the fleet: agents, catalog models and
              the Librarian's own lane.
 5. ADVANCE — execute pending steps where the fleet can, recording real results.
 6. FILE    — a digest artifact under library/idle_artifacts/, a log line, and
-             (on real movement) a letter to Josh.
+             (on real movement) a letter to Operator.
 
 Everything is bounded (cycle cap, per-step caps) and persisted incrementally to
 library/expedition/state.json, so a stalled lane degrades honestly instead of
@@ -125,7 +125,7 @@ def seed_projects(lib, root: str, state: Dict[str, Any]) -> List[Dict[str, Any]]
     """Build the project list from real material when there is nothing better.
 
     Sources, in order: unchecked backlog items, library weaknesses (the same
-    signals the idle agenda uses), Josh's recent operator messages, and — so
+    signals the idle agenda uses), Operator's recent operator messages, and — so
     the registry is never empty — honest seed ideas about the Library's own
     mission. Dropped silently when an equivalent title already exists.
     """
@@ -181,7 +181,7 @@ def seed_projects(lib, root: str, state: Dict[str, Any]) -> List[Dict[str, Any]]
         for _, body in msgs:
             snippet = " ".join(body.split())[:140]
             if snippet:
-                propose(f"Josh's concern: {snippet}",
+                propose(f"Operator's concern: {snippet}",
                         "From a recent operator message — the user's goal, not the library's.",
                         "operator")
     except Exception:
@@ -199,13 +199,13 @@ def seed_projects(lib, root: str, state: Dict[str, Any]) -> List[Dict[str, Any]]
 
 # ------------------------------------------------------------------- harvest
 
-HARVEST_PROMPT = """You are one of Josh's Hermes agents, being interviewed by the Librarian of The Library.
+HARVEST_PROMPT = """You are one of Operator's Hermes agents, being interviewed by the Librarian of The Library.
 The Library exists to use its resources — models, agents, memory, this host, the tailscale network —
-for Josh's goals and its own. Josh's standing rules: concrete verified work, no busy work, everything
+for Operator's goals and its own. Operator's standing rules: concrete verified work, no busy work, everything
 committed and pushed, no loose ends.
 
 Propose projects the Library should run NOW, with the resources you and the fleet actually have.
-For each: a short title, why it matters to Josh or the Library, and 2-4 concrete first steps.
+For each: a short title, why it matters to Operator or the Library, and 2-4 concrete first steps.
 Return ONLY JSON: {"ideas": [{"title": str, "why": str, "steps": [str, ...]}]}
 At most 4 ideas. No preamble.
 """
@@ -518,7 +518,7 @@ def cycle(lib, root: str, force_sweep: bool = False) -> Dict[str, Any]:
 
 
 def significant(summary: Optional[Dict[str, Any]]) -> bool:
-    """Did this cycle actually move something? (letters, folios, Josh's inbox)"""
+    """Did this cycle actually move something? (letters, folios, Operator's inbox)"""
     if not summary:
         return False
     moved = summary.get("moved") or {}

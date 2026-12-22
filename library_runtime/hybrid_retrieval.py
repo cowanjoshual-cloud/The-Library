@@ -1,6 +1,6 @@
 """Hybrid dense+lexical retrieval: embeddings ON TOP of the lexical lanes.
 
-Design rule (queue item 8b, Josh 2026-12-13): lexical stays primary for
+Design rule (queue item 8b, Operator 2026-12-13): lexical stays primary for
 exact filenames, flags, and ports — dense embeddings only *rerank* the
 candidate pool the lexical lane already admitted. Hybrid search therefore
 never invents matches out of nothing: an item must pass the existing
@@ -22,7 +22,7 @@ The dense lane is pluggable via ``LIBRARY_EMBEDDING_BACKEND``:
   ``LIBRARY_EMBEDDING_API_KEY`` (default: ``LIBRARY_OPENAI_COMPATIBLE_API_KEY``).
 - ``fastembed``: in-process ONNX (``fastembed`` package), model from
   ``LIBRARY_EMBEDDING_MODEL`` (default ``BAAI/bge-small-en-v1.5``, 384-dim,
-  CPU). Chosen on P920 because Ollama's embedding runner is broken there
+  CPU). Chosen on primary-node because Ollama's embedding runner is broken there
   (llama-server dies with "MoE cache requires a MoE model" on BERT
   embedders) and Studio was down; no server process to babysit — the
   library loads it itself, like the Kokoro voice server. Model files cache

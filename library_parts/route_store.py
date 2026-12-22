@@ -1,6 +1,6 @@
 """route_store.py — RD-L3: write-first folio/memory protocol + digests.
 
-The write-first protocol as the memory access layer (Josh's redesign, L3):
+The write-first protocol as the memory access layer (Operator's redesign, L3):
 
 1. Every step writes to the folio FIRST. ``add_step`` in folios.py records
    the step, then this module updates the memory system on the same write —

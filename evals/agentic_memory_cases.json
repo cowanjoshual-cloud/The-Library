@@ -85,11 +85,11 @@
     {
       "id": "multi_episode_evidence",
       "category": "multi-hop-evidence",
-      "query": "Which project uses the P920 as its main host, and which node runs the current local model gateway?",
+      "query": "Which project uses the primary-node as its main host, and which node runs the current local model gateway?",
       "answerable": true,
       "episodes": [
-        {"key": "project_host", "title": "Project host assignment", "prompt": "The Library project uses the P920 as its current main host."},
-        {"key": "model_gateway", "title": "Model gateway assignment", "prompt": "The local model gateway for the current inference service runs on the P920 at its configured loopback endpoint."},
+        {"key": "project_host", "title": "Project host assignment", "prompt": "The Library project uses the primary-node as its current main host."},
+        {"key": "model_gateway", "title": "Model gateway assignment", "prompt": "The local model gateway for the current inference service runs on the primary-node at its configured loopback endpoint."},
         {"key": "decoy_host", "title": "Laptop host assignment", "prompt": "A laptop hosts the document archive, but does not host the current model gateway."}
       ],
       "expected_episode_keys": ["project_host", "model_gateway"],

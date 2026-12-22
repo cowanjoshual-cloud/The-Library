@@ -144,7 +144,7 @@ class _StubLib:
 
 def make_desk(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL", "")
-    monkeypatch.delenv("LIBRARY_UNSLOTH", raising=False)
+    monkeypatch.delenv("LIBRARY_local_studio", raising=False)
     lib = _StubLib(tmp_path)
     desk = Desk(lib)
     desk.broker = GpuBroker(str(tmp_path / "gpu.json"))

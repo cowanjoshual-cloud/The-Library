@@ -16,7 +16,7 @@ from library_parts.panel_letters import LettersPanel
 @pytest.fixture(autouse=True)
 def box(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
-    monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "P920")
+    monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "primary-node")
     posts = []
     monkeypatch.setattr(letters, "_mesh_post",
                         lambda text, target: posts.append((text, target)) or {"ok": True, "target": target})
@@ -32,7 +32,7 @@ def fake_brain(monkeypatch, answer):
 # -- store --------------------------------------------------------------------
 
 def test_create_save_load_roundtrip():
-    letter = letters.create("Josh", "Librarian", "Dearest Librarian,", subject="Hello")
+    letter = letters.create("Operator", "Librarian", "Dearest Librarian,", subject="Hello")
     loaded = letters.load(letter["id"])
     assert loaded["body"].startswith("Dearest Librarian")
     assert loaded["kind"] == "letter"
@@ -43,8 +43,8 @@ def test_create_save_load_roundtrip():
 
 
 def test_list_sorts_newest_first_and_counts_unread(box):
-    a = letters.create("Josh", "Librarian", "first")
-    b = letters.create("Librarian", "Josh", "second")
+    a = letters.create("Operator", "Librarian", "first")
+    b = letters.create("Librarian", "Operator", "second")
     data = letters.list_letters()
     assert [letter["id"] for letter in data["letters"]] == [b["id"], a["id"]]
     assert data["unread"] == 2
@@ -54,7 +54,7 @@ def test_list_sorts_newest_first_and_counts_unread(box):
 
 
 def test_mark_read_records_time(box):
-    letter = letters.create("Josh", "Librarian", "ping")
+    letter = letters.create("Operator", "Librarian", "ping")
     letters.mark_read(letter["id"])
     loaded = letters.load(letter["id"])
     assert loaded["status"] == "read"
@@ -62,8 +62,8 @@ def test_mark_read_records_time(box):
 
 
 def test_archive_deepens_but_never_deletes(box):
-    fresh = letters.create("Josh", "Librarian", "fresh")
-    old = letters.create("Josh", "Librarian", "ancient")
+    fresh = letters.create("Operator", "Librarian", "fresh")
+    old = letters.create("Operator", "Librarian", "ancient")
     old["created_at"] = (datetime.datetime.now() - datetime.timedelta(days=40)).isoformat()
     letters.save(old)
     data = letters.list_letters()
@@ -79,9 +79,9 @@ def test_archive_deepens_but_never_deletes(box):
 # -- replies: a chosen set, grouping as an option ------------------------------
 
 def test_group_option_answers_every_unread_letter(box, monkeypatch):
-    fake_brain(monkeypatch, "Dear Josh, answering everything at once.")
-    first = letters.create("Josh", "Librarian", "Question one?")
-    second = letters.create("Josh", "Librarian", "Question two?")
+    fake_brain(monkeypatch, "Dear Operator, answering everything at once.")
+    first = letters.create("Operator", "Librarian", "Question one?")
+    second = letters.create("Operator", "Librarian", "Question two?")
     panel = LettersPanel()
     panel.lib = object()
     result = panel.execute({"action": "reply", "group": True})
@@ -100,7 +100,7 @@ def test_group_option_answers_every_unread_letter(box, monkeypatch):
 
 def test_reply_threads_with_the_letters(box, monkeypatch):
     fake_brain(monkeypatch, "Reply in thread.")
-    original = letters.create("Josh", "Librarian", "Start the thread.")
+    original = letters.create("Operator", "Librarian", "Start the thread.")
     panel = LettersPanel()
     panel.lib = object()
     panel.execute({"action": "reply", "letter_ids": [original["id"]]})
@@ -112,7 +112,7 @@ def test_reply_threads_with_the_letters(box, monkeypatch):
 
 def test_reply_without_a_choice_asks_the_caller(box, monkeypatch):
     fake_brain(monkeypatch, "should never be written")
-    letters.create("Josh", "Librarian", "Unanswered for now.")
+    letters.create("Operator", "Librarian", "Unanswered for now.")
     panel = LettersPanel()
     panel.lib = object()
     result = panel.execute({"action": "reply"})
@@ -126,7 +126,7 @@ def test_manual_reply_skips_the_brain(box, monkeypatch):
     def exploding(*args, **kwargs):
         raise AssertionError("brain should not run for a manual reply")
     monkeypatch.setattr("library_runtime.models.ask_brain", exploding)
-    letter = letters.create("Josh", "Librarian", "Answer this by hand.")
+    letter = letters.create("Operator", "Librarian", "Answer this by hand.")
     result = letters.compose_group_reply(object(), letter_ids=[letter["id"]],
                                          manual="Written by hand.")
     assert result["reply"]["body"] == "Written by hand."
@@ -134,7 +134,7 @@ def test_manual_reply_skips_the_brain(box, monkeypatch):
 
 def test_reply_with_no_unread_letters_errors(box, monkeypatch):
     fake_brain(monkeypatch, "nope")
-    letters.create("Josh", "Librarian", "already read")
+    letters.create("Operator", "Librarian", "already read")
     letters.mark_read(letters.list_letters()["letters"][0]["id"])
     result = letters.compose_group_reply(object(), group=True)
     assert "error" in result
@@ -143,12 +143,12 @@ def test_reply_with_no_unread_letters_errors(box, monkeypatch):
 # -- the morning letter ---------------------------------------------------------
 
 def test_morning_letter_waits_for_dawn(box, monkeypatch):
-    fake_brain(monkeypatch, "The lamps are lit again, Josh.")
+    fake_brain(monkeypatch, "The lamps are lit again, Operator.")
     composed = letters.morning_compose(object())
     letter = composed["letter"]
     assert letter["letter_type"] == "morning"
     assert letter["deliver_at"]
-    assert letter["body"] == "The lamps are lit again, Josh."
+    assert letter["body"] == "The lamps are lit again, Operator."
     # Composition alone delivers nothing.
     assert not letter["delivered"]["mesh"]
     # Dawn hasn't arrived: delivery is a no-op.
@@ -186,16 +186,16 @@ def test_panel_send_delivers_through_channels(box):
     letter = letters.load(sent["data"]["letter"]["id"])
     assert letter["delivered"]["mesh"]
     assert "Pinged" in box["posts"][0][0]
-    assert box["posts"][0][1] == "P920"
+    assert box["posts"][0][1] == "primary-node"
 
 
-# -- operator patch 2026-12-14 (Josh lifted the Librarian-only rule) ----------
+# -- operator patch 2026-12-14 (Operator lifted the Librarian-only rule) ----------
 
 def test_thread_reply_infers_parent_and_marks_it(box):
     """A human reply sent with only thread_id (the desk reply form) still
     links to the newest letter from the other side and marks it replied."""
-    orig = letters.create("Librarian", "Josh", "Morning thoughts")
-    reply = letters.create("Josh", "Librarian", "Re: Morning thoughts",
+    orig = letters.create("Librarian", "Operator", "Morning thoughts")
+    reply = letters.create("Operator", "Librarian", "Re: Morning thoughts",
                            thread_id=orig["thread_id"], subject="Re: Morning thoughts")
     assert reply["reply_to"] == [orig["id"]]
     parent = letters.load(orig["id"])
@@ -205,8 +205,8 @@ def test_thread_reply_infers_parent_and_marks_it(box):
 
 def test_archive_reply_archives_whole_thread(box):
     """Archiving any letter archives its entire thread."""
-    a = letters.create("Josh", "Librarian", "one")
-    b = letters.create("Librarian", "Josh", "two",
+    a = letters.create("Operator", "Librarian", "one")
+    b = letters.create("Librarian", "Operator", "two",
                        thread_id=a["thread_id"], reply_to=[a["id"]])
     result = letters.archive(ids=[b["id"]])
     assert set(result["archived"]) == {a["id"], b["id"]}
@@ -217,9 +217,9 @@ def test_archive_reply_archives_whole_thread(box):
 def test_morning_deliver_sends_only_newest_due(box):
     """Two morning letters due at the same dawn: only the newest goes out."""
     past = (datetime.datetime.now() - datetime.timedelta(minutes=5)).isoformat()
-    older = letters.create("Librarian", "Josh", "older letter",
+    older = letters.create("Librarian", "Operator", "older letter",
                            letter_type="morning", deliver_at=past)
-    newer = letters.create("Librarian", "Josh", "newer letter",
+    newer = letters.create("Librarian", "Operator", "newer letter",
                            letter_type="morning", deliver_at=past)
     result = letters.morning_deliver()
     assert result["delivered"] == [newer["id"]]
@@ -231,7 +231,7 @@ def test_morning_deliver_sends_only_newest_due(box):
 def test_morning_compose_grounded_and_subject_dated_by_dawn(box, monkeypatch):
     """The compose prompt carries real mailbox facts with an explicit
     no-invention rule, and the subject is dated by the dawn it arrives."""
-    letters.create("Josh", "Librarian", "Please fix the fence", subject="Fix the fence")
+    letters.create("Operator", "Librarian", "Please fix the fence", subject="Fix the fence")
     seen = {}
 
     def brain(lib, model, prompt, limit=0, structured=False):
@@ -252,7 +252,7 @@ def test_mailbox_trigger_enqueues_once_and_dedupes(box):
     """Unanswered letters to the Librarian enqueue exactly one grouped-reply
     job; repeats while queued/attempted enqueue nothing."""
     from library_runtime.queue import Desk
-    letter = letters.create("Josh", "Librarian", "Are you there?", subject="Hello?")
+    letter = letters.create("Operator", "Librarian", "Are you there?", subject="Hello?")
     desk = object.__new__(Desk)
     desk._mailbox_attempts = {}
     sent = []
@@ -275,7 +275,7 @@ def test_mailbox_trigger_enqueues_once_and_dedupes(box):
 
 def test_mailbox_trigger_ignores_answered_and_own_letters(box):
     from library_runtime.queue import Desk
-    letters.create("Librarian", "Josh", "morning!")
+    letters.create("Librarian", "Operator", "morning!")
     desk = object.__new__(Desk)
     desk._mailbox_attempts = {}
     desk.enqueue = lambda text, owner="jarvis", **kw: {"id": "x"}

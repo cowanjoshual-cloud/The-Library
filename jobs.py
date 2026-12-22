@@ -1,6 +1,6 @@
 """Job ledger — tracks work farmed out to fleet members through the mesh.
 
-The Library's chat lane stays synchronous: Josh talks, the Librarian answers
+The Library's chat lane stays synchronous: Operator talks, the Librarian answers
 from cheap memory recall. Anything that needs real work becomes a Job:
 dispatched to an assigned fleet member through the mesh room, tracked here
 until its result lands. Chat never blocks on work; work reports arrive as

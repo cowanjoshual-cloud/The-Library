@@ -42,6 +42,8 @@ export class TieredMemorySystem {
   private readonly workingTraces = new Map<string, WorkingTrace>();
   private activeTraceId: string | null = null;
   private readonly listeners: Array<(event: { type: string; data: unknown }) => void> = [];
+  private consolidationTimer: NodeJS.Timeout | null = null;
+  private readonly consolidatedFolioIds: Set<string> = new Set();
 
   constructor(store: LibraryStore) {
     this.store = store;
@@ -368,5 +370,119 @@ export class TieredMemorySystem {
         day: f.day,
       })),
     };
+  }
+
+  // =========================================================================
+  // Background Idle Memory Consolidation (Tier 2 Folios -> Tier 3 Claims)
+  // =========================================================================
+  consolidateIdleMemories(): { consolidatedCount: number; newClaims: MemoryNode[] } {
+    // Only run if system is idle (no active working trace currently executing)
+    if (this.activeTraceId) {
+      return { consolidatedCount: 0, newClaims: [] };
+    }
+
+    const folios = this.listFolios(15);
+    const newClaims: MemoryNode[] = [];
+
+    for (const folio of folios) {
+      if (this.consolidatedFolioIds.has(folio.id)) continue;
+
+      const content = folio.content || "";
+      const lines = content.split("\n");
+      const takeaways: string[] = [];
+
+      let inTakeaways = false;
+      for (const line of lines) {
+        if (/^## Distilled Key Takeaways/i.test(line)) {
+          inTakeaways = true;
+          continue;
+        }
+        if (inTakeaways && /^## /i.test(line)) {
+          inTakeaways = false;
+        }
+        if (inTakeaways && line.trim().startsWith("- ")) {
+          const item = line.trim().replace(/^-\s+/, "").trim();
+          if (item.length > 10 && item.length < 300) {
+            takeaways.push(item);
+          }
+        }
+      }
+
+      // If no explicit takeaways block, look for single-stream findings
+      if (!takeaways.length) {
+        const stepMatch = content.match(/- \*\*Step \d+ \[[^\]]+\]\*\* `[^`]+`: [^→]+→ (.+)/g);
+        if (stepMatch) {
+          for (const s of stepMatch.slice(0, 2)) {
+            const finding = s.split("→")[1]?.trim();
+            if (finding && finding.length > 15 && finding.length < 250 && !finding.includes("No prior memory")) {
+              takeaways.push(finding);
+            }
+          }
+        }
+      }
+
+      for (const item of takeaways) {
+        // Generate a stable normalized claim key from the takeaway
+        const topicSlug = item
+          .toLowerCase()
+          .replace(/\[.*?\]/g, "")
+          .replace(/[^a-z0-9]+/g, ".")
+          .replace(/^\.|\.$/g, "")
+          .split(".")
+          .filter((w) => w.length > 3)
+          .slice(0, 4)
+          .join(".");
+
+        const claimKey = topicSlug ? `consolidated.${topicSlug}` : `consolidated.${folio.id.slice(0, 8)}`;
+
+        // Check if a matching or near-duplicate claim already exists
+        const existing = this.recallSemantic(item, 1);
+        if (existing.length && existing[0].relevanceScore >= 0.85) {
+          continue;
+        }
+
+        const claim = this.commitClaim({
+          claimKey,
+          content: item,
+          kind: "consolidated",
+          sourceRef: folio.id,
+          entryId: folio.id,
+        });
+        newClaims.push(claim);
+      }
+
+      this.consolidatedFolioIds.add(folio.id);
+    }
+
+    if (newClaims.length) {
+      this.emit("idle_consolidation", {
+        consolidatedCount: newClaims.length,
+        claims: newClaims,
+        at: new Date().toISOString(),
+      });
+    }
+
+    return { consolidatedCount: newClaims.length, newClaims };
+  }
+
+  startBackgroundConsolidation(intervalMs = 35000): void {
+    if (this.consolidationTimer) return;
+    this.consolidationTimer = setInterval(() => {
+      try {
+        this.consolidateIdleMemories();
+      } catch {
+        // silent recovery
+      }
+    }, intervalMs);
+    if (this.consolidationTimer && typeof this.consolidationTimer.unref === "function") {
+      this.consolidationTimer.unref();
+    }
+  }
+
+  stopBackgroundConsolidation(): void {
+    if (this.consolidationTimer) {
+      clearInterval(this.consolidationTimer);
+      this.consolidationTimer = null;
+    }
   }
 }

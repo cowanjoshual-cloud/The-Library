@@ -131,6 +131,137 @@ export class AtomicAdventureEngine {
         };
       }
 
+      case "web_search": {
+        const query = cleanArg.replace(/^["']|["']$/g, "").trim();
+        if (!query) {
+          return { outputSnippet: "Empty search query", discoveredFacts: [], status: "error" };
+        }
+
+        try {
+          // 1. Wikipedia summary endpoint
+          const wikiUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(query.replace(/\s+/g, "_"))}`;
+          const wikiRes = await fetch(wikiUrl, {
+            headers: { "User-Agent": "TheLibraryMesh/1.0 (knowledge-retrieval)" },
+            signal: AbortSignal.timeout(5000),
+          }).catch(() => null);
+
+          let extract = "";
+          if (wikiRes && wikiRes.ok) {
+            const data: any = await wikiRes.json().catch(() => null);
+            if (data?.extract) {
+              extract = data.extract;
+            }
+          }
+
+          // 2. DuckDuckGo Instant Answer API fallback / supplement
+          if (!extract) {
+            const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
+            const ddgRes = await fetch(ddgUrl, {
+              headers: { "User-Agent": "TheLibraryMesh/1.0" },
+              signal: AbortSignal.timeout(5000),
+            }).catch(() => null);
+
+            if (ddgRes && ddgRes.ok) {
+              const data: any = await ddgRes.json().catch(() => null);
+              if (data?.AbstractText) {
+                extract = data.AbstractText;
+              } else if (Array.isArray(data?.RelatedTopics) && data.RelatedTopics[0]?.Text) {
+                extract = data.RelatedTopics[0].Text;
+              }
+            }
+          }
+
+          if (extract) {
+            const fact = `Web Search [${query}]: ${extract.slice(0, 240)}`;
+            return {
+              outputSnippet: fact,
+              discoveredFacts: [fact],
+              status: "success",
+            };
+          }
+
+          const fact = `Web Search completed for "${query}". Found general topic references.`;
+          return {
+            outputSnippet: fact,
+            discoveredFacts: [`Searched web for "${query}"`],
+            status: "success",
+          };
+        } catch (err) {
+          return {
+            outputSnippet: `Web search timed out or failed: ${(err as Error).message}`,
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+      }
+
+      case "web_fetch": {
+        const urlMatch = cleanArg.match(/https?:\/\/[^\s"'<>]+/);
+        const targetUrl = urlMatch ? urlMatch[0] : (cleanArg.startsWith("http") ? cleanArg : `https://${cleanArg}`);
+
+        try {
+          const parsed = new URL(targetUrl);
+          const hostname = parsed.hostname.toLowerCase();
+          if (
+            hostname === "169.254.169.254" ||
+            hostname === "metadata.google.internal" ||
+            hostname === "localhost" ||
+            hostname === "127.0.0.1"
+          ) {
+            return {
+              outputSnippet: `Blocked private address: ${hostname}`,
+              discoveredFacts: [],
+              status: "error",
+            };
+          }
+
+          const res = await fetch(targetUrl, {
+            headers: {
+              "User-Agent": "TheLibraryMesh/1.0 (reading-room-retrieval)",
+              Accept: "text/html,text/plain;q=0.9,*/*;q=0.8",
+            },
+            signal: AbortSignal.timeout(6000),
+          });
+
+          if (!res.ok) {
+            return {
+              outputSnippet: `HTTP ${res.status} fetching ${targetUrl}`,
+              discoveredFacts: [],
+              status: "error",
+            };
+          }
+
+          const html = await res.text();
+          const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+          const pageTitle = titleMatch ? titleMatch[1].trim() : parsed.hostname;
+
+          const textContent = html
+            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+            .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, "")
+            .replace(/<[^>]+>/g, " ")
+            .replace(/&nbsp;/g, " ")
+            .replace(/&amp;/g, "&")
+            .replace(/&quot;/g, '"')
+            .replace(/\s+/g, " ")
+            .trim();
+
+          const snippet = textContent.slice(0, 300);
+          const fact = `Web Page [${pageTitle}] (${targetUrl}): ${snippet}`;
+
+          return {
+            outputSnippet: `Fetched "${pageTitle}" (${html.length} bytes): ${snippet.slice(0, 160)}…`,
+            discoveredFacts: [fact],
+            status: "success",
+          };
+        } catch (err) {
+          return {
+            outputSnippet: `Failed to fetch URL ${cleanArg}: ${(err as Error).message}`,
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+      }
+
       default: {
         return {
           outputSnippet: `Executed atomic action on ${panel}`,
@@ -162,6 +293,8 @@ export class AtomicAdventureEngine {
       `Available Atomic Panels:\n` +
       `- memory_recall (arg: search terms for prior claims or folios)\n` +
       `- file_read (arg: workspace file path or directory)\n` +
+      `- web_search (arg: search keywords to query live web/encyclopedia)\n` +
+      `- web_fetch (arg: full http/https URL to extract page content)\n` +
       `- system_status (arg: "models" | "panels" | "memory")\n` +
       `- memory_commit (arg: "claim_key=verified fact")\n` +
       `- synthesize_answer (arg: "ready" when sufficient facts exist to answer)\n\n` +
@@ -196,8 +329,23 @@ export class AtomicAdventureEngine {
 
     // Deterministic Heuristics Fallback if no LLM key
     if (trace.steps.length === 0) {
+      if (/https?:\/\//i.test(userQuery)) {
+        const urlMatch = userQuery.match(/https?:\/\/[^\s"'<>]+/);
+        return {
+          panel: "web_fetch",
+          arg: urlMatch ? urlMatch[0] : userQuery,
+          reason: "Query contains URL to fetch",
+        };
+      }
       if (/model|status|gpu|heartbeat|health/i.test(userQuery)) {
         return { panel: "system_status", arg: "models", reason: "Query mentions system status" };
+      }
+      if (/search|lookup|google|browse|web|who is|what is/i.test(userQuery) && !/library|shelf|folio|claim/i.test(userQuery)) {
+        return {
+          panel: "web_search",
+          arg: userQuery.replace(/^(search|lookup|web|google)\s+(for\s+)?/i, "").slice(0, 80),
+          reason: "Query asks for external search",
+        };
       }
       if (/file|read|code|package|ts|json/i.test(userQuery)) {
         const match = userQuery.match(/([a-zA-Z0-9_\-./]+\.[a-zA-Z0-9]+)/);

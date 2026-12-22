@@ -252,7 +252,7 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
 
 
 def _ollama_models(refresh: bool = False) -> List[str]:
-    """Removed 2026-12-19 (Josh): Ollama is gone from the host. Kept as a
+    """Removed 2026-12-19 (Operator): Ollama is gone from the host. Kept as a
     seam so callers don't break; always empty."""
     return []
 

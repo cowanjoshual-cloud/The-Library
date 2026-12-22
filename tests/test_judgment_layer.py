@@ -94,13 +94,13 @@ def test_review_prompt_carries_probed_facts(desk, monkeypatch):
 # --- concierge: panel_trace on the Jarvis lane -------------------------------
 
 def test_concierge_chat_lane_emits_panel_trace(desk, monkeypatch):
-    monkeypatch.setattr(concierge, "chat", lambda text, emit: "Hello, Josh.")
+    monkeypatch.setattr(concierge, "chat", lambda text, emit: "Hello, Operator.")
     res = concierge.respond(desk, "hello")
-    assert res["final_answer"] == "Hello, Josh."
+    assert res["final_answer"] == "Hello, Operator."
     trace = res["panel_trace"]
     assert trace[0]["panel"] == "jarvis" and trace[0]["action"] == "chat"
     assert trace[0]["functioning_explanation"]
-    assert trace[0]["output_data"]["answer"] == "Hello, Josh."
+    assert trace[0]["output_data"]["answer"] == "Hello, Operator."
 
 
 def test_concierge_work_lane_emits_panel_trace(desk):

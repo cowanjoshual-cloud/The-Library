@@ -368,8 +368,8 @@ function renderMailList() {
     const kind = letter.letter_type === "daily" || letter.letter_type === "morning" ? "Letter"
       : letter.letter_type === "reply" ? "Reply"
       : letter.letter_type === "verification" ? "Verification" : "Note";
-    const who = letter.from === "Josh" ? "You" : (letter.from || "?");
-    const to = letter.to === "Josh" ? "you" : (letter.to || "?");
+    const who = letter.from === "Operator" ? "You" : (letter.from || "?");
+    const to = letter.to === "Operator" ? "you" : (letter.to || "?");
     const line = document.createElement("span");
     line.className = "mail-item-line";
     const title = document.createElement("b");
@@ -406,9 +406,9 @@ async function openMailLetter(id) {
     form.hidden = false;
     form.dataset.thread = letter.thread_id || "";
     form.dataset.reply = letter.id;
-    // Two-way letters: a reply Josh seals goes to the OTHER side of the thread,
+    // Two-way letters: a reply Operator seals goes to the OTHER side of the thread,
     // even when the open letter is his own (then it goes to the Librarian).
-    form.dataset.to = letter.from === "Josh" ? "Librarian" : (letter.from || "Librarian");
+    form.dataset.to = letter.from === "Operator" ? "Librarian" : (letter.from || "Librarian");
     form.dataset.subject = letter.subject || "";
     $("#mailReplyText").value = "";
     $("#mailReplyStatus").textContent = "";
@@ -435,7 +435,7 @@ $("#mailReplyForm").addEventListener("submit", async (e) => {
   status.textContent = "Sealing the reply…";
   try {
     const reply = await postJSON("/api/letters/send", {
-      from: "Josh",
+      from: "Operator",
       to: form.dataset.to || "Librarian",
       subject: "Re: " + (form.dataset.subject || "your letters"),
       body: text,
@@ -446,7 +446,7 @@ $("#mailReplyForm").addEventListener("submit", async (e) => {
     status.textContent = `Filed as folio ${reply.id} — the Mailroom shelf has it.`;
     $("#mailReplyText").value = "";
     await loadMailbox();
-    // Show Josh his own sealed words on the folio page he just filed, and keep
+    // Show Operator his own sealed words on the folio page he just filed, and keep
     // the filing confirmation visible on that page (openMailLetter clears it).
     openMailLetter(reply.id);
     $("#mailReplyStatus").textContent = `Filed as folio ${reply.id} — the Mailroom shelf has it.`;
@@ -493,6 +493,8 @@ let activeDoor = null;
    3D-only calls are guarded on `renderer` (goToPreset, openFolio, gallery
    refresh below). */
 let hovered = null;
+let camTransition = null;
+let goToPreset = () => {};
 const tooltip = $("#tooltip");
 const voiceState = {
   sttOn: false,
@@ -668,7 +670,7 @@ $("#librarianForm").addEventListener("submit", async (e) => {
   // Live thinking display: while the work runs, show one honest line with a
   // live elapsed counter. The old phase+evidence dump ("…Ready\n· file.md…")
   // leaked the Desk's idle status and stale evidence paths into the chat —
-  // Josh asked for it gone (2026-12-19).
+  // Operator asked for it gone (2026-12-19).
   const wait = appendChatBubble(log, { role: "assistant", sender: "The Librarian", text: "…working on it." });
   const t0 = Date.now();
   const waitEl = wait.querySelector("div");
@@ -917,7 +919,7 @@ try {
   renderer = null;
 }
 
-// WebGL fallback (Josh, 2026-12-20): without WebGL the old code threw here,
+// WebGL fallback (Operator, 2026-12-20): without WebGL the old code threw here,
 // which killed the whole module — every handler below never registered and the
 // Librarian overlay could not open at all. Now the 3D build is skipped but the
 // page (chats, overlays, forms) stays fully wired.
@@ -984,12 +986,12 @@ controls.minPolarAngle = Math.PI * 0.16;
 controls.maxPolarAngle = Math.PI * 0.62;
 controls.update();
 
-let camTransition = null;
+camTransition = null;
 controls.addEventListener("start", () => {
   camTransition = null;
 });
 
-function goToPreset(name, custom) {
+goToPreset = function(name, custom) {
   // Gallery-fallback mode has no camera/controls/camTransition (all TDZ below
   // the WebGL throw) — bail before touching them.
   if (!renderer) return;
@@ -1005,7 +1007,7 @@ function goToPreset(name, custom) {
   document.querySelectorAll(".dock-btn[data-cam]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.cam === name);
   });
-}
+};
 
 /* ------------------------------- lights ----------------------------------- */
 const hemiLight = new THREE.HemisphereLight(0x8fa6d4, 0x3b2210, 0.88);
@@ -4080,8 +4082,6 @@ function afterDraw(cb) {
   frameId = window.setTimeout(poll, 5);
 }
 
-} // end if (renderer) — 3D build stops here
-
 let last = performance.now();
 function tick(now = performance.now()) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -4203,4 +4203,5 @@ function tick(now = performance.now()) {
   else frameId = requestAnimationFrame(tick);
 }
 
-if (renderer) tick();
+tick();
+} // end if (renderer) — 3D build stops here

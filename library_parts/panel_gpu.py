@@ -1,4 +1,4 @@
-"""The GPU broker panel — the arbiter in front of Unsloth Studio.
+"""The GPU broker panel — the arbiter in front of local model studio.
 
 Actions:
 - status    broker state + live Studio snapshot (loaded models, leases)
@@ -20,7 +20,7 @@ class GpuPanel(BasePanel):
         super().__init__(
             panel_id="gpu",
             name="GPU Broker Panel",
-            description="Arbiter in front of Unsloth Studio: the Librarian brain "
+            description="Arbiter in front of local model studio: the Librarian brain "
                         "holds a resident profile, media panels take exclusive "
                         "leases (evict-is-routable), the job queue pauses on a "
                         "lease instead of expiring, and every model load carries "

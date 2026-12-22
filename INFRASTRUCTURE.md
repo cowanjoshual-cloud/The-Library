@@ -31,7 +31,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 
 ## Model management
 
-Jarvis uses Google Live. The Librarian uses the configured Unsloth Qwen4. The specialist team is dynamic. Provider configuration belongs outside this repository. See [the model guide](MODEL_GUIDE.md) for eligibility, benchmark limits, account setup and quota handling.
+Jarvis uses Google Live. The Librarian uses the configured local_studio Qwen4. The specialist team is dynamic. Provider configuration belongs outside this repository. See [the model guide](MODEL_GUIDE.md) for eligibility, benchmark limits, account setup and quota handling.
 
 | Responsibility | Module in library_runtime |
 |---|---|
@@ -48,7 +48,7 @@ Use the Model catalog button in the sidebar. The desktop view lives in desk/cata
 
 ## GPU broker
 
-The arbiter in front of Unsloth Studio (`library_runtime/gpu_broker.py`, panel `gpu`, routes `GET/POST /api/gpu/broker`). The Librarian brain holds a resident profile (`brain-q8-me`, the configured `LIBRARY_LIBRARIAN_MODEL` + `LIBRARY_QUANT`); media panels (image/video/audio generation) take **exclusive leases** — evict-is-routable: a lease evicts the resident brain, and release routes back to it.
+The arbiter in front of local model studio (`library_runtime/gpu_broker.py`, panel `gpu`, routes `GET/POST /api/gpu/broker`). The Librarian brain holds a resident profile (`brain-q8-me`, the configured `LIBRARY_LIBRARIAN_MODEL` + `LIBRARY_QUANT`); media panels (image/video/audio generation) take **exclusive leases** — evict-is-routable: a lease evicts the resident brain, and release routes back to it.
 
 - **Queue pause, not expiry.** The Desk worker checks the broker before every dispatch. While a lease is active the queue pauses: open job deadlines extend by the granted pause time (`JobStore.extend_deadlines`, broker `pause_grant()`), so a long generation never expires a 3600s job. Paused ≠ failed. The idle agenda stays quiet too.
 - **Identity attestation** on every model load (acquire with a model attests it): quant, context length, chat-template sha256, per-shard GGUF sha256 from the HF cache (newest snapshot only, mmproj excluded; background thread, cached by size+mtime), resident-since. State persists to `library/gpu_broker.json`.
@@ -102,7 +102,7 @@ For a live Python panel, provide a build(registry, gateway, memory, panel_id) fa
 
 ## Operating the host
 
-Use the desktop launcher or http://127.0.0.1:8765 on the Library machine. The Reading Room opens at / for Jarvis, task handoffs, and the Journal. Use /workshop for panels, model settings, idle-work controls, and diagnostics. The P920 service reads its local provider settings from ~/.config/the-library/. The Librarian uses Unsloth Studio's stable /v1 address. Studio owns loading, GPU configuration and worker ports. The queue waits when the requested model or quantization is unavailable. Jarvis uses Google Gemini 4 Live through library_runtime/google_live.py. Only chat turns and short recent chat history go to that endpoint. Desktop speech uses Vosk for streaming recognition, native Google audio for chat and the made Kokoro voice (audio.cpp, Piper fallback) for local reports. Android uses its device speech services.
+Use the desktop launcher or http://127.0.0.1:8765 on the Library machine. The Reading Room opens at / for Jarvis, task handoffs, and the Journal. Use /workshop for panels, model settings, idle-work controls, and diagnostics. The primary-node service reads its local provider settings from ~/.config/the-library/. The Librarian uses local model studio's stable /v1 address. Studio owns loading, GPU configuration and worker ports. The queue waits when the requested model or quantization is unavailable. Jarvis uses Google Gemini 4 Live through library_runtime/google_live.py. Only chat turns and short recent chat history go to that endpoint. Desktop speech uses Vosk for streaming recognition, native Google audio for chat and the made Kokoro voice (audio.cpp, Piper fallback) for local reports. Android uses its device speech services.
 
 Host processes inherit the ordinary operating system account. They can change real data. The trial tool instead starts a disposable Linux child with a minimal system-call allowlist, no filesystem opens or network access, and preloaded math libraries. This is intended for small pure calculations. Do not treat the ordinary code runner as isolated. Keep incoming control private. Internet access is outbound and independent of the room.
 

@@ -13,7 +13,7 @@ Lanes:
   openrouter  OpenRouter glm-5.3:free      (primary cloud lane)
   nim         NVIDIA NIM nemotron-3-nano-omni-30b-a3b-reasoning
               (OpenRouter NIM lane, nvidia/ ids)
-  studio      local Unsloth Studio :8888   (local GGUF / brain lane)
+  studio      local local model studio :8888   (local GGUF / brain lane)
 
 Each probe result carries ok, ttft_ms and error. The probe keeps a
 rolling window per lane so every beat also reports the lane's success

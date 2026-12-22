@@ -1,6 +1,6 @@
 """The Library request orchestrator (REDESIGN L2, 2026-12-19).
 
-Josh's loop shape (his correction, verbatim intent):
+Operator's loop shape (his correction, verbatim intent):
 
     user input (write folio)
       -> prompt improver (write folio)
@@ -22,7 +22,7 @@ system, and the pertinent memory is attached to the input being passed
 around. The improver consolidates pertinent memory with its own atomic LLM
 calls (memory injection + panel instruction) on every pass.
 
-Design law (Josh, 2026-12-19): thorough, not fast. NO budget on steps or
+Design law (Operator, 2026-12-19): thorough, not fast. NO budget on steps or
 LLM calls. Robust loop detection instead: a step whose panel+action+payload
 matches an earlier step is a repeat (stall); an oscillation between the same
 set of panels is a circle. Three consecutive stalls, or four consecutive
@@ -254,7 +254,7 @@ class Orchestrator:
                 except Exception:
                     pass
 
-            # Thorough loop detection (Josh: no budget, but never silently spin,
+            # Thorough loop detection (Operator: no budget, but never silently spin,
             # and never close the folio on a loop — break the loop by forcing a
             # radically different approach and keep going).
             # Progressive escalation counter: when the same panel+action keeps
@@ -278,7 +278,7 @@ class Orchestrator:
                 radical = {
                     1: " try a direct action panel (terminal, web_reader, computer_use)",
                     2: " try the Code Runner or Self-Modifier panel to write and execute code",
-                    3: " try fetch_from_box (Josh's other machines) or research the latest papers via web_reader",
+                    3: " try fetch_from_box (Operator's other machines) or research the latest papers via web_reader",
                 }.get(escalation, "")
                 note(f"Loop break: panel '{panel.id}' is spinning — router must escalate{radical} on the next hop.")
             else:

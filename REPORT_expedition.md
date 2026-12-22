@@ -1,9 +1,9 @@
 # expedition batch — parallel worker report
-Worktree: /home/josh/The-Library.wt-expedition
+Worktree: /home/operator/The-Library.wt-expedition
 Branch: wt-expedition
 HEAD: 50c24f0 Librarian ethos: unbounded bounces, loop-breaking escalation, light hall GUI
 Runtime health: {"status":"ok","panels":26,"entries":409}
-Runtime status: {"phase":"Ready","provider":"Unsloth · tanarchy/Qwen4-35B-A3B-Uncensored-GSQ-RCO-GGUF · IQ3_XXS","running":null,"mesh":"Online · Library mes
+Runtime status: {"phase":"Ready","provider":"local_studio · general-model-gguf · IQ3_XXS","running":null,"mesh":"Online · Library mes
 Domain files present: 4/4
 Missing: []
 Dirty: none

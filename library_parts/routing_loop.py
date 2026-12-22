@@ -18,7 +18,7 @@ class RoutingLoop:
         Coordinates the stateful bounce loop to fulfill and complete the LibraryEntry.
         At each bounce, the router reflects on the trajectory and decides the next step.
 
-        Josh's rule (2026-12-14): an assigned job implies authority for whatever it
+        Operator's rule (2026-12-14): an assigned job implies authority for whatever it
         takes — no permission stops. max_bounces=None means unbounded: the router
         keeps going until the entry is complete or genuine loop detection fires
         (three consecutive repeated steps, or four consecutive identical panel
@@ -343,7 +343,7 @@ class RoutingLoop:
                 radical = {
                     1: " try a more direct action panel (terminal, web_reader, computer_use)",
                     2: " try the Code Runner or Self-Modifier panel to write and execute code",
-                    3: " try fetch_from_box (Josh's other machines) or mesh delegation",
+                    3: " try fetch_from_box (Operator's other machines) or mesh delegation",
                 }.get(escalation, "")
                 entry.add_step(
                     panel_id="AutonomousRouter", action="escalation_hint",

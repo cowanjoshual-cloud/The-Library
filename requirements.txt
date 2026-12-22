@@ -1,4 +1,4 @@
-# Direct runtime dependencies (versions verified on the P920 host venv, Python 3.12)
+# Direct runtime dependencies (versions verified on the primary-node host venv, Python 3.12)
 fastapi==0.165.0
 uvicorn==0.54.0
 websockets==17.4

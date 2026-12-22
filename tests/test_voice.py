@@ -46,7 +46,7 @@ def test_speak_falls_back_to_piper_and_records(monkeypatch):
     monkeypatch.setattr(voice, "kokoro_speak", boom)
     monkeypatch.setattr(voice, "piper_speak", lambda text: _wav())
     before = voice._STATE["fallbacks"]
-    data = voice.speak("hello Josh")
+    data = voice.speak("hello Operator")
     assert data.startswith(b"RIFF")
     assert voice._STATE["fallbacks"] == before + 1
     assert voice._STATE["last_backend"] == "piper"

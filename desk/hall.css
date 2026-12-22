@@ -40,7 +40,7 @@ body{
   overflow-x:hidden;
   /* flex column so #stage fills exactly the space under the masthead — the old
      height:100vh on #stage started below the masthead and pushed every view
-     (and the chat composer at its bottom) off-screen (Josh, 2026-12-21). */
+     (and the chat composer at its bottom) off-screen (Operator, 2026-12-21). */
   display:flex;flex-direction:column;
 }
 /* Honour the operator's motion preference: instant views, no dust. */
@@ -173,7 +173,7 @@ h2.hall-title{font-family:var(--fell);font-size:1.9rem;margin:0 0 6px;color:var(
 .page-shell{
   /* min-height:0 lets the inner panes shrink instead of forcing the shell
      taller than the viewport — that overflow is what buried the chat composer
-     below the fold (Josh, 2026-12-21: the input bar never appeared). */
+     below the fold (Operator, 2026-12-21: the input bar never appeared). */
   height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden
 }
 .page-head{

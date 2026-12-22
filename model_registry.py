@@ -45,7 +45,7 @@ class ModelRegistry:
         self._models = []
         self._loaded = True
 
-        # 1. Ollama removed 2026-12-19 (Josh): gone from the host; the
+        # 1. Ollama removed 2026-12-19 (Operator): gone from the host; the
         # ollama_url knob stays for compatibility but is never dialed.
 
         # 2. Discover explicitly configured OpenAI-compatible models.

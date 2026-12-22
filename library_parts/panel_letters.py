@@ -50,7 +50,7 @@ class LettersPanel(BasePanel):
             if not body:
                 return self._err("send", "A letter needs a body.")
             letter = letters.create(
-                sender=str(input_data.get("sender") or input_data.get("from") or "Josh"),
+                sender=str(input_data.get("sender") or input_data.get("from") or "Operator"),
                 to=str(input_data.get("to") or "Librarian"),
                 body=body,
                 subject=str(input_data.get("subject") or ""),

@@ -16,7 +16,7 @@ OLD = "2026-12-01T03:00:00+00:00"
 def _ledger_with_stale_port(tmp_path):
     ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
     claim = ledger.propose(
-        "Unsloth Studio serves the Library brain lane on port 9999.",
+        "local model studio serves the Library brain lane on port 9999.",
         source_refs=["folio:old-studio"], claim_key="library.studio.port",
         confidence=0.9, tags=["library", "studio"],
     )
@@ -31,7 +31,7 @@ def _folio(content, when=NEW, entry_id="entry-new"):
 def test_newer_folio_with_different_port_proposes_candidate_only(tmp_path):
     ledger, claim = _ledger_with_stale_port(tmp_path)
     folios = [_folio(
-        "The Library brain lane now uses Unsloth Studio at "
+        "The Library brain lane now uses local model studio at "
         "http://127.0.0.1:8888/v1 for chat completions."
     )]
 
@@ -50,13 +50,13 @@ def test_newer_folio_with_different_port_proposes_candidate_only(tmp_path):
     assert candidate["claim_key"] == "library.studio.port"
     # The stale claim is untouched and still the active recall answer.
     assert ledger.get(claim["id"])["status"] == "active"
-    assert ledger.search("Unsloth Studio port")[0]["id"] == claim["id"]
+    assert ledger.search("local model studio port")[0]["id"] == claim["id"]
 
 
 def test_dry_run_proposes_nothing(tmp_path):
     ledger, _claim = _ledger_with_stale_port(tmp_path)
     folios = [_folio(
-        "The Library brain lane now uses Unsloth Studio at "
+        "The Library brain lane now uses local model studio at "
         "http://127.0.0.1:8888/v1 for chat completions."
     )]
     report = run_sleep_consolidation(ledger, folios, dry_run=True)
@@ -69,7 +69,7 @@ def test_dry_run_proposes_nothing(tmp_path):
 def test_confirm_supersede_applies_only_on_librarian_approval(tmp_path):
     ledger, claim = _ledger_with_stale_port(tmp_path)
     folios = [_folio(
-        "The Library brain lane now uses Unsloth Studio at "
+        "The Library brain lane now uses local model studio at "
         "http://127.0.0.1:8888/v1 for chat completions."
     )]
     candidate_id = run_sleep_consolidation(ledger, folios)["proposals"][0]["candidate_id"]
@@ -82,7 +82,7 @@ def test_confirm_supersede_applies_only_on_librarian_approval(tmp_path):
     assert ledger.get(candidate_id)["status"] == "retracted"  # consumed
     # Replacement's validity starts at the folio's timestamp (2027 in this
     # fixture), so query as of after it takes effect.
-    hits = ledger.search("Unsloth Studio 8888", as_of="2027-02-01T00:00:00+00:00")
+    hits = ledger.search("local model studio 8888", as_of="2027-02-01T00:00:00+00:00")
     assert hits[0]["id"] == replacement["id"]
 
     # Replay: the whole lifecycle survives a reload.
@@ -94,12 +94,12 @@ def test_confirm_supersede_applies_only_on_librarian_approval(tmp_path):
 def test_same_port_value_is_corroboration_not_staleness(tmp_path):
     ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
     claim = ledger.propose(
-        "Unsloth Studio serves the Library brain lane on port 8888.",
+        "local model studio serves the Library brain lane on port 8888.",
         source_refs=["folio:old"], claim_key="library.studio.port",
     )
     ledger.confirm(claim["id"])
     folios = [_folio(
-        "The Library brain lane now uses Unsloth Studio at "
+        "The Library brain lane now uses local model studio at "
         "http://127.0.0.1:8888/v1 for chat completions."
     )]
     assert run_sleep_consolidation(ledger, folios)["proposed"] == 0
@@ -109,7 +109,7 @@ def test_same_port_value_is_corroboration_not_staleness(tmp_path):
 def test_older_folio_never_proposes_against_newer_claim(tmp_path):
     ledger, _claim = _ledger_with_stale_port(tmp_path)
     folios = [_folio(
-        "The Library brain lane now uses Unsloth Studio at "
+        "The Library brain lane now uses local model studio at "
         "http://127.0.0.1:8888/v1 for chat completions.", when=OLD,
     )]
     assert run_sleep_consolidation(ledger, folios)["proposed"] == 0
@@ -121,7 +121,7 @@ def test_unrelated_folio_and_rerun_dedup(tmp_path):
     assert run_sleep_consolidation(ledger, unrelated)["proposed"] == 0
 
     folios = [_folio(
-        "The Library brain lane now uses Unsloth Studio at "
+        "The Library brain lane now uses local model studio at "
         "http://127.0.0.1:8888/v1 for chat completions."
     )]
     assert run_sleep_consolidation(ledger, folios)["proposed"] == 1
@@ -163,7 +163,7 @@ def test_memory_panel_sleep_consolidation_actions(tmp_path):
 
     memory = TheLibraryMemory(str(tmp_path / "library"))
     claim = memory.ledger.propose(
-        "Unsloth Studio serves the Library brain lane on port 9999.",
+        "local model studio serves the Library brain lane on port 9999.",
         source_refs=["folio:old-studio"], claim_key="library.studio.port",
         tags=["library", "studio"],
     )
@@ -172,7 +172,7 @@ def test_memory_panel_sleep_consolidation_actions(tmp_path):
         "entry_id": "entry-panel", "is_knowledge": False,
         "created_at": NEW,
         "content": (
-            "The Library brain lane now uses Unsloth Studio at "
+            "The Library brain lane now uses local model studio at "
             "http://127.0.0.1:8888/v1 for chat completions."
         ),
     })

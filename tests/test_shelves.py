@@ -66,7 +66,7 @@ def _fixture(root):
                                  "## Memory Evaluation\n- source@1: 6/20"),
         "cccc3333": {
             "id": "cccc3333", "panel": "librarian", "owner": "jarvis",
-            "payload": {"text": "FOR THE LIBRARIAN FROM JOSH (via P920-Hermes): "
+            "payload": {"text": "FOR THE LIBRARIAN FROM OPERATOR (via primary-node-Hermes): "
                                 "Review the Library Annex proposal and file a verdict.",
                         "model": None},
             "status": "done", "created": _epoch(2026, 12, 14, 11),
@@ -75,7 +75,7 @@ def _fixture(root):
             "attempts": 1},
         "dddd4444": {
             "id": "dddd4444", "panel": "librarian", "owner": "jarvis",
-            "payload": {"text": "FOR THE LIBRARIAN FROM JOSH (via P920-Hermes) - "
+            "payload": {"text": "FOR THE LIBRARIAN FROM OPERATOR (via primary-node-Hermes) - "
                                 "REFILED annex review, job cccc3333 (refiled)",
                         "model": None},
             "status": "done", "created": _epoch(2026, 12, 14, 12),
@@ -88,7 +88,7 @@ def _fixture(root):
     _write(os.path.join(lib, "letters", "letter_20261213_205649_493e9a.json"),
            json.dumps({
                "id": "letter_20261213_205649_493e9a", "letter_type": "letter",
-               "from": "Josh", "to": "Librarian",
+               "from": "Operator", "to": "Librarian",
                "subject": "A letter to test the mailbox", "status": "archived",
                "created_at": "2026-12-13T20:56:49.498110",
                "thread_id": "thread_x", "reply_to": [], "replied_by": None}))
@@ -144,10 +144,10 @@ def test_normalize_strips_filing_ceremony():
         "Idle initiative 2026-12-13. Measure the memory system.") == \
         "Measure the memory system."
     assert shelves.normalize_task_text(
-        "FOR THE LIBRARIAN FROM JOSH (via P920-Hermes): Review the annex") == \
+        "FOR THE LIBRARIAN FROM OPERATOR (via primary-node-Hermes): Review the annex") == \
         "Review the annex"
     assert shelves.normalize_task_text(
-        "FOR THE LIBRARIAN FROM JOSH (via P920-Hermes) - REFILED annex review, "
+        "FOR THE LIBRARIAN FROM OPERATOR (via primary-node-Hermes) - REFILED annex review, "
         "job cccc3333 (refiled)") == "annex review"
 
 

@@ -8,7 +8,7 @@ from memory_ledger import MemoryLedger
 def test_memory_requires_provenance_and_valid_type(tmp_path):
     ledger = MemoryLedger(str(tmp_path / "memory_records.jsonl"))
     with pytest.raises(ValueError, match="source reference"):
-        ledger.propose("Josh prefers concise answers")
+        ledger.propose("Operator prefers concise answers")
     with pytest.raises(ValueError, match="Memory type"):
         ledger.propose("Some claim", kind="guess", source_refs=["folio:1"])
 

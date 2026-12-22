@@ -337,7 +337,7 @@ class TheLibrary:
                 entry.synthesis = f"Work interrupted. {exc}"
                 coord_result = {"status": "failed", "final_answer": entry.synthesis}
         else:
-            # REDESIGN L2: the orchestrator runs the request through Josh's
+            # REDESIGN L2: the orchestrator runs the request through Operator's
             # loop shape (improver at every hop, write-first protocol, entry
             # point return, thorough loop detection). Beside the old bounce
             # loop, enabled by RD_ORCHESTRATOR=1; falls back on failure.

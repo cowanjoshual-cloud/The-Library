@@ -36,7 +36,7 @@ class GraphWrites:
     ) -> LibraryEntry:
         """Instantiates a new open LibraryEntry.
 
-        Identity fold (2026-12-19, Josh: "sick of all the testing" / duplicate
+        Identity fold (2026-12-19, Operator: "sick of all the testing" / duplicate
         flood): a repeat of the SAME interaction on the SAME day folds into
         the existing folio as a checkpoint step instead of spawning a sibling
         duplicate. Measured live 2026-12-18/19: 124 of 208 folio files were

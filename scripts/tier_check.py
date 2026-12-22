@@ -43,7 +43,7 @@ def main():
                          ["folio:greenhouse"])
     lb_rec = tiers.file("Librarian prefers evidence-backed decisions.",
                         "librarian", ["folio:librarian-1"], owner="librarian")
-    co_rec = tiers.file("Josh wants short replies.", "concierge",
+    co_rec = tiers.file("Operator wants short replies.", "concierge",
                         ["chat:2026-12-19"], owner="concierge")
     check("file() lands 3 records in the ledger", ledger.event_count >= 3)
     check("index counts 1 per tier",

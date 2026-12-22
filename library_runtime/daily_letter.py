@@ -1,6 +1,6 @@
 """A6 — The daily letter.
 
-The Librarian writes Josh one letter a day: a day-book digest of what
+The Librarian writes Operator one letter a day: a day-book digest of what
 happened, what is open, and what it noticed — grounded only in real
 signals, filed to the mailbox, and delivered at dawn.
 
@@ -210,7 +210,7 @@ def facts_block(d: Dict[str, Any]) -> str:
     if d.get("open_loops"):
         lines.append("Open loops: " + "; ".join(d["open_loops"][:6]) + ".")
     if d.get("promises"):
-        lines.append("Letters to Josh awaiting a reply: " + "; ".join(d["promises"][:6]) + ".")
+        lines.append("Letters to Operator awaiting a reply: " + "; ".join(d["promises"][:6]) + ".")
     mb = d.get("mailbox") or {}
     if mb:
         lines.append(f"Mailbox: {mb.get('total', 0)} letters, {mb.get('unread', 0)} unread, "
@@ -235,7 +235,7 @@ def fallback_body(d: Dict[str, Any]) -> str:
     dawn = next_dawn()
     from .clock import long_date
     parts = [
-        f"Dear Josh,\n\nA letter for the dawn of {long_date(dawn)}, "
+        f"Dear Operator,\n\nA letter for the dawn of {long_date(dawn)}, "
         f"written from what the library actually recorded on {d.get('day')}.\n",
         facts_block(d),
         "\nThat is the whole of it — the day-book, the pulse, and the open "
@@ -284,7 +284,7 @@ def compose(desk, lib=None, force: bool = False) -> Dict[str, Any]:
     if lib is not None:
         prompt = (
             "You are the Librarian of The Library, and you write the daily "
-            "letter that arrives for Josh at dawn. The date the letter covers "
+            "letter that arrives for Operator at dawn. The date the letter covers "
             "(host clock, authoritative): " + d["day"]
             + ". The letter arrives at the dawn of "
             + dawn.strftime("%B %d, %Y").replace(" 0", " ") + ".\n\n"
@@ -311,7 +311,7 @@ def compose(desk, lib=None, force: bool = False) -> Dict[str, Any]:
         composed_by = "digest"
     letter = letters.create(
         sender="Librarian",
-        to="Josh",
+        to="Operator",
         body=body,
         subject="Daily letter — " + dawn.strftime("%B %d, %Y").replace(" 0", " "),
         thread_id=letters.new_thread_id(),

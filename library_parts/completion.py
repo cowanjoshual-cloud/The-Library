@@ -17,7 +17,7 @@ class Completion:
         temperature = params.get("temperature", 0.0)
         num_predict = int(params.get("num_predict", 300))
 
-        # Smart routing (Josh, 2026-12-17): a resolved model id that looks like
+        # Smart routing (Operator, 2026-12-17): a resolved model id that looks like
         # a Google model (gemini-*/gemma-*) runs on Google's generateContent
         # API with the project key, instead of the local OpenAI-compatible or
         # Ollama provider. The free tier is the everyday lane; the stronger
@@ -26,7 +26,7 @@ class Completion:
         if model and model.startswith(("gemini-", "gemma-")):
             return self._do_google_completion(model, prompt, temperature, num_predict, params)
         if model and model.startswith("nvidia/"):
-            # Rotating Nvidia NIM lane (Josh, 2026-12-17): OpenRouter serves the
+            # Rotating Nvidia NIM lane (Operator, 2026-12-17): OpenRouter serves the
             # nvidia/nemotron family with per-model free quotas, so the Library
             # rotates across them instead of burning one model's limit.
             return self._do_nvidia_completion(model, prompt, temperature, num_predict, params)
@@ -39,7 +39,7 @@ class Completion:
             if compatible_base:
                 if not model:
                     return {"error": "No model is available from the configured OpenAI-compatible provider.", "fallback": False}
-                # Native function calling (Josh, 2026-12-19): callers may pass
+                # Native function calling (Operator, 2026-12-19): callers may pass
                 # a real message array and tool schemas instead of a bare
                 # prompt + text TOOL protocol. Studio's :8888 (llama.cpp --jinja)
                 # returns structured tool_calls, so the caller executes them and
@@ -114,7 +114,7 @@ class Completion:
                 }
 
             # No OpenAI-compatible provider configured (Ollama was removed
-            # 2026-12-19, Josh): fail honestly instead of dialing a dead port.
+            # 2026-12-19, Operator): fail honestly instead of dialing a dead port.
             return {"error": "No OpenAI-compatible provider configured "
                              "(set LIBRARY_OPENAI_COMPATIBLE_BASE_URL).", "fallback": False}
         except Exception as exc:

@@ -2,7 +2,7 @@
 
 **One Library, many desks.** Install this once on a box (the Home laptop,
 the GreenHouse laptop, …) and that box becomes a location-aware desk in
-front of the main Library running on P920: same Librarian, same shared
+front of the main Library running on primary-node: same Librarian, same shared
 memory — but the Librarian knows which box you're sitting at, and each
 desk keeps a fast local cache ("quickload pack") of its own recent life.
 
@@ -13,9 +13,9 @@ desk keeps a fast local cache ("quickload pack") of its own recent life.
 > Librarian integrates those, the annex works against the main library's
 > existing API (`/api/health`, `/api/panels`, `/api/chat`).
 
-## The rules (Josh, 2026-12-14)
+## The rules (Operator, 2026-12-14)
 
-1. P920 down ⇒ annexes down. Fine — no offline mode.
+1. primary-node down ⇒ annexes down. Fine — no offline mode.
 2. Nothing is private to an annex. Everything syncs to main, always.
 3. Location awareness = every entry stamped with its origin box.
 4. Per-box speed = local cache/quickload, main is source of truth.
@@ -70,7 +70,7 @@ plainly — nothing pretends to have synced.
 python3 -m unittest discover -s tests -v
 ```
 
-## Smoke test against a live main library (done 2026-12-14 on P920)
+## Smoke test against a live main library (done 2026-12-14 on primary-node)
 
 With the-library.service running on `127.0.0.1:8765`:
 

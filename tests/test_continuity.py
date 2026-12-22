@@ -24,7 +24,7 @@ def write_daybook(tmp_path, day="2026-12-14", line="Records on this day: activit
         encoding="utf-8")
 
 
-def make_letter(tmp_path, to="Josh", subject="The reading chair", status="unread"):
+def make_letter(tmp_path, to="Operator", subject="The reading chair", status="unread"):
     letters.create(sender="Jarvis", to=to, subject=subject, body="Sit here.",
                    status=status)
 

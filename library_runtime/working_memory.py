@@ -1,6 +1,6 @@
 """The Librarian's working memory: one small, bounded notes file per job.
 
-Josh's design law (2026-12-20): the Librarian must have a *working* memory —
+Operator's design law (2026-12-20): the Librarian must have a *working* memory —
 a small state it reads and updates every round — instead of re-sending the
 whole world (30k bloated prompts) or re-deriving orientation from the full
 evidence trail each round. This module keeps one file per entry job under

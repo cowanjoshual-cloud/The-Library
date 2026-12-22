@@ -2,7 +2,7 @@
 
 Report playback voice (item 7, 2026-12-14): the made voice from voice-lab —
 Kokoro-82M, `af_heart`+`am_adam` 50/50 blend, speed 0.9, enumerated lists
-stretched with commas — served by Unsloth's audio.cpp (`kokoro_tts`) on CPU
+stretched with commas — served by local_studio's audio.cpp (`kokoro_tts`) on CPU
 at 127.0.0.1:8199. This replaces the stock Piper Ryan default on the
 concierge lane (`POST /api/jarvis/speech`). Piper stays as the never-fail
 fallback: if the Kokoro server/binary/model is unavailable, `speak()` degrades

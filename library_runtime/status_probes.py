@@ -4,7 +4,7 @@ One request answers "is the Library's world alive right now?":
 
   - the-library.service    systemctl --user is-active / is-enabled
   - world_model_api :8000  HTTP GET /health          (ant-e-api.service)
-  - Unsloth Studio :8888   staged probe: server root liveness, then
+  - local model studio :8888   staged probe: server root liveness, then
                            GET /v1/models (+ loaded model id). During a
                            host network outage /v1/models can stall on the
                            HF connectivity check while chat still serves —
@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Optional
 
 STATUS_TTL_S = float(os.getenv("LIBRARY_STATUS_TTL_S", "10"))
 # A peer offline this many days or longer is STALE — a cleanup candidate,
-# not just an offline peer (Josh's fleet-liveness rule: stale peers are work).
+# not just an offline peer (Operator's fleet-liveness rule: stale peers are work).
 STALE_PEER_DAYS = float(os.getenv("LIBRARY_STALE_PEER_DAYS", "7"))
 
 WORLD_MODEL_URL = os.getenv("LIBRARY_WORLD_MODEL_URL", "http://127.0.0.1:8000/health")
@@ -104,7 +104,7 @@ def probe_world_model() -> Dict[str, Any]:
 
 
 def probe_studio() -> Dict[str, Any]:
-    """Unsloth Studio on :8888 — staged liveness plus the loaded model id.
+    """local model studio on :8888 — staged liveness plus the loaded model id.
 
     The server root answers fast even when /v1/models stalls on Studio's HF
     connectivity check during a host network outage (chat still serves), so

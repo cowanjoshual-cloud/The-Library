@@ -1,6 +1,6 @@
-"""GPU broker — the arbiter in front of Unsloth Studio (upgrade item 5).
+"""GPU broker — the arbiter in front of local model studio (upgrade item 5).
 
-Design (Josh, 2026-12-13): the Librarian brain holds a resident profile
+Design (Operator, 2026-12-13): the Librarian brain holds a resident profile
 (``brain-q8-me``); media panels (image/video/audio generation) take EXCLUSIVE
 leases on the GPU. Leases are evict-is-routable: a lease can evict the
 resident brain (Studio swaps the loaded model), and eviction routes back —
@@ -43,7 +43,7 @@ def _env_float(name, default):
 
 
 def studio_base():
-    """Studio root from the compat base URL (…/v1 stripped), like unsloth.py."""
+    """Studio root from the compat base URL (…/v1 stripped), like local_studio.py."""
     base = (os.getenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL") or "").rstrip("/")
     return base.removesuffix("/v1") if base else ""
 

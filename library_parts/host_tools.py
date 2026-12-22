@@ -172,8 +172,8 @@ class HostTools:
             return {"error": str(e)}
 
     # Services the Library itself depends on: a model-chosen kill of these
-    # (e.g. Unsloth's llama-server) would take the Librarian down with it.
-    _PROTECTED_CMDLINE = ("llama-server", "unsloth", "ollama serve",
+    # (e.g. local_studio's llama-server) would take the Librarian down with it.
+    _PROTECTED_CMDLINE = ("llama-server", "local_studio", "ollama serve",
                          "uvicorn gui:app", "the-library")
 
     def _pid_protected(self, pid_int: int) -> bool:

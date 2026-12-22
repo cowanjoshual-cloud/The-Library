@@ -46,7 +46,7 @@ class Articles:
 
         # Compile a compact, evidence-linked knowledge synthesis with the configured model.
         # Keep every background compilation call small (atomic-call design law,
-        # Josh 2026-12-20): the old shape inlined up to 16 folios × ~500 chars
+        # Operator 2026-12-20): the old shape inlined up to 16 folios × ~500 chars
         # plus 1800 of prior knowledge plus 1000 of soul context ≈ 12k per topic,
         # five topics per pass, recompiled on every entry completion. Now: 8
         # folios with tighter trims, prior knowledge capped at 1000, soul at 500
@@ -164,7 +164,7 @@ class Articles:
         elif "ml_training" in topic or "lora" in topic:
             lines.append("### LoRA Training Pipeline Summary\n")
             lines.append("- Training data is distilled from high-quality episodic folios (quality_score >= 0.5).")
-            lines.append("- Format: ChatML JSONL for trl/unsloth SFTTrainer.")
+            lines.append("- Format: ChatML JSONL for trl/local_studio SFTTrainer.")
             lines.append("- The trained adapter is packaged into an Ollama Modelfile for local deployment.")
             lines.append("- Each training run refines the model's understanding of The Library's own architecture.\n")
 

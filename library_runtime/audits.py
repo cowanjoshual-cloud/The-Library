@@ -1,7 +1,7 @@
 """Refresh before new idle initiatives, yielding between tests when user work arrives."""
 import os
 import time
-from .unsloth import ready
+from .local_studio import ready
 
 
 def wanted(desk):
@@ -15,7 +15,7 @@ def wanted(desk):
     if os.getenv("LIBRARY_MODEL_AUDIT") != "1" or desk.interval <= 0:
         return False
     catalog = desk.lib.catalog
-    # R2 (Josh, 2026-12-17): the model check fires at least once daily even
+    # R2 (Operator, 2026-12-17): the model check fires at least once daily even
     # while idle work is paused, and library errors pull it sooner via
     # Catalog.note_error(). The catalog's own `next` floor keeps a failing
     # provider from spinning the worker between attempts.

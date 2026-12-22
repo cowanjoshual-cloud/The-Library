@@ -1,4 +1,4 @@
-"""A6 — the daily letter: the Librarian writes Josh one day-book digest a
+"""A6 — the daily letter: the Librarian writes Operator one day-book digest a
 day, filed to the mailbox and delivered at dawn. Grounded facts only,
 deterministic digest as the floor, one per dawn, heartbeat tend pass."""
 import datetime
@@ -12,7 +12,7 @@ from library_runtime.heartbeat import Heartbeat
 @pytest.fixture(autouse=True)
 def box(tmp_path, monkeypatch):
     monkeypatch.setenv("LIBRARY_HOME", str(tmp_path))
-    monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "P920")
+    monkeypatch.setenv("LIBRARY_LETTERS_MESH_TARGETS", "primary-node")
     posts = []
     monkeypatch.setattr(letters, "_mesh_post",
                         lambda text, target: posts.append((text, target)) or {"ok": True, "target": target})
@@ -79,7 +79,7 @@ def test_digest_gathers_real_signals(box, tmp_path, monkeypatch):
     hb.beat()  # beat 1, idle
     hb.desk._jobs = [{"status": "queued"}]
     hb.beat()  # beat 2, tending (transition)
-    letters.create("Josh", "Librarian", "hello", subject="A question")
+    letters.create("Operator", "Librarian", "hello", subject="A question")
     d = daily_letter.digest(hb.desk)
     assert d["pulse"]["beats"] == 2
     assert d["pulse"]["states"] == {"idle": 1, "tending": 1}
@@ -110,7 +110,7 @@ def test_compose_without_brain_files_the_digest_floor(box, tmp_path, monkeypatch
     result = daily_letter.compose(hb.desk)
     letter = result["letter"]
     assert letter["letter_type"] == "daily"
-    assert letter["from"] == "Librarian" and letter["to"] == "Josh"
+    assert letter["from"] == "Librarian" and letter["to"] == "Operator"
     assert letter["subject"].startswith("Daily letter — ")
     assert letter["status"] == "unread"
     when = datetime.datetime.fromisoformat(letter["deliver_at"])
@@ -124,11 +124,11 @@ def test_compose_without_brain_files_the_digest_floor(box, tmp_path, monkeypatch
 
 
 def test_compose_uses_the_brain_when_it_answers(box, tmp_path, monkeypatch):
-    fake_brain(monkeypatch, "Dear Josh, the day was quiet. — the Librarian")
+    fake_brain(monkeypatch, "Dear Operator, the day was quiet. — the Librarian")
     hb = make_hb(tmp_path)
     result = daily_letter.compose(hb.desk)
     assert result["composed_by"] == "brain"
-    assert result["letter"]["body"].startswith("Dear Josh")
+    assert result["letter"]["body"].startswith("Dear Operator")
 
 
 def test_compose_survives_a_broken_brain(box, tmp_path, monkeypatch):
@@ -222,8 +222,8 @@ def test_broken_letters_never_kill_the_pulse(box, tmp_path, monkeypatch):
 
 def test_morning_deliver_covers_daily_letters_too(box, tmp_path):
     past = (datetime.datetime.now() - datetime.timedelta(minutes=5)).isoformat()
-    morning = letters.create("Librarian", "Josh", "m", letter_type="morning", deliver_at=past)
-    daily = letters.create("Librarian", "Josh", "d", letter_type="daily", deliver_at=past)
+    morning = letters.create("Librarian", "Operator", "m", letter_type="morning", deliver_at=past)
+    daily = letters.create("Librarian", "Operator", "d", letter_type="daily", deliver_at=past)
     out = letters.morning_deliver()
     assert sorted(out["delivered"]) == sorted([morning["id"], daily["id"]])
     # Idempotent.
@@ -232,8 +232,8 @@ def test_morning_deliver_covers_daily_letters_too(box, tmp_path):
 
 def test_morning_deliver_newest_wins_per_type(box, tmp_path):
     past = (datetime.datetime.now() - datetime.timedelta(minutes=5)).isoformat()
-    older = letters.create("Librarian", "Josh", "old", letter_type="daily", deliver_at=past)
-    newer = letters.create("Librarian", "Josh", "new", letter_type="daily", deliver_at=past)
+    older = letters.create("Librarian", "Operator", "old", letter_type="daily", deliver_at=past)
+    newer = letters.create("Librarian", "Operator", "new", letter_type="daily", deliver_at=past)
     out = letters.morning_deliver()
     assert out["delivered"] == [newer["id"]]
     assert out["skipped_duplicates"] == [older["id"]]

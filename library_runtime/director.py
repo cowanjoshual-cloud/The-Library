@@ -38,7 +38,7 @@ A verified negative is a real result: when successful tool evidence shows someth
 
 
 def _review_rounds(rounds):
-    """Unbounded review rounds (Josh, 2026-12-20): the Librarian keeps reviewing
+    """Unbounded review rounds (Operator, 2026-12-20): the Librarian keeps reviewing
     until the work is accepted. No cap on rounds — loop detection and forced
     escalation break loops, not the task."""
     if rounds:
@@ -103,7 +103,7 @@ _CHANGE_GOAL = re.compile(
 def _exhaustion_self_review(lib, book, chief, evidence, prior_report):
     """Final Librarian self-review when review rounds run out.
 
-    Design rule (Josh, 2026-12-13, reaffirmed 2026-12-14): the review/accept
+    Design rule (Operator, 2026-12-13, reaffirmed 2026-12-14): the review/accept
     step must never hard-fail on a round limit. With concrete successful
     evidence the Librarian decides itself on that evidence — one final
     accept/blocked call, no new dispatch — and if even that call is
@@ -127,7 +127,7 @@ def _exhaustion_self_review(lib, book, chief, evidence, prior_report):
             pass
         return False, report
     cites = _evidence_cites(concrete[-3:], 400)
-    # Operator patch 2026-12-14 (Josh lifted the Librarian-only rule): retries
+    # Operator patch 2026-12-14 (Operator lifted the Librarian-only rule): retries
     # A2/A3/B2 false-accepted on repeated file_read summaries with zero code
     # change. Deterministic relevance guard — when EVERY concrete row is a
     # read-only tool and the goal demands a change, block specifically
@@ -175,7 +175,7 @@ def _exhaustion_self_review(lib, book, chief, evidence, prior_report):
 
 def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, deadline=None):
     book, theme = Notebook(lib, entry, checkpoint), Theme(lib)
-    # Working memory (Josh, 2026-12-20): one bounded notes file per job under
+    # Working memory (Operator, 2026-12-20): one bounded notes file per job under
     # library/working_memory/. The Librarian reads its own digest in every
     # decision prompt and files one note per completed round — orientation
     # without re-sending the world. Best-effort everywhere; never fatal.
@@ -206,7 +206,7 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
             book.enter("librarian", entry.user_prompt)  # soul record; state not embedded
 
             def _excerpt(x):
-                # Atomic-call design law (Josh, 2026-12-20): inline excerpts stay
+                # Atomic-call design law (Operator, 2026-12-20): inline excerpts stay
                 # small. A file_read of a persisted evidence file used to inline
                 # up to 20000 chars, making review prompts ~19k (the bloated
                 # complaint). The pointer in the review prompt tells the model to
@@ -219,7 +219,7 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
                         return compact(res["data"], 2500)
                 return compact(x, 2200 if x == evidence[-1] else 800)
 
-            # Atomic-call design law (Josh, 2026-12-20): every decision call
+            # Atomic-call design law (Operator, 2026-12-20): every decision call
             # carries only what that step acts on. The old shape re-sent the
             # whole world every round (soul state + 4 evidence rows + host
             # facts + catalog invitation + delegation boilerplate). Two scoped
@@ -281,7 +281,7 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
                 # takes over: with concrete successful evidence it accepts
                 # immediately; without evidence it keeps trying with a forced
                 # dispatch to a working panel instead of stopping.
-                # Josh's rule (2026-12-14): no permission stops, no hard caps.
+                # Operator's rule (2026-12-14): no permission stops, no hard caps.
                 brain_down += 1
                 chain_note = "; ".join(a["hop"] + ": " + a["error"] for a in exc.attempts)[:300]
                 best = next((r for r in reversed(evidence)

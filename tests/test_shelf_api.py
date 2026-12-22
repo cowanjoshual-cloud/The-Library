@@ -76,7 +76,7 @@ def _fixture(root):
     _write(os.path.join(lib, "jobs.json"), json.dumps({"jobs": jobs}))
 
     _write(os.path.join(lib, "letters", "letter_l1.json"), json.dumps({
-        "id": "L1", "letter_type": "note", "from": "Josh", "to": "Librarian",
+        "id": "L1", "letter_type": "note", "from": "Operator", "to": "Librarian",
         "subject": "Morning letter grounding", "status": "delivered",
         "created_at": "2026-12-13T08:00:00", "thread_id": "",
         "body": "Ground the letters in real facts. The zeppelin anecdote "
@@ -202,7 +202,7 @@ def test_conversations_entries(client):
     d = client.get("/api/shelves/conversations/entries").json()
     assert d["total"] == 2
     titles = [e["title"] for e in d["entries"]]
-    assert titles[0] == "For the Librarian from Josh"
+    assert titles[0] == "For the Librarian from Operator"
     e = d["entries"][1]
     assert e["citation"] == ("library/entries/"
                              "entry_20261213_100000_hey_there_im_researching.md")
@@ -213,7 +213,7 @@ def test_mailroom_entries(client):
     d = client.get("/api/shelves/mailroom/entries").json()
     assert d["total"] == 2
     assert d["entries"][0]["title"] == "Re: Morning letter grounding"
-    assert "Josh → Librarian" in d["entries"][1]["summary"]
+    assert "Operator → Librarian" in d["entries"][1]["summary"]
     assert d["entries"][1]["fields"]["thread_id"] == ""
 
 

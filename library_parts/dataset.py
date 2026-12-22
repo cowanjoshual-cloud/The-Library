@@ -22,11 +22,11 @@ class Dataset:
         Distills high-quality episodic folios into instruction fine-tuning datasets.
 
         Outputs:
-          - {topic}_instruct.jsonl  (ChatML, for trl/unsloth SFTTrainer)
+          - {topic}_instruct.jsonl  (ChatML, for trl/local_studio SFTTrainer)
           - {topic}_alpaca.json     (Alpaca format, for general use)
           - lora_config_{topic}.json
           - Modelfile.{topic}       (Ollama packaging)
-          - train_lora_{topic}.py   (ready-to-run unsloth training script)
+          - train_lora_{topic}.py   (ready-to-run local_studio training script)
         """
         threshold = quality_threshold or self.LORA_QUALITY_THRESHOLD
         print(f" [Librarian] Distilling memory into LoRA fine-tuning dataset (threshold: {threshold})...")
@@ -157,7 +157,7 @@ class Dataset:
         config = {
             "model_base": base_model,
             "task_type": "CAUSAL_LM",
-            "training_framework": "unsloth",  # falls back to trl/peft if unsloth unavailable
+            "training_framework": "local_studio",  # falls back to trl/peft if local_studio unavailable
             "lora_parameters": {
                 "r": rank,
                 "lora_alpha": rank * 2,

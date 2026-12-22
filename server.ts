@@ -34,6 +34,7 @@ const HOST = "0.0.0.0";
 const store = new LibraryStore(ROOT);
 const smartRouter = new JarvisSmartRouter();
 const tieredMemory = new TieredMemorySystem(store);
+tieredMemory.startBackgroundConsolidation(30000);
 const atomicEngine = new AtomicAdventureEngine(store, smartRouter, tieredMemory);
 const app = express();
 app.use(express.json({ limit: "2mb" }));
@@ -796,6 +797,15 @@ app.use("/desk", express.static(path.join(ROOT, "desk")));
 app.use("/src/assets/images", express.static(path.join(ROOT, "src", "assets", "images")));
 
 app.get("/", (_req, res) => {
+  res.sendFile(path.join(ROOT, "desk", "hub.html"));
+});
+app.get("/hub", (_req, res) => {
+  res.sendFile(path.join(ROOT, "desk", "hub.html"));
+});
+app.get("/hall", (_req, res) => {
+  res.sendFile(path.join(ROOT, "desk", "world.html"));
+});
+app.get("/world", (_req, res) => {
   res.sendFile(path.join(ROOT, "desk", "world.html"));
 });
 app.get("/classic", (_req, res) => {
@@ -806,9 +816,6 @@ app.get("/reading-room", (_req, res) => {
 });
 app.get("/workshop", (_req, res) => {
   res.sendFile(path.join(ROOT, "desk", "index.html"));
-});
-app.get("/hub", (_req, res) => {
-  res.sendFile(path.join(ROOT, "desk", "hub.html"));
 });
 
 // =========================================================================
@@ -870,6 +877,11 @@ app.post("/api/memory/claims", (req, res) => {
     sourceRef: String(data.sourceRef || "operator_entry"),
   });
   res.json({ claim });
+});
+
+app.post("/api/memory/consolidate", (_req, res) => {
+  const result = tieredMemory.consolidateIdleMemories();
+  res.json(result);
 });
 
 app.post("/api/memory/adventure", async (req, res) => {

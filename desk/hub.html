@@ -35,13 +35,17 @@
 
     <!-- Navigation to Other Views -->
     <div class="hub-header-actions">
-      <a href="/" class="hub-btn" title="Grand 3D Hall">
+      <button id="mobileDrawerOpenBtn" class="hub-btn primary mobile-only" type="button" title="Open Memory Console">
+        <span>🧠 Memory</span>
+        <span class="hub-mem-badge" id="mobileDrawerBadge">0</span>
+      </button>
+      <a href="/hall" class="hub-btn desktop-only" title="Grand 3D Hall">
         <span>🏛️ Hall</span>
       </a>
-      <a href="/reading-room" class="hub-btn" title="Fireside Reading Room">
+      <a href="/reading-room" class="hub-btn desktop-only" title="Fireside Reading Room">
         <span>📖 Reading Room</span>
       </a>
-      <a href="/workshop" class="hub-btn" title="Workshop Console">
+      <a href="/workshop" class="hub-btn desktop-only" title="Workshop Console">
         <span>⚙️ Workshop</span>
       </a>
       <button id="syncMemoryBtn" class="hub-btn teal" type="button" title="Synchronize memory tiers">
@@ -126,8 +130,14 @@
       </div>
     </section>
 
-    <!-- Right Column: Active Tiered Memory Console -->
-    <aside class="hub-memory-col" aria-label="Tiered Memory Console">
+    <!-- Right Column: Active Tiered Memory Console / Mobile Drawer -->
+    <aside class="hub-memory-col" id="memoryCol" aria-label="Tiered Memory Console">
+      <!-- Mobile Drawer Drag Bar / Header -->
+      <div class="hub-drawer-top mobile-only">
+        <div class="hub-drawer-drag-pill"></div>
+        <div class="hub-drawer-title">Tiered Memory Console</div>
+        <button type="button" class="hub-drawer-close" id="mobileDrawerCloseBtn" aria-label="Close memory drawer">✕</button>
+      </div>
       <!-- Tabs -->
       <nav class="hub-mem-tabs">
         <button type="button" class="hub-tab-btn active" data-tab="working" id="tabWorking">
@@ -232,6 +242,9 @@
         </div>
       </div>
     </aside>
+
+    <!-- Mobile Drawer Backdrop -->
+    <div class="hub-drawer-backdrop" id="drawerBackdrop"></div>
   </main>
 
   <!-- Modal: New Semantic Claim -->
