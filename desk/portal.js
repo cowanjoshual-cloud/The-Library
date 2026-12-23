@@ -59,6 +59,40 @@
         window.LibrarySetup?.open?.({ mode: "full" });
       };
     }
+
+    const saveTokenBtn = portal.querySelector("#portalSaveTokenBtn");
+    if (saveTokenBtn) {
+      saveTokenBtn.onclick = async () => {
+        const inp = portal.querySelector("#portalTokenInput");
+        const token = inp ? inp.value.trim() : "";
+        const errBox = document.getElementById("portalAuthError");
+        if (!token) {
+          if (errBox) {
+            errBox.textContent = "Please enter a valid OAuth access token.";
+            errBox.hidden = false;
+          }
+          return;
+        }
+        try {
+          saveTokenBtn.disabled = true;
+          saveTokenBtn.textContent = "Connecting…";
+          const res = await fetch("/api/google/profile", {
+            headers: { Authorization: "Bearer " + token },
+          });
+          if (!res.ok) throw new Error("Invalid or expired OAuth access token.");
+          await res.json();
+          advanceToStep2();
+        } catch (err) {
+          if (errBox) {
+            errBox.textContent = err?.message || "Token verification failed.";
+            errBox.hidden = false;
+          }
+        } finally {
+          saveTokenBtn.disabled = false;
+          saveTokenBtn.textContent = "Connect";
+        }
+      };
+    }
   }
 
   async function triggerSignIn() {

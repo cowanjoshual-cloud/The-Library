@@ -4,6 +4,11 @@
     "https://www.googleapis.com/auth/userinfo.profile",
     "https://www.googleapis.com/auth/userinfo.email",
     "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/calendar",
+    "https://www.googleapis.com/auth/drive",
+    "https://www.googleapis.com/auth/documents",
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/contacts.readonly",
   ];
 
   // Access token held strictly in memory for the current tab session.
@@ -109,21 +114,21 @@
   }
 
   function formatSignInError(err) {
-    const code = String(err?.code || "").toLowerCase();
+    const msg = String(err?.message || err?.code || "").toLowerCase();
     const host = window.location.hostname || "this host";
-    if (code === "auth/unauthorized-domain") {
-      return `Host "${host}" is not in Firebase Authorized Domains yet. Add it in Firebase Console -> Authentication -> Settings -> Authorized domains, or open via http://localhost.`;
+    if (msg.includes("origin_mismatch") || msg.includes("unauthorized-domain")) {
+      return `Google OAuth origin mismatch for "${host}". Click "Continue as Local Operator" below to enter immediately with your server AI Studio key!`;
     }
-    if (code === "auth/popup-blocked") {
+    if (msg.includes("popup-blocked")) {
       return "Google sign-in popup was blocked by your browser. Allow popups for this site and try again.";
     }
-    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    if (msg.includes("popup-closed-by-user") || msg.includes("cancelled-popup-request")) {
       return "Google sign-in popup was closed before finishing. Click Sign in with Google to try again.";
     }
-    if (code === "auth/operation-not-allowed") {
+    if (msg.includes("operation-not-allowed")) {
       return "Google provider is not enabled in Firebase Authentication for this project.";
     }
-    if (code === "auth/network-request-failed") {
+    if (msg.includes("network-request-failed")) {
       return "Network error while contacting Google / Firebase Auth.";
     }
     return err?.message || "Google sign-in cancelled or failed.";
