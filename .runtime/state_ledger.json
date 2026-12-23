@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "savedAt": "2026-12-23T18:53:12.501Z",
+  "setup": {
+    "setupCompleted": false,
+    "userName": "",
+    "userEmail": "",
+    "googlePhotoUrl": "",
+    "customModelUrl": "",
+    "ollamaUrl": "http://127.0.0.1:11434",
+    "librarianModel": "gemini-4-hydrogen",
+    "librarianFallbackGemini": true,
+    "chatModel": "gemini-4-hydrogen",
+    "idlePaused": false,
+    "discoveredModels": [],
+    "enabledRouterModels": null,
+    "providerKeys": {
+      "custom_token": "",
+      "nvidia": "",
+      "openrouter": "",
+      "groq": "",
+      "cerebras": "",
+      "mistral": "",
+      "deepseek": "",
+      "huggingface": "",
+      "together": "",
+      "sambanova": "",
+      "nous": ""
+    }
+  },
+  "jarvisConversation": [],
+  "librarianConversation": [],
+  "councilConversation": [],
+  "letters": [
+    {
+      "id": "letter_20261223_181615_dawn",
+      "kind": "letter",
+      "letter_type": "morning",
+      "thread_id": "thread_20261223_welcome",
+      "reply_to": [],
+      "from": "Librarian",
+      "to": "Operator",
+      "subject": "Morning letter — December 23, 2026",
+      "body": "Good day,\n\nThe lamps are lit and the shelves are in order. The Concierge is at the front desk for direct conversation, and the workroom is ready whenever you wish to assign a task or inspect a folio.\n\n— The Librarian",
+      "status": "unread",
+      "created_at": "2026-12-23T18:16:15.352Z",
+      "read_at": null,
+      "replied_by": null,
+      "deliver_at": null,
+      "dawn_delivered": true,
+      "delivered": {
+        "desktop": "2026-12-23T18:16:15.352Z",
+        "mesh": {
+          "skipped": "local web session"
+        }
+      }
+    }
+  ],
+  "jobs": [],
+  "verifications": [
+    {
+      "id": "verif_20261223_183023_5830f4",
+      "kind": "change_request",
+      "title": "Verify test request",
+      "task": "No-op verify",
+      "submitted_by": "concierge",
+      "status": "rejected",
+      "rationale": "verification cleanup",
+      "created_at": "2026-12-23T18:30:23.278Z",
+      "decided_at": "2026-12-23T18:30:23.282Z",
+      "decided_by": "librarian"
+    }
+  ]
+}

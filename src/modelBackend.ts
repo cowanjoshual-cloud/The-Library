@@ -31,6 +31,23 @@ export function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+let cachedAudioAi: GoogleGenAI | null = null;
+let cachedAudioKey = "";
+
+export function getGeminiAudioClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) return null;
+  if (!cachedAudioAi || cachedAudioKey !== apiKey) {
+    cachedAudioKey = apiKey;
+    cachedAudioAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: "v1beta",
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+  }
+  return cachedAudioAi;
+}
+
 export async function discoverServedLlms(store: LibraryStore): Promise<{
   models: DiscoveredLlm[];
   endpoints: Array<{ name: string; url: string; reachable: boolean; count: number }>;
@@ -84,7 +101,7 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     name: "Google Gemini Free Router",
     url: "https://generativelanguage.googleapis.com",
     reachable: geminiReady,
-    count: 3,
+    count: 4,
   });
   pushModel({
     id: "gemini-3.5-flash-lite",
@@ -92,9 +109,19 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     provider: "google",
     endpoint: "google-ai-studio",
     status: geminiReady ? "reachable" : "configured",
-    tier: "Free Tier · Light/Fast (30 RPM / 1500 RPD)",
+    tier: "Free Tier · Highest Quota (30 RPM / 1500 RPD)",
     recommendedFor: "concierge",
-    details: "Concierge Smart Router fast tier for lightweight queries & status checks",
+    details: "Concierge default high-quota free-tier model for desk routing & conversation",
+  });
+  pushModel({
+    id: "gemini-helium",
+    label: "Gemini Helium",
+    provider: "google",
+    endpoint: "google-ai-studio",
+    status: geminiReady ? "reachable" : "configured",
+    tier: "Free Tier · Balanced Step-Up (15 RPM / 1000 RPD)",
+    recommendedFor: "concierge",
+    details: "Concierge Smart Router balanced step-up tier",
   });
   pushModel({
     id: "gemini-4-hydrogen",
@@ -102,9 +129,9 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     provider: "google",
     endpoint: "google-ai-studio",
     status: geminiReady ? "reachable" : "configured",
-    tier: "Free Tier · Standard/Tools (15 RPM / 500 RPD)",
-    recommendedFor: "both",
-    details: "Concierge Smart Router primary tool-calling & reasoning tier",
+    tier: "Free Tier · Deep Reasoning (15 RPM / 500 RPD)",
+    recommendedFor: "librarian",
+    details: "Librarian heavy reasoning & tool-calling tier",
   });
   pushModel({
     id: "gemini-4-live",

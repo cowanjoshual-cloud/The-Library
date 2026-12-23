@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Cormorant+Garamond:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/desk/reading-room.css?v=9">
+  <link rel="stylesheet" href="/desk/reading-room.css?v=13">
 </head>
 <body>
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -54,7 +54,7 @@
         <div class="entity-bar">
           <div class="entity-controls">
             <span class="status-dot" id="statusDot" data-state="idle" aria-hidden="true"></span>
-            <span class="entity-meta" id="deskModelMeta">gemini-4-hydrogen</span>
+            <span class="entity-meta" id="deskModelMeta">gemini-3.5-flash-lite</span>
             <select id="rrLibrarianModel" class="rr-model-select" aria-label="Librarian model" hidden></select>
             <div class="council-seats" id="councilSeats" hidden>
               <span>1. Librarian</span>
@@ -91,10 +91,13 @@
               <button class="ghost-btn" id="quiet" type="button" hidden>Mute</button>
               <span id="heard" class="heard-text" role="status"></span>
             </div>
-            <button class="primary-btn" id="sendbtn" type="submit">
-              <span id="sendLabel">Send</span>
-              <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
-            </button>
+            <div class="compose-submit-group">
+              <button class="ghost-btn" id="clearChatBtn" type="button" title="Clear active chamber history">Clear</button>
+              <button class="primary-btn" id="sendbtn" type="submit">
+                <span id="sendLabel">Send</span>
+                <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
+              </button>
+            </div>
           </div>
         </form>
       </section>
@@ -110,6 +113,8 @@
           <div class="segmented" role="tablist" aria-label="Mailbox filter">
             <button type="button" role="tab" class="seg-btn active" data-mail-tab="inbox">Inbox</button>
             <button type="button" role="tab" class="seg-btn" data-mail-tab="archived">Archived</button>
+            <button type="button" role="tab" class="seg-btn" data-mail-tab="gmail">Gmail</button>
+            <button type="button" role="tab" class="seg-btn" data-mail-tab="requests">Requests</button>
             <button type="button" role="tab" class="seg-btn" data-mail-tab="all">All</button>
           </div>
           <span class="dialog-meta" id="mailMetaLine"></span>
@@ -122,6 +127,12 @@
           </button>
         </div>
       </header>
+
+      <div class="gmail-toolbar" id="gmailSearchRow" hidden>
+        <input id="gmailSearchInput" class="graph-search" type="search" placeholder="Search Gmail (e.g. from:alice, is:unread)…" aria-label="Search Gmail">
+        <button type="button" class="ghost-btn" id="gmailSearchBtn">Search</button>
+        <button type="button" class="ghost-btn" id="gmailRefreshBtn">Refresh</button>
+      </div>
 
       <form class="mail-compose" id="mailComposeForm" hidden>
         <div class="compose-fields">
@@ -145,10 +156,37 @@
         </div>
       </form>
 
+      <form class="mail-compose" id="gmailComposeForm" hidden>
+        <div class="compose-fields">
+          <label class="grow">
+            <span>To (Email)</span>
+            <input id="gmailComposeTo" type="email" placeholder="recipient@example.com" required>
+          </label>
+          <label class="grow">
+            <span>Subject</span>
+            <input id="gmailComposeSubject" type="text" placeholder="Subject" required>
+          </label>
+        </div>
+        <textarea id="gmailComposeBody" rows="4" placeholder="Write email message…" required></textarea>
+        <div class="compose-actions">
+          <span id="gmailComposeStatus" class="letter-status" role="status"></span>
+          <button type="button" class="ghost-btn" id="cancelGmailCompose">Cancel</button>
+          <button type="submit" class="primary-btn" id="sendGmailComposeBtn">Review &amp; Send</button>
+        </div>
+      </form>
+
       <div class="mail-split">
         <div class="mail-list" id="mailboxList"></div>
         <article class="mail-detail" id="letterDetail">
           <div class="mail-empty" id="letterEmpty" hidden>Empty</div>
+
+          <div id="gmailConnectPrompt" class="gmail-auth-card" hidden>
+            <h3>Connect Google &amp; Gmail</h3>
+            <p class="gmail-auth-copy">Sign in with your Google Account to read your real Gmail inbox here. Concierge stays strictly read-only; The Librarian always asks your confirmation before sending or changing any email.</p>
+            <div id="gmailConnectBtnWrap"></div>
+            <p id="gmailConnectErr" class="letter-status" role="status"></p>
+          </div>
+
           <div id="letterContent" hidden>
             <div class="letter-top-row">
               <div>
@@ -176,7 +214,59 @@
               </div>
             </form>
           </div>
+
+          <div id="gmailContent" hidden>
+            <div class="letter-top-row">
+              <div>
+                <h3 id="gmailSubject"></h3>
+                <p class="letter-meta" id="gmailMeta"></p>
+              </div>
+              <div class="letter-actions">
+                <button type="button" class="ghost-btn" id="gmailArchiveBtn">Archive</button>
+                <button type="button" class="ghost-btn" id="gmailTrashBtn">Trash</button>
+              </div>
+            </div>
+            <p id="gmailBody" class="letter-body"></p>
+            <form class="mail-reply" id="gmailReplyForm">
+              <label class="sr-only" for="gmailReplyBody">Reply via Gmail</label>
+              <textarea id="gmailReplyBody" rows="3" placeholder="Write a Gmail reply (confirmation required before sending)…"></textarea>
+              <div class="compose-actions">
+                <span class="letter-status" id="gmailStatus" role="status"></span>
+                <button class="primary-btn" id="gmailReplyBtn" type="submit">Review &amp; Reply</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="changeReqContent" hidden>
+            <div class="letter-top-row">
+              <div>
+                <h3 id="reqTitle"></h3>
+                <p class="letter-meta" id="reqMeta"></p>
+              </div>
+              <div class="letter-actions">
+                <button type="button" class="ghost-btn" id="reqInspectBgBtn" hidden>Inspect Blue/Green Diff</button>
+                <button type="button" class="primary-btn" id="reqApproveBtn">Approve &amp; Execute</button>
+                <button type="button" class="ghost-btn" id="reqRejectBtn">Reject</button>
+              </div>
+            </div>
+            <p id="reqBody" class="letter-body"></p>
+            <span class="letter-status" id="reqStatus" role="status"></span>
+          </div>
         </article>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Explicit Confirmation Dialog for Gmail Write Actions -->
+  <dialog id="gmailConfirmDialog" class="lib-dialog lib-confirm-dialog" aria-labelledby="gmailConfirmTitle">
+    <div class="dialog-shell">
+      <header class="dialog-head">
+        <h2 id="gmailConfirmTitle">Confirm Gmail Action</h2>
+      </header>
+      <p id="gmailConfirmSummary" class="letter-body"></p>
+      <div class="compose-actions">
+        <button type="button" class="ghost-btn" id="gmailConfirmCancelBtn">Cancel</button>
+        <button type="button" class="primary-btn" id="gmailConfirmOkBtn">Confirm &amp; Proceed</button>
       </div>
     </div>
   </dialog>
@@ -192,6 +282,7 @@
             <button type="button" role="tab" class="seg-btn" data-journal-tab="routing">Routing</button>
             <button type="button" role="tab" class="seg-btn" data-journal-tab="pulse">Pulse</button>
             <button type="button" role="tab" class="seg-btn" data-journal-tab="reports">Reports</button>
+            <button type="button" role="tab" class="seg-btn" data-journal-tab="bluegreen">Blue/Green</button>
           </div>
           <button type="button" class="ghost-btn" id="refreshAtlasBtn">Refresh</button>
           <button type="button" class="dialog-close" id="closeJournal" aria-label="Close journal">
@@ -201,14 +292,47 @@
       </header>
 
       <section class="journal-pane" id="paneMemory">
+        <div class="graph-toolbar" aria-label="Memory graph controls">
+          <div class="graph-filters" role="group" aria-label="Filter memory layers">
+            <button type="button" class="graph-filter-btn active" data-graph-filter="all">All</button>
+            <button type="button" class="graph-filter-btn" data-graph-filter="trace">Traces</button>
+            <button type="button" class="graph-filter-btn" data-graph-filter="folio">Folios</button>
+            <button type="button" class="graph-filter-btn" data-graph-filter="claim">Claims</button>
+            <button type="button" class="graph-filter-btn" data-graph-filter="session">Sessions</button>
+            <button type="button" class="graph-filter-btn" data-graph-filter="letter">Letters</button>
+          </div>
+          <input id="graphSearchInput" class="graph-search" type="search" placeholder="Search memories, traces, keys…" aria-label="Search memory graph">
+          <div class="graph-actions">
+            <button type="button" class="graph-action-btn active" id="graphHistoryToggle" aria-pressed="true" title="Show superseded claim lineage">History</button>
+            <button type="button" class="graph-action-btn" id="graphZoomOutBtn" aria-label="Zoom out" title="Zoom out">−</button>
+            <button type="button" class="graph-action-btn" id="graphZoomInBtn" aria-label="Zoom in" title="Zoom in">+</button>
+            <button type="button" class="graph-action-btn" id="graphFitBtn" title="Fit graph to view">Fit</button>
+            <button type="button" class="graph-action-btn" id="graphUnpinBtn" title="Release dragged nodes">Reset</button>
+          </div>
+        </div>
         <div class="atlas-split">
-          <div class="atlas-canvas-wrap">
-            <svg id="memoryGraphSvg" class="atlas-svg" viewBox="0 0 760 440" role="img" aria-label="Memory graph"></svg>
+          <div class="atlas-canvas-wrap" id="memoryCanvasWrap">
+            <svg id="memoryGraphSvg" class="atlas-svg atlas-svg-d3" role="img" aria-label="Interactive D3 memory network graph"></svg>
+            <div class="graph-tooltip" id="graphTooltip" hidden></div>
+            <div class="graph-hud">
+              <span class="graph-legend" id="graphLegend">
+                <span class="leg-item"><i class="leg-sym leg-anchor"></i>Core</span>
+                <span class="leg-item"><i class="leg-sym leg-trace"></i>Trace</span>
+                <span class="leg-item"><i class="leg-sym leg-folio"></i>Folio</span>
+                <span class="leg-item"><i class="leg-sym leg-claim"></i>Claim</span>
+                <span class="leg-item"><i class="leg-sym leg-session"></i>Session</span>
+                <span class="leg-item"><i class="leg-sym leg-letter"></i>Letter</span>
+              </span>
+              <span class="graph-stats" id="graphStatsLine">Loading…</span>
+            </div>
+            <div class="graph-empty" id="graphEmptyState" hidden>No matching memories</div>
           </div>
           <aside class="atlas-inspector" id="memoryInspector">
             <h3 id="memInsTitle">The Library</h3>
             <p id="memInsMeta" class="inspector-meta"></p>
+            <p id="memInsId" class="inspector-id" hidden></p>
             <p id="memInsBody" class="inspector-body"></p>
+            <div id="memInsExtras" class="inspector-extras"></div>
           </aside>
         </div>
       </section>
@@ -240,13 +364,80 @@
           </article>
         </div>
       </section>
+
+      <section class="journal-pane" id="paneBlueGreen" hidden>
+        <div class="bg-summary">
+          <span class="bg-summary-meta" id="bgGenMeta">Generation 0 · Live Blue ready</span>
+          <div class="bg-summary-actions">
+            <button type="button" class="ghost-btn" id="bgToggleStageBtn">Stage Edit</button>
+            <button type="button" class="ghost-btn" id="bgRollbackBtn" disabled>Rollback Blue</button>
+          </div>
+        </div>
+
+        <form class="bg-stage-form" id="bgStageForm" hidden>
+          <div class="compose-fields">
+            <label class="grow">
+              <span>Workspace Path</span>
+              <input id="bgStagePath" type="text" placeholder="desk/example.js" required>
+            </label>
+            <label class="grow">
+              <span>Reason</span>
+              <input id="bgStageReason" type="text" placeholder="Describe this edit">
+            </label>
+          </div>
+          <label class="sr-only" for="bgStageContent">Staged file content</label>
+          <textarea id="bgStageContent" rows="5" placeholder="Full file contents to test in isolated Green…" required></textarea>
+          <div class="compose-actions">
+            <span id="bgStageStatus" class="letter-status" role="status"></span>
+            <button type="button" class="ghost-btn" id="bgCancelStageBtn">Cancel</button>
+            <button type="submit" class="primary-btn" id="bgSubmitStageBtn">Stage &amp; Test in Green</button>
+          </div>
+        </form>
+
+        <div class="mail-split">
+          <div class="mail-list" id="bgCandidateList"></div>
+          <article class="mail-detail" id="bgDetail">
+            <div class="mail-empty" id="bgEmpty">No staged Green candidates yet.</div>
+            <div id="bgDetailContent" hidden>
+              <div class="letter-top-row">
+                <div>
+                  <h3 id="bgCandTitle"></h3>
+                  <p class="letter-meta" id="bgCandMeta"></p>
+                </div>
+                <div class="letter-actions">
+                  <button type="button" class="ghost-btn" id="bgTestBtn">Re-run Green Tests</button>
+                  <button type="button" class="primary-btn" id="bgPromoteBtn">Promote to Live</button>
+                </div>
+              </div>
+              <p class="bg-paths" id="bgCandPaths"></p>
+              <span class="letter-status" id="bgActionStatus" role="status"></span>
+              <div class="bg-diff-head" id="bgDiffHead" hidden>
+                <div class="bg-diff-tabs" id="bgDiffTabs" role="tablist" aria-label="Changed files"></div>
+                <div class="bg-diff-controls">
+                  <span class="bg-diff-summary" id="bgDiffSummary"></span>
+                  <div class="segmented" role="group" aria-label="Diff view mode">
+                    <button type="button" class="seg-btn active" data-bg-diff-mode="unified">Unified</button>
+                    <button type="button" class="seg-btn" data-bg-diff-mode="split">Split</button>
+                  </div>
+                </div>
+              </div>
+              <div class="bg-diff-viewer" id="bgDiffViewer"></div>
+              <div class="bg-checks" id="bgChecksList"></div>
+            </div>
+          </article>
+        </div>
+      </section>
     </div>
   </dialog>
 
-  <script src="/desk/setup.js?v=2"></script>
-  <script defer src="/desk/journal-atlas.js?v=2"></script>
-  <script defer src="/desk/reading-room.js?v=9"></script>
+  <script src="/vendor/d3.min.js"></script>
+  <script src="/vendor/firebase/firebase-app-compat.js"></script>
+  <script src="/vendor/firebase/firebase-auth-compat.js"></script>
+  <script src="/desk/google-auth.js?v=2"></script>
+  <script src="/desk/setup.js?v=4"></script>
+  <script defer src="/desk/journal-atlas.js?v=5"></script>
+  <script defer src="/desk/reading-room.js?v=11"></script>
   <script defer src="/desk/live.js?v=2"></script>
-  <script defer src="/desk/voice.js?v=2"></script>
+  <script defer src="/desk/voice.js?v=3"></script>
 </body>
 </html>

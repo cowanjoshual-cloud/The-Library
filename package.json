@@ -14,7 +14,9 @@
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
+    "d3": "^7.9.2",
     "express": "^4.21.2",
+    "firebase": "^13.5.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {

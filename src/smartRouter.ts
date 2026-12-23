@@ -37,7 +37,7 @@ export class JarvisSmartRouter {
   readonly slots: FreeModelSlot[] = [
     {
       id: "gemini-3.5-flash-lite",
-      label: "Gemini 3.5 Flash-Lite (Free Tier)",
+      label: "Gemini 3.5 Flash-Lite (Free Tier · Highest Quota)",
       provider: "google",
       tier: "light",
       rpmLimit: 30,
@@ -51,10 +51,25 @@ export class JarvisSmartRouter {
       lastLatencyMs: null,
     },
     {
-      id: "gemini-4-hydrogen",
-      label: "Gemini 4 Hydrogen (Free Tier)",
+      id: "gemini-helium",
+      label: "Gemini Helium (Free Tier · Balanced)",
       provider: "google",
       tier: "standard",
+      rpmLimit: 15,
+      rpdLimit: 1000,
+      enabled: true,
+      recentCalls: [],
+      dailyUsed: 0,
+      dailyDate: todayStamp(),
+      cooldownUntil: 0,
+      lastError: null,
+      lastLatencyMs: null,
+    },
+    {
+      id: "gemini-4-hydrogen",
+      label: "Gemini 4 Hydrogen (Free Tier · Deep Reasoning)",
+      provider: "google",
+      tier: "complex",
       rpmLimit: 15,
       rpdLimit: 500,
       enabled: true,
@@ -134,12 +149,13 @@ export class JarvisSmartRouter {
     const difficulty = this.classifyDifficulty(prompt, Boolean(options?.voiceMode));
     const excluded = new Set(options?.excludeModels || []);
 
-    // Order of preference per difficulty
+    // Concierge always starts on the highest-quota free-tier model (gemini-3.5-flash-lite),
+    // stepping up through gemini-helium and gemini-4-hydrogen only when needed or rotated.
     const orderByDifficulty: Record<TaskDifficulty, string[]> = {
-      light: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-live"],
-      standard: ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-4-live"],
-      complex: ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-4-live"],
-      voice: ["gemini-4-live", "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
+      light: ["gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen", "gemini-4-live"],
+      standard: ["gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen", "gemini-4-live"],
+      complex: ["gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen", "gemini-4-live"],
+      voice: ["gemini-4-live", "gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen"],
     };
 
     const preferredIds = orderByDifficulty[difficulty];
@@ -160,7 +176,7 @@ export class JarvisSmartRouter {
       chosen =
         candidates.find((s) => s.enabled) ||
         this.slots.find((s) => s.enabled && !excluded.has(s.id)) ||
-        this.slots[1];
+        this.slots[0];
     }
 
     this.pruneSlot(chosen, now);

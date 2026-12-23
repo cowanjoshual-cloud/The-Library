@@ -4,6 +4,7 @@ import vm from "node:vm";
 import type { LibraryStore } from "./libraryStore.ts";
 import type { JarvisSmartRouter } from "./smartRouter.ts";
 import type { TieredMemorySystem, WorkingTrace, WorkingStep } from "./tieredMemory.ts";
+import type { BlueGreenManager } from "./blueGreenManager.ts";
 import { getGeminiClient, callLibrarianModel } from "./modelBackend.ts";
 
 export interface AtomicActionResult {
@@ -16,12 +17,19 @@ export class AtomicAdventureEngine {
   private readonly store: LibraryStore;
   private readonly smartRouter: JarvisSmartRouter;
   private readonly memory: TieredMemorySystem;
+  private readonly blueGreen?: BlueGreenManager;
   private readonly rootDir: string;
 
-  constructor(store: LibraryStore, smartRouter: JarvisSmartRouter, memory: TieredMemorySystem) {
+  constructor(
+    store: LibraryStore,
+    smartRouter: JarvisSmartRouter,
+    memory: TieredMemorySystem,
+    blueGreen?: BlueGreenManager
+  ) {
     this.store = store;
     this.smartRouter = smartRouter;
     this.memory = memory;
+    this.blueGreen = blueGreen;
     this.rootDir = process.cwd();
   }
 
@@ -31,14 +39,26 @@ export class AtomicAdventureEngine {
   private async executeAtomicPanel(
     panel: string,
     arg: string,
-    trace: WorkingTrace
+    trace: WorkingTrace,
+    googleAccessToken?: string
   ): Promise<AtomicActionResult> {
     const cleanArg = String(arg || "").trim();
     const isLibrarian = trace.persona === "librarian";
 
-    // Strict role separation: only The Librarian may modify files, memory ledger, or execute code
-    if (!isLibrarian && (panel === "file_write" || panel === "memory_commit" || panel === "code_sandbox")) {
-      const msg = `Concierge is read-only for computer and memory mutations. Route "${panel}" to The Librarian.`;
+    // Strict role separation: Concierge is strictly READ-ONLY across workspace, memory, Blue/Green, and Gmail mutations.
+    // Concierge can read anything and submit change requests (`submit_change_request`) to The Librarian.
+    if (
+      !isLibrarian &&
+      (panel === "file_write" ||
+        panel === "memory_commit" ||
+        panel === "code_sandbox" ||
+        panel.startsWith("blue_green_") ||
+        panel === "gmail_send" ||
+        panel === "gmail_modify" ||
+        panel === "gmail_trash" ||
+        panel === "gmail_stage_send")
+    ) {
+      const msg = `Concierge is strictly read-only and cannot execute "${panel}". Use submit_change_request to send a proposal to The Librarian.`;
       return {
         outputSnippet: msg,
         discoveredFacts: [],
@@ -120,7 +140,7 @@ export class AtomicAdventureEngine {
       }
 
       case "file_write": {
-        // Librarian-only live hot-reloadable edit with automatic backup snapshot
+        // Librarian-only live hot-reloadable edit — staged and tested in Green before touching Blue
         const sep = cleanArg.indexOf("::");
         const altSep = sep >= 0 ? sep : cleanArg.indexOf("\n");
         if (altSep < 0) {
@@ -136,6 +156,26 @@ export class AtomicAdventureEngine {
           return { outputSnippet: "Missing target path for file_write", discoveredFacts: [], status: "error" };
         }
         try {
+          if (this.blueGreen) {
+            const bg = await this.blueGreen.stageTestAndPromote(rawPath, body, `Librarian trace ${trace.id}`);
+            if (!bg.promoted) {
+              const failedChecks = (bg.candidate.testReport?.checks || [])
+                .filter((c) => !c.ok)
+                .map((c) => `${c.name}: ${c.output}`)
+                .join(" | ");
+              return {
+                outputSnippet: `Blue/Green blocked live write for ${rawPath} (candidate ${bg.candidate.id} failed Green tests; Blue unchanged): ${failedChecks}`,
+                discoveredFacts: [],
+                status: "error",
+              };
+            }
+            const fact = `Blue/Green passed (${bg.candidate.testReport?.checks.length || 0} checks) and promoted ${rawPath} as Gen ${bg.generation} (candidate ${bg.candidate.id}).`;
+            return {
+              outputSnippet: fact,
+              discoveredFacts: [fact],
+              status: "success",
+            };
+          }
           const written = this.store.safeWorkspaceWrite(rawPath, body);
           const fact = `Librarian updated ${written.path} (${written.bytesWritten} bytes, created=${written.created}${written.backupId ? `, backup=${written.backupId}` : ""}).`;
           return {
@@ -149,6 +189,57 @@ export class AtomicAdventureEngine {
             discoveredFacts: [],
             status: "error",
           };
+        }
+      }
+
+      case "blue_green_stage": {
+        if (!this.blueGreen) {
+          return { outputSnippet: "Blue/Green manager unavailable", discoveredFacts: [], status: "error" };
+        }
+        const sep = cleanArg.indexOf("::");
+        if (sep < 0) {
+          return { outputSnippet: 'blue_green_stage expects "relative/path::complete file content"', discoveredFacts: [], status: "error" };
+        }
+        const targetPath = cleanArg.slice(0, sep).trim();
+        const content = cleanArg.slice(sep + 2);
+        try {
+          const cand = this.blueGreen.stageChanges([{ path: targetPath, content }], `Librarian staged in ${trace.id}`);
+          const tested = await this.blueGreen.testCandidate(cand.id);
+          const summary = (tested.testReport?.checks || []).map((c) => `${c.ok ? "PASS" : "FAIL"} ${c.name}`).join("; ");
+          const fact = `Green candidate ${tested.id} (${tested.status}): ${summary}`;
+          return {
+            outputSnippet: fact,
+            discoveredFacts: [fact],
+            status: tested.status === "passed" ? "success" : "error",
+          };
+        } catch (err) {
+          return { outputSnippet: `blue_green_stage failed: ${(err as Error).message}`, discoveredFacts: [], status: "error" };
+        }
+      }
+
+      case "blue_green_promote": {
+        if (!this.blueGreen) {
+          return { outputSnippet: "Blue/Green manager unavailable", discoveredFacts: [], status: "error" };
+        }
+        try {
+          const res = this.blueGreen.promoteCandidate(cleanArg);
+          const fact = `Promoted Green candidate ${cleanArg} to Gen ${res.generation}.`;
+          return { outputSnippet: fact, discoveredFacts: [fact], status: "success" };
+        } catch (err) {
+          return { outputSnippet: `blue_green_promote failed: ${(err as Error).message}`, discoveredFacts: [], status: "error" };
+        }
+      }
+
+      case "blue_green_rollback": {
+        if (!this.blueGreen) {
+          return { outputSnippet: "Blue/Green manager unavailable", discoveredFacts: [], status: "error" };
+        }
+        try {
+          const res = this.blueGreen.rollback();
+          const fact = `Rolled back ${res.restoredPaths.join(", ")} (now Gen ${res.generation}).`;
+          return { outputSnippet: fact, discoveredFacts: [fact], status: "success" };
+        } catch (err) {
+          return { outputSnippet: `blue_green_rollback failed: ${(err as Error).message}`, discoveredFacts: [], status: "error" };
         }
       }
 
@@ -344,6 +435,205 @@ export class AtomicAdventureEngine {
         }
       }
 
+      case "google_profile_read": {
+        if (!googleAccessToken) {
+          if (this.store.userName || this.store.userEmail) {
+            const summary = `Stored profile (sign in again for live Google refresh): name="${this.store.userName || "Operator"}", email="${this.store.userEmail || "not linked"}".`;
+            return { outputSnippet: summary, discoveredFacts: [summary], status: "success" };
+          }
+          return {
+            outputSnippet: "Google account is not signed in yet. Open Setup and click Sign in with Google.",
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+        try {
+          const res = await fetch(
+            "https://people.googleapis.com/v1/people/me?personFields=names,emailAddresses,photos",
+            {
+              headers: { Authorization: `Bearer ${googleAccessToken}` },
+              signal: AbortSignal.timeout(5000),
+            }
+          );
+          if (res.status === 401) {
+            return {
+              outputSnippet: "Google token expired. Please click Sign in with Google in Setup or Mailbox.",
+              discoveredFacts: [],
+              status: "error",
+            };
+          }
+          if (!res.ok) {
+            return {
+              outputSnippet: `Google profile lookup returned HTTP ${res.status}`,
+              discoveredFacts: [],
+              status: "error",
+            };
+          }
+          const profile = (await res.json()) as {
+            names?: Array<{ displayName?: string }>;
+            emailAddresses?: Array<{ value?: string }>;
+            photos?: Array<{ url?: string }>;
+          };
+          const name = profile.names?.[0]?.displayName || this.store.userName || "";
+          const email = profile.emailAddresses?.[0]?.value || this.store.userEmail || "";
+          if (name && !this.store.userName) this.store.userName = name;
+          if (email && !this.store.userEmail) this.store.userEmail = email;
+          const summary = `Google Account: ${name || "(no display name)"} <${email || "no email"}>`;
+          return { outputSnippet: summary, discoveredFacts: [summary], status: "success" };
+        } catch (err) {
+          return {
+            outputSnippet: `Google profile lookup failed: ${(err as Error).message}`,
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+      }
+
+      case "gmail_read": {
+        if (!googleAccessToken) {
+          return {
+            outputSnippet: "Gmail is not connected yet. Open Setup or Mailbox -> Gmail and click Sign in with Google.",
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+        try {
+          const params = new URLSearchParams({ maxResults: "6" });
+          if (cleanArg && cleanArg.toLowerCase() !== "inbox" && cleanArg.toLowerCase() !== "recent") {
+            params.set("q", cleanArg.slice(0, 140));
+          }
+          const listRes = await fetch(
+            `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params.toString()}`,
+            {
+              headers: { Authorization: `Bearer ${googleAccessToken}` },
+              signal: AbortSignal.timeout(6000),
+            }
+          );
+          if (listRes.status === 401) {
+            return {
+              outputSnippet: "Google session expired (401). Please click Sign in with Google again.",
+              discoveredFacts: [],
+              status: "error",
+            };
+          }
+          if (!listRes.ok) {
+            return {
+              outputSnippet: `Gmail API returned HTTP ${listRes.status}`,
+              discoveredFacts: [],
+              status: "error",
+            };
+          }
+          const listJson = (await listRes.json()) as { messages?: Array<{ id: string }> };
+          const ids = (listJson.messages || []).slice(0, 5);
+          if (!ids.length) {
+            const emptyMsg = cleanArg
+              ? `No Gmail messages matched "${cleanArg}".`
+              : "Gmail inbox returned 0 recent messages.";
+            return { outputSnippet: emptyMsg, discoveredFacts: [emptyMsg], status: "success" };
+          }
+          const details = await Promise.all(
+            ids.map(async (m) => {
+              const r = await fetch(
+                `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(m.id)}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
+                {
+                  headers: { Authorization: `Bearer ${googleAccessToken}` },
+                  signal: AbortSignal.timeout(5000),
+                }
+              );
+              if (!r.ok) return null;
+              return (await r.json()) as {
+                id: string;
+                snippet?: string;
+                payload?: { headers?: Array<{ name?: string; value?: string }> };
+              };
+            })
+          );
+          const facts = details
+            .filter((d): d is NonNullable<typeof d> => Boolean(d))
+            .map((d) => {
+              const hdrs = d.payload?.headers || [];
+              const subj = hdrs.find((h) => h.name === "Subject")?.value || "(No subject)";
+              const from = hdrs.find((h) => h.name === "From")?.value || "Unknown sender";
+              const date = hdrs.find((h) => h.name === "Date")?.value || "";
+              return `[Gmail ${d.id}] From: ${from} | Subject: ${subj}${date ? ` | Date: ${date}` : ""} | Snippet: ${(d.snippet || "").slice(0, 120)}`;
+            });
+          return {
+            outputSnippet: `Read ${facts.length} Gmail message(s):\n${facts.join("\n")}`,
+            discoveredFacts: facts,
+            status: "success",
+          };
+        } catch (err) {
+          return {
+            outputSnippet: `Gmail read failed: ${(err as Error).message}`,
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+      }
+
+      case "submit_change_request": {
+        if (!cleanArg) {
+          return {
+            outputSnippet: 'submit_change_request expects "Short Title :: Proposed change details"',
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+        const sep = cleanArg.indexOf("::");
+        const title = (sep >= 0 ? cleanArg.slice(0, sep) : cleanArg.slice(0, 72)).trim();
+        const details = (sep >= 0 ? cleanArg.slice(sep + 2) : cleanArg).trim();
+        const recId = this.store.newId("verif");
+        this.store.verifications.push({
+          id: recId,
+          kind: "change_request",
+          title: title || "Change Request",
+          task: details || title,
+          rationale: `Submitted via ${trace.persona} trace ${trace.id}`,
+          submitted_by: trace.persona,
+          status: "pending",
+          created_at: new Date().toISOString(),
+        });
+        this.store.saveRuntimeState();
+        const fact = `Submitted change request ${recId} to The Librarian: "${title}"`;
+        return {
+          outputSnippet: fact,
+          discoveredFacts: [fact],
+          status: "success",
+        };
+      }
+
+      case "gmail_stage_send": {
+        // Even The Librarian never fires a live email autonomously without explicit user confirmation in the UI.
+        const parts = cleanArg.split("::").map((p) => p.trim());
+        if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) {
+          return {
+            outputSnippet: 'gmail_stage_send expects "recipient@example.com :: Subject :: Email body"',
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+        const [to, subject, ...rest] = parts;
+        const body = rest.join(" :: ");
+        const recId = this.store.newId("verif");
+        this.store.verifications.push({
+          id: recId,
+          kind: "gmail_send",
+          title: `Confirm Gmail send to ${to}: ${subject}`,
+          task: body,
+          gmailDraft: { to, subject, body },
+          submitted_by: trace.persona,
+          status: "pending",
+          created_at: new Date().toISOString(),
+        });
+        this.store.saveRuntimeState();
+        const fact = `Staged Gmail draft ${recId} for "${to}" ("${subject}"). Explicit user confirmation in Mailbox -> Gmail is required before sending.`;
+        return {
+          outputSnippet: fact,
+          discoveredFacts: [fact],
+          status: "success",
+        };
+      }
+
       default: {
         return {
           outputSnippet: `Executed atomic action on ${panel}`,
@@ -442,7 +732,13 @@ export class AtomicAdventureEngine {
       persona === "librarian"
         ? `- memory_recall (arg: focused search terms for claims, folios, or past traces)\n` +
           `- file_read (arg: workspace file path or directory)\n` +
-          `- file_write (arg: "relative/path::complete file content" — automatic backup created)\n` +
+          `- file_write (arg: "relative/path::complete file content" — runs Blue/Green isolated tests before promoting)\n` +
+          `- blue_green_stage (arg: "relative/path::complete file content" — stage & test in Green without modifying live)\n` +
+          `- blue_green_promote (arg: candidate ID that passed Green tests)\n` +
+          `- blue_green_rollback (arg: "latest" — revert last promoted Blue/Green release)\n` +
+          `- google_profile_read (arg: "me" — read signed-in user's Google profile)\n` +
+          `- gmail_read (arg: search query or "inbox" — read user's Gmail messages)\n` +
+          `- gmail_stage_send (arg: "to@email :: Subject :: Body" — stage an outbound email for explicit user confirmation)\n` +
           `- web_search (arg: search query for web/encyclopedia lookup)\n` +
           `- web_fetch (arg: full http/https URL to extract)\n` +
           `- code_sandbox (arg: isolated JavaScript expression or snippet)\n` +
@@ -451,6 +747,9 @@ export class AtomicAdventureEngine {
           `- synthesize_answer (arg: "ready" once you have verified evidence to answer)\n\n`
         : `- memory_recall (arg: focused search terms for claims, folios, or past traces)\n` +
           `- file_read (arg: workspace file path or directory — READ-ONLY)\n` +
+          `- google_profile_read (arg: "me" — read signed-in user's Google profile — READ-ONLY)\n` +
+          `- gmail_read (arg: search query or "inbox" — read user's Gmail messages — READ-ONLY)\n` +
+          `- submit_change_request (arg: "Short Title :: Proposed change details" — send a change request to The Librarian)\n` +
           `- web_search (arg: search query for web/encyclopedia lookup)\n` +
           `- web_fetch (arg: full http/https URL to extract)\n` +
           `- system_status (arg: "models" | "panels" | "memory")\n` +
@@ -460,8 +759,8 @@ export class AtomicAdventureEngine {
       `Identity (reloaded): ${soulSnapshot}\n` +
       `Persona: ${persona} | Current Room: ${lastRoom} | Step: ${trace.steps.length + 1}\n` +
       (persona === "librarian"
-        ? `Root Function: Maintain and evolve The Library. You alone may modify files and commit durable claims.\n`
-        : `Role Boundary: Quick chats, read-only files/architecture explanations, web search & extract. Never modify computer files — hand mutations to The Librarian.\n`) +
+        ? `Root Function: Maintain and evolve The Library. You alone may modify files, commit durable claims, and stage Workspace actions. When implementing or editing workspace code, use blue_green_stage ("relative/path::complete file content") so edits are tested in isolated Green and inspected via diff before promoting live.\n`
+        : `Role Boundary: Strictly READ-ONLY across Library files, memory, and Gmail. You may read anything and submit change requests via submit_change_request to The Librarian.\n`) +
       `User Goal: "${userQuery}"\n` +
       `Next Need: ${nextNeed}\n` +
       (loopWarning ? `Notice: ${loopWarning}\n` : "") +
@@ -475,8 +774,8 @@ export class AtomicAdventureEngine {
     const tokensIn = Math.ceil(prompt.length / 4);
     const systemInstruction =
       persona === "librarian"
-        ? "You are The Librarian — root function: maintain and evolve The Library with full memory continuity and live file authority. Every turn is stateless. Choose the smartest next room and return ONLY valid JSON."
-        : "You are Concierge — quick chats, read-only file/code explanation, web search and extract. Never mutate files or memory directly. Every turn is stateless. Choose the smartest next room and return ONLY valid JSON.";
+        ? "You are The Librarian — root function: maintain and evolve The Library with full memory continuity and live file authority. Prefer blue_green_stage for code edits so changes pass isolated Green verification before live promotion. Every turn is stateless. Choose the smartest next room and return ONLY valid JSON."
+        : "You are Concierge — strictly read-only across workspace files, memory, and Gmail; submit change requests to The Librarian when edits are asked for. Every turn is stateless. Choose the smartest next room and return ONLY valid JSON.";
 
     // 1. Prefer the user's configured Librarian model (local uncensored OpenAI-compatible / Ollama / chosen model)
     if (persona === "librarian") {
@@ -505,33 +804,40 @@ export class AtomicAdventureEngine {
       }
     }
 
-    // 2. Fresh stateless single-turn call via Gemini API
+    // 2. Fresh stateless single-turn call via Gemini API (SmartRouter picks highest free-tier quota first for Concierge)
     try {
       const ai = getGeminiClient();
       if (ai) {
-        const model = persona === "librarian" ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
-        const interaction = await ai.interactions.create({
-          model,
-          input: prompt,
-          system_instruction: systemInstruction,
-          store: false,
-        });
-        const text = (interaction.output_text || "").trim();
-        const jsonMatch = text.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          const parsed = JSON.parse(jsonMatch[0]);
-          if (parsed && typeof parsed.panel === "string") {
-            return {
-              panel: parsed.panel.trim(),
-              arg: String(parsed.arg || ""),
-              reason: String(parsed.reason || ""),
-              prompt,
-              tokensIn,
-              modelUsed: model,
-              providerUsed: "google",
-              llmAvailable: true,
-            };
+        const route = persona === "librarian" ? null : this.smartRouter.selectRoute(userQuery);
+        const model = persona === "librarian" ? "gemini-4-hydrogen" : route?.model || "gemini-3.5-flash-lite";
+        const t0 = Date.now();
+        try {
+          const interaction = await ai.interactions.create({
+            model,
+            input: prompt,
+            system_instruction: systemInstruction,
+            store: false,
+          });
+          const text = (interaction.output_text || "").trim();
+          if (route) this.smartRouter.recordOutcome(model, Boolean(text), Date.now() - t0);
+          const jsonMatch = text.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[0]);
+            if (parsed && typeof parsed.panel === "string") {
+              return {
+                panel: parsed.panel.trim(),
+                arg: String(parsed.arg || ""),
+                reason: String(parsed.reason || ""),
+                prompt,
+                tokensIn,
+                modelUsed: model,
+                providerUsed: "google",
+                llmAvailable: true,
+              };
+            }
           }
+        } catch (err) {
+          if (route) this.smartRouter.recordOutcome(model, false, Date.now() - t0, (err as Error).message);
         }
       }
     } catch {
@@ -559,6 +865,7 @@ export class AtomicAdventureEngine {
     persona: "concierge" | "librarian";
     maxSteps?: number;
     signal?: AbortSignal;
+    googleAccessToken?: string;
     onStep?: (step: WorkingStep) => void;
   }): Promise<{
     final_answer: string;
@@ -568,7 +875,7 @@ export class AtomicAdventureEngine {
     avgTokensPerHop: number;
     maxTokensPerHop: number;
   }> {
-    const { userQuery, persona, signal } = params;
+    const { userQuery, persona, signal, googleAccessToken } = params;
     const requestedSteps = Number(params.maxSteps ?? 0);
     const maxSteps = Number.isFinite(requestedSteps) && requestedSteps > 0 ? Math.floor(requestedSteps) : Infinity;
 
@@ -673,7 +980,7 @@ export class AtomicAdventureEngine {
       }
 
       const t0 = Date.now();
-      const actionResult = await this.executeAtomicPanel(decision.panel, decision.arg, trace);
+      const actionResult = await this.executeAtomicPanel(decision.panel, decision.arg, trace, googleAccessToken);
       const durationMs = Date.now() - t0;
 
       const tokensOut = Math.ceil((actionResult.outputSnippet || "").length / 4);
@@ -754,19 +1061,41 @@ export class AtomicAdventureEngine {
     } else {
       const ai = getGeminiClient();
       if (ai) {
+        const route = this.smartRouter.selectRoute(userQuery);
+        const chosenModel = route.model || "gemini-3.5-flash-lite";
+        const tSynth = Date.now();
         try {
           const interaction = await ai.interactions.create({
-            model: "gemini-4-hydrogen",
+            model: chosenModel,
             input: answeringPrompt,
             system_instruction:
               "You are the Concierge at the front desk of The Library. Answer clearly, warmly, and directly from the recorded evidence.",
             store: false,
           });
           finalAnswer = (interaction.output_text || "").trim();
-          modelUsed = "gemini-4-hydrogen";
+          this.smartRouter.recordOutcome(chosenModel, Boolean(finalAnswer), Date.now() - tSynth);
+          modelUsed = chosenModel;
           providerUsed = "google";
-        } catch {
-          // honest fallback below
+        } catch (err) {
+          this.smartRouter.recordOutcome(chosenModel, false, Date.now() - tSynth, (err as Error).message);
+          // fallback cleanly to balanced free tier if primary fails
+          try {
+            const fallbackModel = chosenModel === "gemini-3.5-flash-lite" ? "gemini-helium" : "gemini-3.5-flash-lite";
+            const interaction = await ai.interactions.create({
+              model: fallbackModel,
+              input: answeringPrompt,
+              system_instruction:
+                "You are the Concierge at the front desk of The Library. Answer clearly, warmly, and directly from the recorded evidence.",
+              store: false,
+            });
+            finalAnswer = (interaction.output_text || "").trim();
+            if (finalAnswer) {
+              modelUsed = fallbackModel;
+              providerUsed = "google";
+            }
+          } catch {
+            // honest fallback below
+          }
         }
       }
     }

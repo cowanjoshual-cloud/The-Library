@@ -39,6 +39,13 @@ let renderedJournal = "";
 let mailTab = "inbox";
 let allLetters = [];
 let chosenLetter = null;
+let gmailMessages = [];
+let chosenGmailId = null;
+let currentGmailMessage = null;
+let gmailSearchQuery = "";
+let gmailLoading = false;
+let changeRequests = [];
+let chosenRequestId = null;
 let renderedMailbox = "";
 
 let jarvisHistory = [];
@@ -50,6 +57,10 @@ let currentRouterSnap = null;
 
 let activeSessionId = null;
 let activeFetchController = null;
+
+function googleHeaders() {
+  return window.LibraryGoogleAuth?.authHeaders?.() || {};
+}
 
 function libraryVoiceWork() {
   return mode === "work";
@@ -91,7 +102,7 @@ function updateModeMeta() {
     if (meta) meta.hidden = true;
     if (sel) sel.hidden = false;
   } else {
-    const active = currentRouterSnap?.recentDecisions?.[0]?.model || "gemini-4-hydrogen";
+    const active = currentRouterSnap?.recentDecisions?.[0]?.model || "gemini-3.5-flash-lite";
     const slot = currentRouterSnap?.models?.find((m) => m.id === active);
     if (meta) {
       meta.hidden = false;
@@ -198,6 +209,272 @@ function appendCouncilPass(entry) {
   if (follow) list.scrollTop = list.scrollHeight;
 }
 
+async function copyTextSafe(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+const CODE_TOKEN_RE = /(\/\/.*$|#.*$|`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:async|await|break|case|catch|class|const|continue|default|delete|do|else|export|extends|false|finally|for|from|function|if|import|in|instanceof|let|new|null|of|return|static|super|switch|this|throw|true|try|typeof|undefined|var|void|while|with|yield|def|elif|except|lambda|pass|raise|interface|type|enum|implements|readonly)\b|\b\d+(?:\.\d+)?\b|\b([A-Za-z_$][A-Za-z0-9_$]*)(?=\s*\())/g;
+
+function highlightCodeLine(line, lang) {
+  const frag = document.createDocumentFragment();
+  if (!line) {
+    frag.appendChild(document.createTextNode("\n"));
+    return frag;
+  }
+  const cleanLang = String(lang || "").toLowerCase();
+  let lastIdx = 0;
+  CODE_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = CODE_TOKEN_RE.exec(line)) !== null) {
+    if (m.index > lastIdx) {
+      frag.appendChild(document.createTextNode(line.slice(lastIdx, m.index)));
+    }
+    const token = m[0];
+    if (token.startsWith("#") && !["py", "python", "sh", "bash", "yaml", "yml", ""].includes(cleanLang)) {
+      frag.appendChild(document.createTextNode(token));
+      lastIdx = m.index + token.length;
+      continue;
+    }
+    const span = document.createElement("span");
+    if (token.startsWith("//") || token.startsWith("#")) span.className = "tok-cmt";
+    else if (token.startsWith('"') || token.startsWith("'") || token.startsWith("`")) span.className = "tok-str";
+    else if (/^\d/.test(token)) span.className = "tok-num";
+    else if (m[2]) span.className = "tok-fn";
+    else span.className = "tok-kw";
+    span.textContent = token;
+    frag.appendChild(span);
+    lastIdx = m.index + token.length;
+  }
+  if (lastIdx < line.length) {
+    frag.appendChild(document.createTextNode(line.slice(lastIdx)));
+  }
+  frag.appendChild(document.createTextNode("\n"));
+  return frag;
+}
+
+function renderCodeBlock(codeText, lang) {
+  const wrap = document.createElement("div");
+  wrap.className = "md-code-wrap";
+
+  const head = document.createElement("div");
+  head.className = "md-code-head";
+  const langSpan = document.createElement("span");
+  langSpan.className = "md-code-lang";
+  langSpan.textContent = (lang || "code").trim();
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "bubble-act-btn";
+  copyBtn.textContent = "Copy code";
+  copyBtn.onclick = async () => {
+    const ok = await copyTextSafe(codeText);
+    copyBtn.textContent = ok ? "Copied" : "Failed";
+    setTimeout(() => {
+      copyBtn.textContent = "Copy code";
+    }, 1500);
+  };
+  head.append(langSpan, copyBtn);
+
+  const pre = document.createElement("pre");
+  pre.className = "md-code";
+  const code = document.createElement("code");
+  const lines = String(codeText || "").replace(/\r\n/g, "\n").split("\n");
+  lines.forEach((ln) => code.appendChild(highlightCodeLine(ln, lang)));
+  pre.appendChild(code);
+
+  wrap.append(head, pre);
+  return wrap;
+}
+
+function renderInlineMarkdown(text) {
+  const frag = document.createDocumentFragment();
+  const str = String(text || "");
+  const inlineRe = /(`[^`\n]+`|\*\*[^*\n]+?\*\*|\*[^*\n]+?\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
+  let last = 0;
+  let m;
+  while ((m = inlineRe.exec(str)) !== null) {
+    if (m.index > last) {
+      frag.appendChild(document.createTextNode(str.slice(last, m.index)));
+    }
+    const tok = m[0];
+    if (tok.startsWith("`") && tok.endsWith("`")) {
+      const code = document.createElement("code");
+      code.className = "md-inline-code";
+      code.textContent = tok.slice(1, -1);
+      frag.appendChild(code);
+    } else if (tok.startsWith("**") && tok.endsWith("**")) {
+      const strong = document.createElement("strong");
+      strong.textContent = tok.slice(2, -2);
+      frag.appendChild(strong);
+    } else if (tok.startsWith("*") && tok.endsWith("*")) {
+      const em = document.createElement("em");
+      em.textContent = tok.slice(1, -1);
+      frag.appendChild(em);
+    } else if (tok.startsWith("[")) {
+      const lm = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(tok);
+      if (lm) {
+        const a = document.createElement("a");
+        a.href = lm[2];
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = lm[1];
+        frag.appendChild(a);
+      } else {
+        frag.appendChild(document.createTextNode(tok));
+      }
+    }
+    last = m.index + tok.length;
+  }
+  if (last < str.length) {
+    frag.appendChild(document.createTextNode(str.slice(last)));
+  }
+  return frag;
+}
+
+function renderMarkdownBlocks(container, text) {
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+    const hMatch = /^(#{1,3})\s+(.+)$/.exec(line);
+    if (hMatch) {
+      const tag = hMatch[1].length === 1 ? "h3" : hMatch[1].length === 2 ? "h4" : "h5";
+      const hEl = document.createElement(tag);
+      hEl.className = "md-heading";
+      hEl.appendChild(renderInlineMarkdown(hMatch[2]));
+      container.appendChild(hEl);
+      i += 1;
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      const bq = document.createElement("blockquote");
+      bq.className = "md-quote";
+      const qLines = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        qLines.push(lines[i].replace(/^\s*>\s?/, ""));
+        i += 1;
+      }
+      qLines.forEach((ql, idx) => {
+        if (idx > 0) bq.appendChild(document.createElement("br"));
+        bq.appendChild(renderInlineMarkdown(ql));
+      });
+      container.appendChild(bq);
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      const ul = document.createElement("ul");
+      ul.className = "md-list";
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        const li = document.createElement("li");
+        li.appendChild(renderInlineMarkdown(lines[i].replace(/^\s*[-*]\s+/, "")));
+        ul.appendChild(li);
+        i += 1;
+      }
+      container.appendChild(ul);
+      continue;
+    }
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const ol = document.createElement("ol");
+      ol.className = "md-list";
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        const li = document.createElement("li");
+        li.appendChild(renderInlineMarkdown(lines[i].replace(/^\s*\d+\.\s+/, "")));
+        ol.appendChild(li);
+        i += 1;
+      }
+      container.appendChild(ol);
+      continue;
+    }
+    const pLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,3})\s+/.test(lines[i]) &&
+      !/^\s*>\s?/.test(lines[i]) &&
+      !/^\s*[-*]\s+/.test(lines[i]) &&
+      !/^\s*\d+\.\s+/.test(lines[i])
+    ) {
+      pLines.push(lines[i]);
+      i += 1;
+    }
+    const p = document.createElement("p");
+    pLines.forEach((pl, idx) => {
+      if (idx > 0) p.appendChild(document.createElement("br"));
+      p.appendChild(renderInlineMarkdown(pl));
+    });
+    container.appendChild(p);
+  }
+}
+
+function renderMarkdownInto(container, text) {
+  const src = String(text || "");
+  const fenceRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
+  let last = 0;
+  let m;
+  while ((m = fenceRe.exec(src)) !== null) {
+    if (m.index > last) {
+      renderMarkdownBlocks(container, src.slice(last, m.index));
+    }
+    container.appendChild(renderCodeBlock(m[2], m[1]));
+    last = m.index + m[0].length;
+  }
+  if (last < src.length) {
+    renderMarkdownBlocks(container, src.slice(last));
+  }
+}
+
+async function handoffReplyToLibrarian(text, btn) {
+  const clean = String(text || "").trim();
+  if (!clean) return;
+  btn.disabled = true;
+  btn.textContent = "Sending…";
+  try {
+    const firstLine = clean.split("\n")[0].replace(/^[#>*`\s]+/, "").slice(0, 56);
+    const res = await fetch("/api/change-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: firstLine ? `Concierge handoff: ${firstLine}` : "Concierge handoff",
+        task: clean,
+        rationale: "Handed directly from Concierge Reading Room reply.",
+        submitted_by: "concierge",
+      }),
+    });
+    if (!res.ok) throw new Error("Failed");
+    btn.textContent = "Sent to Mailbox";
+    await fetchChangeRequests().catch(() => {});
+  } catch (_) {
+    btn.textContent = "Handoff failed";
+  } finally {
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = "Hand to Librarian";
+    }, 2200);
+  }
+}
+
 function appendMessage(text, who, role, toolActions = null, model = null, round = null, trace = null, status = null) {
   if (typeof text !== "string" || !text.trim()) return;
   const list = $("messages");
@@ -210,16 +487,57 @@ function appendMessage(text, who, role, toolActions = null, model = null, round 
   if (round) message.dataset.round = String(round);
   if (status) message.dataset.status = status;
 
+  const head = document.createElement("div");
+  head.className = "bubble-head";
+
   const label = document.createElement("span");
   label.className = "byline";
   const parts = [who];
   if (round && role === "assist" && status !== "synthesis") parts.push(`R${round}`);
   if (model) parts.push(model);
   label.textContent = parts.join(" · ");
+  head.appendChild(label);
 
-  const content = document.createElement("p");
-  content.textContent = text;
-  message.append(label, content);
+  if (role !== "notice") {
+    const actions = document.createElement("div");
+    actions.className = "bubble-actions";
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "bubble-act-btn";
+    copyBtn.textContent = "Copy";
+    copyBtn.onclick = async () => {
+      const ok = await copyTextSafe(text);
+      copyBtn.textContent = ok ? "Copied" : "Failed";
+      setTimeout(() => {
+        copyBtn.textContent = "Copy";
+      }, 1500);
+    };
+    actions.appendChild(copyBtn);
+
+    if (role === "assist" && who === "Concierge") {
+      const handBtn = document.createElement("button");
+      handBtn.type = "button";
+      handBtn.className = "bubble-act-btn";
+      handBtn.textContent = "Hand to Librarian";
+      handBtn.onclick = () => handoffReplyToLibrarian(text, handBtn);
+      actions.appendChild(handBtn);
+    }
+    head.appendChild(actions);
+  }
+
+  message.appendChild(head);
+
+  if (role === "assist") {
+    const content = document.createElement("div");
+    content.className = "md-body";
+    renderMarkdownInto(content, text);
+    message.appendChild(content);
+  } else {
+    const content = document.createElement("p");
+    content.textContent = text;
+    message.appendChild(content);
+  }
 
   const steps = Array.isArray(trace?.steps) ? trace.steps : [];
   const streams = Array.isArray(trace?.streams) ? trace.streams : [];
@@ -383,7 +701,7 @@ async function sendJarvis(text, work = false) {
       showLiveBar("Loading memory…");
       const resp = await fetch("/api/council/message", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...googleHeaders() },
         body: JSON.stringify({ input: text }),
         signal: activeFetchController.signal,
       });
@@ -422,7 +740,7 @@ async function sendJarvis(text, work = false) {
         ? liveReply(text, false)
         : fetch("/api/concierge/chat", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...googleHeaders() },
             body: JSON.stringify({ input: text, voice: voiceOn }),
           }).then((r) => r.json()));
       if (!response || response.error || typeof response.final_answer !== "string") {
@@ -463,6 +781,7 @@ async function sendJarvis(text, work = false) {
         headers: {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
+          ...googleHeaders(),
         },
         body: JSON.stringify({ query: text, persona, checkpointEveryWaves: 3 }),
         signal: activeFetchController.signal,
@@ -608,7 +927,7 @@ function renderJournalReports() {
 }
 
 // ------------------------------------------------------------------
-// Mailbox (Archive-Only)
+// Mailbox (Letters, Live Gmail & Concierge Change Requests)
 // ------------------------------------------------------------------
 function letterBadge(count) {
   const badge = $("mailBadge");
@@ -631,17 +950,456 @@ function letterWhen(letter) {
   }
 }
 
+function showDetailPane(which) {
+  const map = {
+    empty: "letterEmpty",
+    gmailPrompt: "gmailConnectPrompt",
+    letter: "letterContent",
+    gmail: "gmailContent",
+    request: "changeReqContent",
+  };
+  for (const [key, id] of Object.entries(map)) {
+    const el = $(id);
+    if (el) el.hidden = key !== which;
+  }
+}
+
+function confirmGmailAction({ title, summary, okLabel }) {
+  return new Promise((resolve) => {
+    const dlg = $("gmailConfirmDialog");
+    if (!dlg || typeof dlg.showModal !== "function") {
+      resolve(false);
+      return;
+    }
+    $("gmailConfirmTitle").textContent = title || "Confirm Gmail Action";
+    $("gmailConfirmSummary").textContent = summary || "";
+    $("gmailConfirmOkBtn").textContent = okLabel || "Confirm & Proceed";
+
+    let settled = false;
+    const finish = (choice) => {
+      if (settled) return;
+      settled = true;
+      $("gmailConfirmOkBtn").onclick = null;
+      $("gmailConfirmCancelBtn").onclick = null;
+      dlg.oncancel = null;
+      dlg.onclose = null;
+      if (dlg.open) dlg.close();
+      resolve(choice);
+    };
+
+    $("gmailConfirmOkBtn").onclick = () => finish(true);
+    $("gmailConfirmCancelBtn").onclick = () => finish(false);
+    dlg.oncancel = () => finish(false);
+    dlg.onclose = () => finish(false);
+    dlg.showModal();
+  });
+}
+
+function updateMailboxHeaderMeta() {
+  const metaLine = $("mailMetaLine");
+  if (!metaLine) return;
+  if (mailTab === "gmail") {
+    const auth = window.LibraryGoogleAuth?.getState?.();
+    if (!auth?.hasToken) {
+      metaLine.textContent = "Gmail not connected";
+    } else {
+      const email = auth.profile?.email || auth.user?.email || "Gmail";
+      metaLine.textContent = `${email} · ${gmailMessages.length} shown`;
+    }
+    return;
+  }
+  if (mailTab === "requests") {
+    const pending = changeRequests.filter((r) => r.status === "pending").length;
+    metaLine.textContent = `${pending} pending · ${changeRequests.length} total`;
+    return;
+  }
+  const inboxCount = allLetters.filter((l) => l.status !== "archived").length;
+  const archivedCount = allLetters.filter((l) => l.status === "archived").length;
+  metaLine.textContent = `${inboxCount} / ${archivedCount} archived`;
+}
+
 async function fetchAllLetters() {
   const res = await fetch("/api/letters?include_archived=1");
   if (!res.ok) throw new Error("Mailbox failed");
   const data = await res.json();
   allLetters = Array.isArray(data.letters) ? data.letters : [];
-  const inboxCount = allLetters.filter((l) => l.status !== "archived").length;
-  const archivedCount = allLetters.filter((l) => l.status === "archived").length;
   const unreadCount = allLetters.filter((l) => l.status === "unread").length;
-  letterBadge(unreadCount);
-  const metaLine = $("mailMetaLine");
-  if (metaLine) metaLine.textContent = `${inboxCount} / ${archivedCount} archived`;
+  const pendingReqs = changeRequests.filter((r) => r.status === "pending").length;
+  letterBadge(unreadCount + pendingReqs);
+  updateMailboxHeaderMeta();
+}
+
+async function fetchChangeRequests() {
+  const res = await fetch("/api/change-requests");
+  if (!res.ok) throw new Error("Failed to load change requests");
+  const data = await res.json();
+  changeRequests = Array.isArray(data.changeRequests) ? data.changeRequests : [];
+  const unreadCount = allLetters.filter((l) => l.status === "unread").length;
+  const pendingReqs = changeRequests.filter((r) => r.status === "pending").length;
+  letterBadge(unreadCount + pendingReqs);
+  updateMailboxHeaderMeta();
+}
+
+function renderGmailConnectPrompt() {
+  const wrap = $("gmailConnectBtnWrap");
+  const errEl = $("gmailConnectErr");
+  const auth = window.LibraryGoogleAuth?.getState?.();
+  if (wrap) {
+    wrap.replaceChildren();
+    if (window.LibraryGoogleAuth?.createSignInButton) {
+      wrap.appendChild(window.LibraryGoogleAuth.createSignInButton("Connect Google & Gmail"));
+    }
+  }
+  if (errEl) errEl.textContent = auth?.lastError || "";
+  showDetailPane("gmailPrompt");
+}
+
+async function fetchGmailMessages(query = gmailSearchQuery) {
+  const auth = window.LibraryGoogleAuth?.getState?.();
+  if (!auth?.hasToken) {
+    gmailMessages = [];
+    currentGmailMessage = null;
+    chosenGmailId = null;
+    renderedMailbox = "";
+    renderMailbox();
+    return;
+  }
+  gmailLoading = true;
+  renderedMailbox = "";
+  renderMailbox();
+  try {
+    const params = new URLSearchParams({ maxResults: "15" });
+    if (query) params.set("q", query);
+    const res = await fetch(`/api/google/gmail/messages?${params.toString()}`, {
+      headers: googleHeaders(),
+    });
+    if (res.status === 401) {
+      window.LibraryGoogleAuth?.handleUnauthorized?.();
+      gmailMessages = [];
+      currentGmailMessage = null;
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Gmail read failed");
+    }
+    const data = await res.json();
+    gmailMessages = Array.isArray(data.messages) ? data.messages : [];
+    if (gmailMessages.length && (!chosenGmailId || !gmailMessages.some((m) => m.id === chosenGmailId))) {
+      await openGmailMessage(gmailMessages[0].id);
+    } else if (!gmailMessages.length) {
+      chosenGmailId = null;
+      currentGmailMessage = null;
+    }
+  } catch (err) {
+    const errEl = $("gmailStatus");
+    if (errEl) errEl.textContent = err?.message || "Failed to load Gmail";
+  } finally {
+    gmailLoading = false;
+    updateMailboxHeaderMeta();
+    renderedMailbox = "";
+    renderMailbox();
+  }
+}
+
+async function openGmailMessage(id) {
+  chosenGmailId = id;
+  const preview = gmailMessages.find((m) => m.id === id);
+  showDetailPane("gmail");
+  $("gmailSubject").textContent = preview?.subject || "Loading…";
+  $("gmailMeta").textContent = preview ? `${preview.from} · ${preview.date || ""}` : "";
+  $("gmailBody").textContent = preview?.snippet || "Loading full message…";
+  $("gmailReplyBody").value = "";
+  $("gmailStatus").textContent = "";
+
+  try {
+    const res = await fetch(`/api/google/gmail/messages/${encodeURIComponent(id)}`, {
+      headers: googleHeaders(),
+    });
+    if (res.status === 401) {
+      window.LibraryGoogleAuth?.handleUnauthorized?.();
+      renderedMailbox = "";
+      renderMailbox();
+      return;
+    }
+    if (!res.ok) throw new Error("Failed to read message");
+    const msg = await res.json();
+    if (chosenGmailId !== id) return;
+    currentGmailMessage = msg;
+    $("gmailSubject").textContent = msg.subject || "(No subject)";
+    $("gmailMeta").textContent = `${msg.from} → ${msg.to || "me"}${msg.date ? " · " + msg.date : ""}`;
+    $("gmailBody").textContent = msg.body || msg.snippet || "(Empty body)";
+  } catch (err) {
+    $("gmailStatus").textContent = err?.message || "Could not load full message";
+  }
+  renderedMailbox = "";
+  renderMailbox();
+}
+
+async function modifyCurrentGmail(action) {
+  if (!chosenGmailId || !currentGmailMessage) return;
+  const label = action === "trash" ? "Move to Trash" : "Archive";
+  const ok = await confirmGmailAction({
+    title: `Confirm Gmail ${label}`,
+    summary: `${label} email from ${currentGmailMessage.from} with subject "${currentGmailMessage.subject}"?`,
+    okLabel: label,
+  });
+  if (!ok) return;
+
+  const btn = action === "trash" ? $("gmailTrashBtn") : $("gmailArchiveBtn");
+  btn.disabled = true;
+  $("gmailStatus").textContent = action === "trash" ? "Trashing…" : "Archiving…";
+  try {
+    const res = await fetch("/api/google/gmail/modify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...googleHeaders() },
+      body: JSON.stringify({ messageId: chosenGmailId, action, confirmed: true }),
+    });
+    if (res.status === 401) {
+      window.LibraryGoogleAuth?.handleUnauthorized?.();
+      renderedMailbox = "";
+      renderMailbox();
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Gmail update failed");
+    }
+    chosenGmailId = null;
+    currentGmailMessage = null;
+    await fetchGmailMessages();
+  } catch (err) {
+    $("gmailStatus").textContent = err?.message || "Failed";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function extractEmailAddress(headerVal) {
+  const match = String(headerVal || "").match(/<([^>]+)>/);
+  return (match ? match[1] : String(headerVal || "")).trim();
+}
+
+async function sendGmailReply(event) {
+  event.preventDefault();
+  if (!currentGmailMessage) return;
+  const body = $("gmailReplyBody").value.trim();
+  if (!body || $("gmailReplyBtn").disabled) return;
+  const to = extractEmailAddress(currentGmailMessage.from);
+  const subject = /^re:/i.test(currentGmailMessage.subject || "")
+    ? currentGmailMessage.subject
+    : "Re: " + (currentGmailMessage.subject || "(No subject)");
+
+  const ok = await confirmGmailAction({
+    title: "Confirm Gmail Reply",
+    summary: `To: ${to}\nSubject: ${subject}\n\n${body.slice(0, 420)}${body.length > 420 ? "…" : ""}`,
+    okLabel: "Send Reply",
+  });
+  if (!ok) return;
+
+  $("gmailReplyBtn").disabled = true;
+  $("gmailStatus").textContent = "Sending…";
+  try {
+    const res = await fetch("/api/google/gmail/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...googleHeaders() },
+      body: JSON.stringify({
+        to,
+        subject,
+        body,
+        threadId: currentGmailMessage.threadId || "",
+        confirmed: true,
+      }),
+    });
+    if (res.status === 401) {
+      window.LibraryGoogleAuth?.handleUnauthorized?.();
+      renderedMailbox = "";
+      renderMailbox();
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Gmail reply failed");
+    }
+    $("gmailReplyBody").value = "";
+    $("gmailStatus").textContent = "Reply sent";
+  } catch (err) {
+    $("gmailStatus").textContent = err?.message || "Failed";
+  } finally {
+    $("gmailReplyBtn").disabled = false;
+  }
+}
+
+async function sendGmailCompose(event) {
+  event.preventDefault();
+  const to = $("gmailComposeTo").value.trim();
+  const subject = $("gmailComposeSubject").value.trim();
+  const body = $("gmailComposeBody").value.trim();
+  if (!to || !subject || !body) return;
+
+  const ok = await confirmGmailAction({
+    title: "Confirm New Gmail Message",
+    summary: `To: ${to}\nSubject: ${subject}\n\n${body.slice(0, 420)}${body.length > 420 ? "…" : ""}`,
+    okLabel: "Send Email",
+  });
+  if (!ok) return;
+
+  const btn = $("sendGmailComposeBtn");
+  btn.disabled = true;
+  $("gmailComposeStatus").textContent = "Sending…";
+  try {
+    const res = await fetch("/api/google/gmail/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...googleHeaders() },
+      body: JSON.stringify({ to, subject, body, confirmed: true }),
+    });
+    if (res.status === 401) {
+      window.LibraryGoogleAuth?.handleUnauthorized?.();
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Gmail send failed");
+    }
+    $("gmailComposeTo").value = "";
+    $("gmailComposeSubject").value = "";
+    $("gmailComposeBody").value = "";
+    $("gmailComposeStatus").textContent = "Sent";
+    $("gmailComposeForm").hidden = true;
+    await fetchGmailMessages();
+  } catch (err) {
+    $("gmailComposeStatus").textContent = err?.message || "Failed";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function showChangeRequest(req) {
+  const inspectBtn = $("reqInspectBgBtn");
+  if (!req) {
+    if (inspectBtn) inspectBtn.hidden = true;
+    showDetailPane("empty");
+    return;
+  }
+  showDetailPane("request");
+  const isDraft = req.kind === "gmail_send" && req.gmailDraft;
+  const linkedJob = req.job_id ? jobs.find((j) => j.id === req.job_id) : null;
+  const candidateId = req.candidate_id || linkedJob?.result?.candidate_id || "";
+
+  $("reqTitle").textContent = req.title || (isDraft ? `Gmail Draft: ${req.gmailDraft.subject}` : "Change Request");
+  $("reqMeta").textContent = `${req.submitted_by || "concierge"} · ${req.status.toUpperCase()} · ${letterWhen(req)}`;
+
+  if (isDraft) {
+    const d = req.gmailDraft;
+    $("reqBody").textContent =
+      `Staged by The Librarian for your explicit confirmation:\n\n` +
+      `To: ${d.to}\nSubject: ${d.subject}\n` +
+      (req.rationale ? `Reason: ${req.rationale}\n` : "") +
+      `\n---\n\n${d.body}`;
+    $("reqApproveBtn").textContent = "Review & Send Email";
+  } else {
+    $("reqBody").textContent =
+      (req.task || "") +
+      (req.rationale ? `\n\nRationale:\n${req.rationale}` : "") +
+      (req.job_id ? `\n\nLibrarian Job ID: ${req.job_id}` : "") +
+      (candidateId ? `\nGreen Candidate: ${candidateId}` : "");
+    $("reqApproveBtn").textContent = "Approve & Execute";
+  }
+
+  if (inspectBtn) {
+    inspectBtn.hidden = !candidateId;
+    inspectBtn.onclick = candidateId
+      ? () => {
+          $("mailbox").close();
+          $("journal").showModal();
+          window.LibraryAtlas?.openBlueGreen?.(candidateId);
+        }
+      : null;
+  }
+
+  const pending = req.status === "pending";
+  $("reqApproveBtn").hidden = !pending;
+  $("reqRejectBtn").hidden = !pending;
+  $("reqStatus").textContent = pending ? "" : `Status: ${req.status}${req.decided_by ? " by " + req.decided_by : ""}`;
+}
+
+async function decideCurrentRequest(action) {
+  const req = changeRequests.find((r) => r.id === chosenRequestId);
+  if (!req || req.status !== "pending") return;
+
+  if (action === "approve" && req.kind === "gmail_send" && req.gmailDraft) {
+    const auth = window.LibraryGoogleAuth?.getState?.();
+    if (!auth?.hasToken) {
+      $("reqStatus").textContent = "Sign in with Google first (Setup or Gmail tab) before sending email.";
+      return;
+    }
+    const d = req.gmailDraft;
+    const ok = await confirmGmailAction({
+      title: "Confirm Librarian Staged Email",
+      summary: `To: ${d.to}\nSubject: ${d.subject}\n\n${d.body.slice(0, 420)}${d.body.length > 420 ? "…" : ""}`,
+      okLabel: "Send Email",
+    });
+    if (!ok) return;
+
+    $("reqApproveBtn").disabled = true;
+    $("reqRejectBtn").disabled = true;
+    $("reqStatus").textContent = "Sending via Gmail…";
+    try {
+      const res = await fetch("/api/google/gmail/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...googleHeaders() },
+        body: JSON.stringify({
+          to: d.to,
+          subject: d.subject,
+          body: d.body,
+          threadId: d.threadId || "",
+          verificationId: req.id,
+          confirmed: true,
+        }),
+      });
+      if (res.status === 401) {
+        window.LibraryGoogleAuth?.handleUnauthorized?.();
+        $("reqStatus").textContent = "Google session expired — sign in again.";
+        return;
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Gmail send failed");
+      }
+      await fetchChangeRequests();
+      renderedMailbox = "";
+      renderMailbox();
+    } catch (err) {
+      $("reqStatus").textContent = err?.message || "Failed";
+    } finally {
+      $("reqApproveBtn").disabled = false;
+      $("reqRejectBtn").disabled = false;
+    }
+    return;
+  }
+
+  $("reqApproveBtn").disabled = true;
+  $("reqRejectBtn").disabled = true;
+  $("reqStatus").textContent = action === "approve" ? "Dispatching to Librarian…" : "Rejecting…";
+  try {
+    const res = await fetch(`/api/change-requests/${encodeURIComponent(req.id)}/decide`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Decision failed");
+    }
+    await fetchChangeRequests();
+    renderedMailbox = "";
+    renderMailbox();
+  } catch (err) {
+    $("reqStatus").textContent = err?.message || "Failed";
+  } finally {
+    $("reqApproveBtn").disabled = false;
+    $("reqRejectBtn").disabled = false;
+  }
 }
 
 function filteredLetters() {
@@ -653,6 +1411,101 @@ function filteredLetters() {
 function renderMailbox() {
   const list = $("mailboxList");
   if (!list) return;
+
+  const searchRow = $("gmailSearchRow");
+  if (searchRow) searchRow.hidden = mailTab !== "gmail";
+  updateMailboxHeaderMeta();
+
+  if (mailTab === "gmail") {
+    const auth = window.LibraryGoogleAuth?.getState?.();
+    const key = JSON.stringify(["gmail", Boolean(auth?.hasToken), gmailLoading, chosenGmailId, gmailMessages.map((m) => [m.id, m.subject, m.unread])]);
+    if (key === renderedMailbox) return;
+    renderedMailbox = key;
+    list.replaceChildren();
+
+    if (!auth?.hasToken) {
+      const empty = document.createElement("p");
+      empty.className = "mail-empty";
+      empty.textContent = "Google sign-in required";
+      list.appendChild(empty);
+      renderGmailConnectPrompt();
+      return;
+    }
+    if (gmailLoading && !gmailMessages.length) {
+      const empty = document.createElement("p");
+      empty.className = "mail-empty";
+      empty.textContent = "Loading Gmail…";
+      list.appendChild(empty);
+      showDetailPane("empty");
+      return;
+    }
+    if (!gmailMessages.length) {
+      const empty = document.createElement("p");
+      empty.className = "mail-empty";
+      empty.textContent = "No Gmail messages matched";
+      list.appendChild(empty);
+      showDetailPane("empty");
+      return;
+    }
+
+    for (const m of gmailMessages) {
+      const item = document.createElement("button");
+      item.className = "journal-item";
+      item.type = "button";
+      item.dataset.gmail = m.id;
+      item.setAttribute("aria-pressed", String(chosenGmailId === m.id));
+      const small = document.createElement("small");
+      small.textContent = `${m.unread ? "● " : ""}${m.from}`;
+      item.append(small, document.createTextNode((m.subject || "(No subject)").slice(0, 120)));
+      item.onclick = () => openGmailMessage(m.id);
+      list.appendChild(item);
+    }
+    if (chosenGmailId && currentGmailMessage?.id === chosenGmailId) {
+      showDetailPane("gmail");
+    } else if (gmailMessages[0] && !chosenGmailId) {
+      openGmailMessage(gmailMessages[0].id);
+    }
+    return;
+  }
+
+  if (mailTab === "requests") {
+    if ((!chosenRequestId || !changeRequests.some((r) => r.id === chosenRequestId)) && changeRequests.length) {
+      chosenRequestId = changeRequests[0].id;
+    }
+    const key = JSON.stringify(["requests", chosenRequestId, changeRequests.map((r) => [r.id, r.status, r.title])]);
+    if (key === renderedMailbox) return;
+    renderedMailbox = key;
+    list.replaceChildren();
+
+    if (!changeRequests.length) {
+      const empty = document.createElement("p");
+      empty.className = "mail-empty";
+      empty.textContent = "No pending requests";
+      list.appendChild(empty);
+      showDetailPane("empty");
+      return;
+    }
+
+    for (const req of changeRequests) {
+      const item = document.createElement("button");
+      item.className = "journal-item";
+      item.type = "button";
+      item.dataset.req = req.id;
+      item.setAttribute("aria-pressed", String(chosenRequestId === req.id));
+      const small = document.createElement("small");
+      small.textContent = `${req.status.toUpperCase()} · ${req.submitted_by || "concierge"}`;
+      item.append(small, document.createTextNode((req.title || req.task || req.id).slice(0, 120)));
+      item.onclick = () => {
+        chosenRequestId = req.id;
+        renderedMailbox = "";
+        renderMailbox();
+      };
+      list.appendChild(item);
+    }
+    showChangeRequest(changeRequests.find((r) => r.id === chosenRequestId) || changeRequests[0]);
+    return;
+  }
+
   const items = filteredLetters();
   if ((!chosenLetter || !items.some((l) => l.id === chosenLetter)) && items.length) {
     chosenLetter = items[0].id;
@@ -687,15 +1540,11 @@ function renderMailbox() {
 }
 
 function showLetter(letter) {
-  const empty = $("letterEmpty");
-  const content = $("letterContent");
   if (!letter) {
-    if (empty) empty.hidden = false;
-    if (content) content.hidden = true;
+    showDetailPane("empty");
     return;
   }
-  if (empty) empty.hidden = true;
-  if (content) content.hidden = false;
+  showDetailPane("letter");
 
   $("letterSubject").textContent = letter.subject || letter.id;
   $("letterMeta").textContent = `${letter.from} → ${letter.to} · ${letterWhen(letter)}`;
@@ -836,6 +1685,15 @@ async function sendLetterReply(event) {
   }
 }
 
+function updateSetupButtonLabel(authSnap, serverName) {
+  const btn = $("openSetup");
+  if (!btn) return;
+  const full = authSnap?.profile?.name || authSnap?.user?.displayName || serverName || "";
+  const label = full && full !== "Operator" ? `Setup · ${full.split(/\s+/)[0]}` : "Setup";
+  const span = btn.querySelector("span") || btn;
+  span.textContent = label;
+}
+
 async function refreshRoom() {
   if (polling) return;
   polling = true;
@@ -848,7 +1706,8 @@ async function refreshRoom() {
     if (!sending) {
       setStatusDot(state.running ? "busy" : "ok", state.running ? "Working" : state.queue > 0 ? `Queued (${state.queue})` : "Connected");
     }
-    if (state.letters) letterBadge(state.letters.unread);
+    letterBadge((state.letters?.unread || 0) + (state.pendingChangeRequests || 0));
+    updateSetupButtonLabel(window.LibraryGoogleAuth?.getState?.(), state.userName);
   } catch (_) {
     connected = false;
     setStatusDot("err", "Offline");
@@ -880,11 +1739,42 @@ $("inp").onkeydown = (e) => {
 $("stopBtn").onclick = stopActiveRun;
 $("continueBtn").onclick = continueActiveRun;
 
+async function clearActiveChat() {
+  if (sending) return;
+  const btn = $("clearChatBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch("/api/chat/clear", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    });
+    if (!res.ok) throw new Error("Clear failed");
+    if (mode === "council") councilHistory = [];
+    else if (mode === "work") librarianHistory = [];
+    else jarvisHistory = [];
+    if (latestSavedSession && ((mode === "work" && latestSavedSession.persona === "librarian") || (mode === "chat" && latestSavedSession.persona === "concierge"))) {
+      latestSavedSession = null;
+    }
+    renderActiveTranscript();
+  } catch (_) {
+    appendMessage("Could not clear history.", "System", "notice");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+if ($("clearChatBtn")) $("clearChatBtn").onclick = clearActiveChat;
+
 $("openSetup").onclick = () => window.LibrarySetup?.open();
 $("openMailbox").onclick = async () => {
-  try { await fetchAllLetters(); } catch (_) {}
+  try {
+    await Promise.all([fetchAllLetters(), fetchChangeRequests()]);
+  } catch (_) {}
   renderedMailbox = "";
   renderMailbox();
+  if (mailTab === "gmail" && window.LibraryGoogleAuth?.getState?.()?.hasToken) {
+    fetchGmailMessages().catch(() => {});
+  }
   $("mailbox").showModal();
 };
 $("closeMailbox").onclick = () => $("mailbox").close();
@@ -899,14 +1789,38 @@ document.querySelectorAll("[data-mail-tab]").forEach((btn) => {
   btn.onclick = () => {
     mailTab = btn.dataset.mailTab;
     document.querySelectorAll("[data-mail-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+    if ($("mailComposeForm")) $("mailComposeForm").hidden = true;
+    if ($("gmailComposeForm")) $("gmailComposeForm").hidden = true;
     chosenLetter = null;
     renderedMailbox = "";
     renderMailbox();
+    if (mailTab === "gmail" && window.LibraryGoogleAuth?.getState?.()?.hasToken && !gmailMessages.length) {
+      fetchGmailMessages().catch(() => {});
+    } else if (mailTab === "requests") {
+      fetchChangeRequests().then(() => {
+        renderedMailbox = "";
+        renderMailbox();
+      }).catch(() => {});
+    }
   };
 });
 $("toggleComposeMail").onclick = () => {
+  if (mailTab === "gmail") {
+    if (!window.LibraryGoogleAuth?.getState?.()?.hasToken) {
+      renderGmailConnectPrompt();
+      return;
+    }
+    const g = $("gmailComposeForm");
+    if (g) {
+      g.hidden = !g.hidden;
+      if ($("mailComposeForm")) $("mailComposeForm").hidden = true;
+      if (!g.hidden) $("gmailComposeTo").focus();
+    }
+    return;
+  }
   const f = $("mailComposeForm");
   f.hidden = !f.hidden;
+  if ($("gmailComposeForm")) $("gmailComposeForm").hidden = true;
   if (!f.hidden) $("newLetterSubject").focus();
 };
 $("cancelComposeMail").onclick = () => { $("mailComposeForm").hidden = true; };
@@ -914,6 +1828,30 @@ $("mailComposeForm").onsubmit = sendNewLetter;
 $("letterReplyForm").onsubmit = sendLetterReply;
 $("archiveLetterBtn").onclick = archiveCurrentLetter;
 $("restoreLetterBtn").onclick = restoreCurrentLetter;
+
+if ($("cancelGmailCompose")) $("cancelGmailCompose").onclick = () => { $("gmailComposeForm").hidden = true; };
+if ($("gmailComposeForm")) $("gmailComposeForm").onsubmit = sendGmailCompose;
+if ($("gmailReplyForm")) $("gmailReplyForm").onsubmit = sendGmailReply;
+if ($("gmailArchiveBtn")) $("gmailArchiveBtn").onclick = () => modifyCurrentGmail("archive");
+if ($("gmailTrashBtn")) $("gmailTrashBtn").onclick = () => modifyCurrentGmail("trash");
+if ($("gmailSearchBtn")) {
+  $("gmailSearchBtn").onclick = () => {
+    gmailSearchQuery = ($("gmailSearchInput")?.value || "").trim();
+    fetchGmailMessages(gmailSearchQuery);
+  };
+}
+if ($("gmailSearchInput")) {
+  $("gmailSearchInput").onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      gmailSearchQuery = ($("gmailSearchInput")?.value || "").trim();
+      fetchGmailMessages(gmailSearchQuery);
+    }
+  };
+}
+if ($("gmailRefreshBtn")) $("gmailRefreshBtn").onclick = () => fetchGmailMessages(gmailSearchQuery);
+if ($("reqApproveBtn")) $("reqApproveBtn").onclick = () => decideCurrentRequest("approve");
+if ($("reqRejectBtn")) $("reqRejectBtn").onclick = () => decideCurrentRequest("reject");
 
 if ($("rrLibrarianModel")) {
   $("rrLibrarianModel").onchange = async (e) => {
@@ -932,7 +1870,23 @@ if ($("rrLibrarianModel")) {
 // Init — open straight into Concierge ready to type
 setMode("chat", true);
 loadSeparatedHistories();
-fetchAllLetters().catch(() => {});
-window.LibrarySetup?.init({ onComplete: () => loadSeparatedHistories() });
+Promise.all([fetchAllLetters(), fetchChangeRequests()]).catch(() => {});
+window.LibraryGoogleAuth?.init?.();
+window.LibraryGoogleAuth?.onChange?.((snap) => {
+  updateSetupButtonLabel(snap);
+  if ($("mailbox")?.open && mailTab === "gmail") {
+    renderedMailbox = "";
+    renderMailbox();
+    if (snap?.hasToken && !gmailMessages.length && !gmailLoading) {
+      fetchGmailMessages(gmailSearchQuery).catch(() => {});
+    }
+  }
+});
+window.LibrarySetup?.init({
+  onComplete: (status) => {
+    loadSeparatedHistories();
+    updateSetupButtonLabel(window.LibraryGoogleAuth?.getState?.(), status?.userName);
+  },
+});
 refreshRoom();
 setInterval(refreshRoom, 3000);

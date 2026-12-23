@@ -36,6 +36,7 @@ export interface JobRecord {
     final_answer: string;
     entry_id: string;
     steps_count: number;
+    candidate_id?: string;
   };
 }
 
@@ -234,6 +235,20 @@ export interface ChatMessageRecord {
   provider?: string;
   difficulty?: string;
   toolActions?: Array<{ panel: string; action: string; summary: string; pendingVerificationId?: string }>;
+  trace?: Record<string, unknown>;
+  ts: string;
+}
+
+export interface CouncilMessageRecord {
+  role: "user" | "assistant" | "pass";
+  sender: string;
+  text: string;
+  reason?: string;
+  model?: string;
+  round?: number;
+  traceId?: string;
+  toolActions?: Array<{ panel: string; action: string; summary: string; pendingVerificationId?: string }>;
+  status?: string;
   ts: string;
 }
 
@@ -250,7 +265,7 @@ export interface DiscoveredLlm {
 
 export interface VerificationRecord {
   id: string;
-  kind: "task" | "panel_code" | "new_panel" | "library_file";
+  kind: "task" | "panel_code" | "new_panel" | "library_file" | "change_request" | "gmail_send";
   task: string;
   title?: string;
   targetId?: string;
@@ -259,8 +274,15 @@ export interface VerificationRecord {
   panelName?: string;
   panelDescription?: string;
   panelCapabilities?: string[];
+  gmailDraft?: {
+    to: string;
+    subject: string;
+    body: string;
+    threadId?: string;
+  };
   submitted_by: string;
   job_id?: string;
+  candidate_id?: string;
   status: "pending" | "accepted" | "rejected";
   rationale?: string;
   decided_at?: string;
@@ -283,24 +305,33 @@ export class LibraryStore {
   readonly heartbeatLog: Array<Record<string, unknown>> = [];
   readonly jarvisConversation: ChatMessageRecord[] = [];
   readonly librarianConversation: ChatMessageRecord[] = [];
+  readonly councilConversation: CouncilMessageRecord[] = [];
 
   setupCompleted: boolean = false;
   userName: string = "";
+  userEmail: string = "";
+  googlePhotoUrl: string = "";
   customModelUrl: string = process.env.LIBRARY_CUSTOM_MODEL_URL || process.env.LIBRARY_OPENAI_COMPATIBLE_BASE_URL || "";
   ollamaUrl: string = process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
   librarianModel: string = process.env.LIBRARY_LIBRARIAN_MODEL || "gemini-4-hydrogen";
   librarianFallbackGemini: boolean = true;
   discoveredModels: DiscoveredLlm[] = [];
+  enabledRouterModels: string[] | null = null;
   readonly providerKeys: Record<string, string> = {
     custom_token: process.env.LIBRARY_CUSTOM_API_KEY || "",
+    nvidia: process.env.NVIDIA_API_KEY || "",
     openrouter: process.env.OPENROUTER_API_KEY || "",
     groq: process.env.GROQ_API_KEY || "",
     cerebras: process.env.CEREBRAS_API_KEY || "",
     mistral: process.env.MISTRAL_API_KEY || "",
+    deepseek: process.env.DEEPSEEK_API_KEY || "",
+    huggingface: process.env.HUGGINGFACE_API_KEY || "",
+    together: process.env.TOGETHER_API_KEY || "",
+    sambanova: process.env.SAMBANOVA_API_KEY || "",
     nous: process.env.NOUS_API_KEY || "",
   };
 
-  chatModel: string = "gemini-4-hydrogen";
+  chatModel: string = "gemini-3.5-flash-lite";
   routingRules: Record<string, string[]> = {};
   idlePaused: boolean = false;
   appearance = {
@@ -324,6 +355,172 @@ export class LibraryStore {
   constructor(rootDir: string) {
     this.rootDir = path.resolve(rootDir);
     this.seedDefaults();
+    this.loadRuntimeState();
+  }
+
+  private get stateLedgerFile(): string {
+    return path.join(this.rootDir, ".runtime", "state_ledger.json");
+  }
+
+  loadRuntimeState(): void {
+    try {
+      if (!fs.existsSync(this.stateLedgerFile)) return;
+      const raw = fs.readFileSync(this.stateLedgerFile, "utf-8");
+      const parsed = JSON.parse(raw) as {
+        setup?: {
+          setupCompleted?: boolean;
+          userName?: string;
+          userEmail?: string;
+          googlePhotoUrl?: string;
+          customModelUrl?: string;
+          ollamaUrl?: string;
+          librarianModel?: string;
+          librarianFallbackGemini?: boolean;
+          chatModel?: string;
+          idlePaused?: boolean;
+          discoveredModels?: DiscoveredLlm[];
+          enabledRouterModels?: string[] | null;
+          providerKeys?: Record<string, string>;
+        };
+        jarvisConversation?: ChatMessageRecord[];
+        librarianConversation?: ChatMessageRecord[];
+        councilConversation?: CouncilMessageRecord[];
+        letters?: LetterRecord[];
+        jobs?: JobRecord[];
+        verifications?: VerificationRecord[];
+      };
+
+      if (parsed.setup && typeof parsed.setup === "object") {
+        const s = parsed.setup;
+        if (typeof s.setupCompleted === "boolean") this.setupCompleted = s.setupCompleted;
+        if (typeof s.userName === "string") this.userName = s.userName;
+        if (typeof s.userEmail === "string") this.userEmail = s.userEmail;
+        if (typeof s.googlePhotoUrl === "string") this.googlePhotoUrl = s.googlePhotoUrl;
+        if (typeof s.customModelUrl === "string" && s.customModelUrl.trim()) {
+          this.customModelUrl = s.customModelUrl.trim();
+        }
+        if (typeof s.ollamaUrl === "string" && s.ollamaUrl.trim()) {
+          this.ollamaUrl = s.ollamaUrl.trim();
+        }
+        if (typeof s.librarianModel === "string" && s.librarianModel.trim()) {
+          this.librarianModel = s.librarianModel.trim();
+        }
+        if (typeof s.chatModel === "string" && s.chatModel.trim()) {
+          this.chatModel = s.chatModel.trim();
+        }
+        if (typeof s.librarianFallbackGemini === "boolean") {
+          this.librarianFallbackGemini = s.librarianFallbackGemini;
+        }
+        if (typeof s.idlePaused === "boolean") {
+          this.idlePaused = s.idlePaused;
+        }
+        if (Array.isArray(s.discoveredModels)) {
+          this.discoveredModels = s.discoveredModels.filter((m) => m && typeof m.id === "string");
+        }
+        if (Array.isArray(s.enabledRouterModels)) {
+          this.enabledRouterModels = s.enabledRouterModels.filter((x) => typeof x === "string");
+        }
+        if (s.providerKeys && typeof s.providerKeys === "object") {
+          for (const [k, v] of Object.entries(s.providerKeys)) {
+            if (Object.prototype.hasOwnProperty.call(this.providerKeys, k) && typeof v === "string" && v.trim()) {
+              this.providerKeys[k] = v.trim();
+            }
+          }
+        }
+      }
+
+      if (Array.isArray(parsed.jarvisConversation)) {
+        this.jarvisConversation.splice(
+          0,
+          this.jarvisConversation.length,
+          ...parsed.jarvisConversation.filter((m) => m && typeof m.text === "string").slice(-120)
+        );
+      }
+
+      if (Array.isArray(parsed.librarianConversation)) {
+        this.librarianConversation.splice(
+          0,
+          this.librarianConversation.length,
+          ...parsed.librarianConversation.filter((m) => m && typeof m.text === "string").slice(-120)
+        );
+      }
+
+      if (Array.isArray(parsed.councilConversation)) {
+        this.councilConversation.splice(
+          0,
+          this.councilConversation.length,
+          ...parsed.councilConversation.filter((m) => m && typeof m.sender === "string").slice(-200)
+        );
+      }
+
+      if (Array.isArray(parsed.letters) && parsed.letters.length > 0) {
+        this.letters.clear();
+        for (const l of parsed.letters) {
+          if (l && typeof l.id === "string" && typeof l.body === "string") {
+            this.letters.set(l.id, l);
+          }
+        }
+      }
+
+      if (Array.isArray(parsed.jobs)) {
+        const cleaned = parsed.jobs
+          .filter((j) => j && typeof j.id === "string")
+          .slice(-100)
+          .map((j) =>
+            j.status === "queued" || j.status === "dispatched" || j.status === "working"
+              ? { ...j, status: "failed" as const, result: j.result ?? { final_answer: "Interrupted by server restart.", entry_id: "", steps_count: 0 } }
+              : j
+          );
+        this.jobs.splice(0, this.jobs.length, ...cleaned);
+      }
+
+      if (Array.isArray(parsed.verifications)) {
+        this.verifications.splice(
+          0,
+          this.verifications.length,
+          ...parsed.verifications.filter((v) => v && typeof v.id === "string").slice(-120)
+        );
+      }
+    } catch {
+      // Recover cleanly if runtime state file is absent or unreadable
+    }
+  }
+
+  saveRuntimeState(): void {
+    try {
+      const dir = path.dirname(this.stateLedgerFile);
+      fs.mkdirSync(dir, { recursive: true });
+      const payload = {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        setup: {
+          setupCompleted: this.setupCompleted,
+          userName: this.userName,
+          userEmail: this.userEmail,
+          googlePhotoUrl: this.googlePhotoUrl,
+          customModelUrl: this.customModelUrl,
+          ollamaUrl: this.ollamaUrl,
+          librarianModel: this.librarianModel,
+          librarianFallbackGemini: this.librarianFallbackGemini,
+          chatModel: this.chatModel,
+          idlePaused: this.idlePaused,
+          discoveredModels: this.discoveredModels,
+          enabledRouterModels: this.enabledRouterModels,
+          providerKeys: this.providerKeys,
+        },
+        jarvisConversation: this.jarvisConversation.slice(-120),
+        librarianConversation: this.librarianConversation.slice(-120),
+        councilConversation: this.councilConversation.slice(-200),
+        letters: Array.from(this.letters.values()),
+        jobs: this.jobs.slice(-100),
+        verifications: this.verifications.slice(-120),
+      };
+      const tmp = `${this.stateLedgerFile}.${process.pid}.${randomUUID().slice(0, 6)}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf-8");
+      fs.renameSync(tmp, this.stateLedgerFile);
+    } catch {
+      // Best-effort atomic local ledger save
+    }
   }
 
   private seedDefaults(): void {
@@ -1196,23 +1393,34 @@ export class LibraryStore {
       "gemini-3.5-flash-lite": {
         provider: "google",
         model: "gemini-3.5-flash-lite",
-        state: process.env.GEMINI_API_KEY ? "ready" : "configured (set GEMINI_API_KEY)",
+        state: process.env.GEMINI_API_KEY ? "ready" : "configured (AI Studio env)",
         tested: this.lastChecked,
         passes: ["chat", "light-routing", "fast-qa", "summaries", "json"],
         ms: 110,
+        uses: this.timeline.length,
+        limits: "Free tier · Highest quota (30 RPM / 1500 RPD)",
+        source: "https://ai.google.dev/",
+      },
+      "gemini-helium": {
+        provider: "google",
+        model: "gemini-helium",
+        state: process.env.GEMINI_API_KEY ? "ready" : "configured (AI Studio env)",
+        tested: this.lastChecked,
+        passes: ["chat", "standard-routing", "summaries", "analysis"],
+        ms: 145,
         uses: 0,
-        limits: "Free tier (30 RPM / 1500 RPD)",
+        limits: "Free tier · Balanced (15 RPM / 1000 RPD)",
         source: "https://ai.google.dev/",
       },
       "gemini-4-hydrogen": {
         provider: "google",
         model: "gemini-4-hydrogen",
-        state: process.env.GEMINI_API_KEY ? "ready" : "configured (set GEMINI_API_KEY)",
+        state: process.env.GEMINI_API_KEY ? "ready" : "configured (AI Studio env)",
         tested: this.lastChecked,
         passes: ["chat", "reasoning", "synthesis", "routing", "function-calling"],
         ms: 180,
-        uses: this.timeline.length,
-        limits: "Free tier (15 RPM / 500 RPD)",
+        uses: 0,
+        limits: "Free tier · Deep reasoning (15 RPM / 500 RPD)",
         source: "https://ai.google.dev/",
       },
       "gemini-4-live": {

@@ -226,20 +226,26 @@ export class MultiStreamAtomicEngine {
 
     const ai = getGeminiClient();
     if (ai) {
-      try {
-        const model = preferredModel === "primary" ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
-        const interaction = await ai.interactions.create({
-          model,
-          input: prompt,
-          system_instruction: systemInstruction,
-          store: false,
-        });
-        const text = (interaction.output_text || "").trim();
-        if (text) {
-          return { text, model, provider: "google" };
+      // Concierge uses highest-quota free tier first (gemini-3.5-flash-lite -> gemini-helium);
+      // Librarian uses gemini-4-hydrogen when falling back to Gemini.
+      const primaryModel = persona === "librarian" ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
+      const fallbackModel = persona === "librarian" ? "gemini-helium" : "gemini-helium";
+      const candidates = preferredModel === "primary" ? [primaryModel, fallbackModel] : ["gemini-3.5-flash-lite", fallbackModel];
+      for (const model of candidates) {
+        try {
+          const interaction = await ai.interactions.create({
+            model,
+            input: prompt,
+            system_instruction: systemInstruction,
+            store: false,
+          });
+          const text = (interaction.output_text || "").trim();
+          if (text) {
+            return { text, model, provider: "google" };
+          }
+        } catch {
+          // try next free-tier fallback
         }
-      } catch {
-        // fall through to honest null
       }
     }
 
@@ -443,6 +449,7 @@ export class MultiStreamAtomicEngine {
     maxStepsPerStream?: number;
     maxWaves?: number;
     checkpointEveryWaves?: number;
+    googleAccessToken?: string;
     onEvent?: (ev: MultiStreamEvent) => void;
   }): Promise<{
     session: MultiStreamSession;
@@ -550,6 +557,7 @@ export class MultiStreamAtomicEngine {
             persona,
             maxSteps: maxStepsPerStream,
             signal: control.abortController.signal,
+            googleAccessToken: params.googleAccessToken,
             onStep: (step) => {
               emit({ type: "stream_hop", sessionId, wave, streamId: plan.id, step });
               if (typeof step.totalTokens === "number") {

@@ -76,9 +76,26 @@
 
         <div class="lib-setup-body">
           <div class="lib-setup-card">
+            <div class="lib-setup-card-head">
+              <div>
+                <div class="lib-setup-card-title">Google Account &amp; Workspace Permissions</div>
+                <div class="lib-setup-card-sub">Sign in with Google to pull your name and grant Gmail access (Concierge reads only; The Librarian asks before changing anything).</div>
+              </div>
+              <span id="setupGoogleBadge" class="lib-provider-state">Checking…</span>
+            </div>
+            <div class="lib-google-row">
+              <div class="lib-google-identity" id="setupGoogleIdentity">
+                <img id="setupGoogleAvatar" class="lib-google-avatar" alt="" hidden referrerpolicy="no-referrer"/>
+                <div>
+                  <div class="lib-google-name" id="setupGoogleName">Not signed in</div>
+                  <div class="lib-google-email" id="setupGoogleEmail">Sign in with Google to link your profile and Gmail.</div>
+                </div>
+              </div>
+              <div class="lib-google-actions" id="setupGoogleActions"></div>
+            </div>
             <div class="lib-setup-grid2">
               <label class="lib-setup-label">
-                <span>Your name</span>
+                <span>Your name (auto-filled from Google)</span>
                 <input id="setupUserName" class="lib-setup-input" type="text" placeholder="Operator" autocomplete="name"/>
               </label>
               <label class="lib-setup-label">
@@ -95,11 +112,26 @@
           <div class="lib-setup-card">
             <div class="lib-setup-card-head">
               <div>
-                <div class="lib-setup-card-title">Google Gemini &amp; Smart Router</div>
-                <div class="lib-setup-card-sub">Concierge uses Google free-tier models. Keys live only in server environment variables.</div>
+                <div class="lib-setup-card-title">Google Gemini &amp; Secure Server Key Access</div>
+                <div class="lib-setup-card-sub">Google Gemini API access is handled strictly server-side for both Concierge and The Librarian (never exposed to or entered in the browser).</div>
               </div>
-              <span id="setupGeminiState" class="lib-provider-state">Checking…</span>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="setupGeminiState" class="lib-provider-state">Checking…</span>
+                <button id="setupVerifyGeminiBtn" type="button" class="lib-setup-btn secondary compact">Verify AI Studio Key</button>
+              </div>
             </div>
+            <div class="lib-setup-check-row">
+              <span><strong>Concierge</strong> · Strictly read-only, defaults to Gemini 3.5 Flash-Lite (highest free quota)</span>
+              <span id="setupConciergeGeminiState" class="lib-provider-state">Checking…</span>
+            </div>
+            <div class="lib-setup-check-row">
+              <label>
+                <input id="setupLibrarianFallback" type="checkbox" checked/>
+                <span><strong>The Librarian</strong> · Use server-side Gemini (primary or automatic fallback if local/other models are offline)</span>
+              </label>
+              <span id="setupLibrarianGeminiState" class="lib-provider-state">Checking…</span>
+            </div>
+            <div id="setupGeminiVerifyMsg" class="lib-setup-card-sub" role="status" hidden></div>
             <div id="setupRouterModels" style="display:flex;flex-direction:column;gap:8px;"></div>
           </div>
 
@@ -168,6 +200,10 @@
     wrap.querySelector("#setupCloseBtn").onclick = () => close();
     wrap.querySelector("#setupScanBtn").onclick = () => runDiscovery();
     wrap.querySelector("#setupFinishBtn").onclick = () => submitSetup();
+    wrap.querySelector("#setupVerifyGeminiBtn").onclick = () => verifyGeminiConnection();
+    wrap.querySelector("#setupUserName").oninput = (e) => {
+      e.target.dataset.manualEdit = e.target.value.trim() ? "1" : "";
+    };
     wrap.querySelector("#setupLibrarianSelect").onchange = (e) => {
       if (e.target.value) wrap.querySelector("#setupLibrarianModel").value = e.target.value;
       renderDiscoveredModels();
@@ -186,6 +222,120 @@
     return keys;
   }
 
+  function renderGoogleAuthSection(authSnap) {
+    const badge = document.getElementById("setupGoogleBadge");
+    const nameEl = document.getElementById("setupGoogleName");
+    const emailEl = document.getElementById("setupGoogleEmail");
+    const avatarEl = document.getElementById("setupGoogleAvatar");
+    const actionsEl = document.getElementById("setupGoogleActions");
+    const userInput = document.getElementById("setupUserName");
+    if (!actionsEl || !nameEl || !emailEl) return;
+
+    const profileName = authSnap?.profile?.name || authSnap?.user?.displayName || STATE.status?.userName || "";
+    const profileEmail = authSnap?.profile?.email || authSnap?.user?.email || STATE.status?.userEmail || "";
+    const photoUrl = authSnap?.profile?.photoUrl || authSnap?.user?.photoURL || STATE.status?.googlePhotoUrl || "";
+
+    if (userInput && authSnap?.profile?.name && userInput.dataset.manualEdit !== "1") {
+      userInput.value = authSnap.profile.name;
+    } else if (userInput && profileName && (!userInput.value || userInput.value === "Operator")) {
+      userInput.value = profileName;
+    }
+
+    if (avatarEl) {
+      if (photoUrl) {
+        avatarEl.src = photoUrl;
+        avatarEl.hidden = false;
+      } else {
+        avatarEl.hidden = true;
+      }
+    }
+
+    actionsEl.replaceChildren();
+    if (authSnap?.isCheckingAuth) {
+      if (badge) {
+        badge.textContent = "Checking…";
+        badge.dataset.ready = "no";
+      }
+      nameEl.textContent = "Checking Google session…";
+      emailEl.textContent = "";
+      return;
+    }
+
+    if (authSnap?.user && authSnap?.hasToken) {
+      if (badge) {
+        badge.textContent = "Google & Gmail active";
+        badge.dataset.ready = "yes";
+      }
+      nameEl.textContent = profileName || "Signed in";
+      emailEl.textContent = profileEmail || "Google account connected";
+
+      const syncBtn = document.createElement("button");
+      syncBtn.type = "button";
+      syncBtn.className = "lib-setup-btn secondary compact";
+      syncBtn.textContent = "Refresh profile";
+      syncBtn.onclick = async () => {
+        syncBtn.disabled = true;
+        syncBtn.textContent = "Syncing…";
+        try {
+          await window.LibraryGoogleAuth?.refreshProfile?.();
+          const res = await fetch("/api/setup/status");
+          if (res.ok) applyStatusToUi(await res.json());
+        } finally {
+          syncBtn.disabled = false;
+          syncBtn.textContent = "Refresh profile";
+        }
+      };
+
+      const outBtn = document.createElement("button");
+      outBtn.type = "button";
+      outBtn.className = "lib-setup-btn secondary compact";
+      outBtn.textContent = "Sign out";
+      outBtn.onclick = async () => {
+        await window.LibraryGoogleAuth?.signOut?.();
+        if (userInput && userInput.dataset.manualEdit !== "1") {
+          userInput.value = "";
+        }
+        const res = await fetch("/api/setup/status").catch(() => null);
+        if (res && res.ok) applyStatusToUi(await res.json());
+      };
+      actionsEl.append(syncBtn, outBtn);
+    } else if (authSnap?.user && !authSnap?.hasToken) {
+      if (badge) {
+        badge.textContent = "Reconnect for Gmail";
+        badge.dataset.ready = "no";
+      }
+      nameEl.textContent = profileName || "Google account linked";
+      emailEl.textContent = (profileEmail ? profileEmail + " · " : "") + "Click to grant fresh Gmail session access.";
+      if (window.LibraryGoogleAuth?.createSignInButton) {
+        const gBtn = window.LibraryGoogleAuth.createSignInButton(authSnap.isSigningIn ? "Signing in…" : "Connect Gmail with Google");
+        if (authSnap.isSigningIn) gBtn.disabled = true;
+        actionsEl.appendChild(gBtn);
+      }
+      const outBtn = document.createElement("button");
+      outBtn.type = "button";
+      outBtn.className = "lib-setup-btn secondary compact";
+      outBtn.textContent = "Sign out";
+      outBtn.onclick = async () => {
+        await window.LibraryGoogleAuth?.signOut?.();
+        const res = await fetch("/api/setup/status").catch(() => null);
+        if (res && res.ok) applyStatusToUi(await res.json());
+      };
+      actionsEl.appendChild(outBtn);
+    } else {
+      if (badge) {
+        badge.textContent = profileEmail ? "Session signed out" : "Not signed in";
+        badge.dataset.ready = "no";
+      }
+      nameEl.textContent = profileName || "Sign in with your Google Account";
+      emailEl.textContent = authSnap?.lastError || "Pulls your account profile and enables Concierge / Librarian Gmail access.";
+      if (window.LibraryGoogleAuth?.createSignInButton) {
+        const gBtn = window.LibraryGoogleAuth.createSignInButton(authSnap?.isSigningIn ? "Signing in…" : "Sign in with Google");
+        if (authSnap?.isSigningIn) gBtn.disabled = true;
+        actionsEl.appendChild(gBtn);
+      }
+    }
+  }
+
   function applyStatusToUi(status) {
     STATE.status = status;
     const nameEl = document.getElementById("setupUserName");
@@ -196,11 +346,29 @@
     if (ollamaEl && !ollamaEl.value && status.ollamaUrl) ollamaEl.value = status.ollamaUrl;
     const libEl = document.getElementById("setupLibrarianModel");
     if (libEl && status.librarianModel) libEl.value = status.librarianModel;
+    const libFallbackEl = document.getElementById("setupLibrarianFallback");
+    if (libFallbackEl && typeof status.librarianFallbackGemini === "boolean") {
+      libFallbackEl.checked = status.librarianFallbackGemini;
+    }
 
     const gemEl = document.getElementById("setupGeminiState");
     if (gemEl) {
-      gemEl.textContent = status.geminiConfigured ? "Configured" : "Key not set in env";
+      gemEl.textContent = status.geminiConfigured ? "Ready (AI Studio server env)" : "Pending AI Studio key";
       gemEl.dataset.ready = status.geminiConfigured ? "yes" : "no";
+    }
+    const conGemEl = document.getElementById("setupConciergeGeminiState");
+    if (conGemEl) {
+      conGemEl.textContent = status.conciergeGeminiReady ? "Active · server env" : "Missing server key";
+      conGemEl.dataset.ready = status.conciergeGeminiReady ? "yes" : "no";
+    }
+    const libGemEl = document.getElementById("setupLibrarianGeminiState");
+    if (libGemEl) {
+      libGemEl.textContent = status.librarianGeminiReady
+        ? "Ready · server env"
+        : status.geminiConfigured
+        ? "Disabled (fallback off)"
+        : "Missing server key";
+      libGemEl.dataset.ready = status.librarianGeminiReady ? "yes" : "no";
     }
 
     let count = status.geminiConfigured ? 1 : 0;
@@ -226,15 +394,19 @@
     renderRouterModels(status.router);
     populateLibrarianSelect();
     renderDiscoveredModels();
+    if (window.LibraryGoogleAuth?.getState) {
+      renderGoogleAuthSection(window.LibraryGoogleAuth.getState());
+    }
   }
 
   function renderRouterModels(routerSnap) {
     const box = document.getElementById("setupRouterModels");
     if (!box) return;
     const models = routerSnap?.models || [
-      { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", tiers: ["light"], rpmLimit: 30, rpdLimit: 1500, enabled: true },
-      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", tiers: ["standard", "complex"], rpmLimit: 15, rpdLimit: 500, enabled: true },
-      { id: "gemini-4-live", label: "Gemini 4 Live", tiers: ["voice", "standard"], rpmLimit: 15, rpdLimit: 250, enabled: true },
+      { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Concierge Default)", tier: "light", rpmLimit: 30, rpdLimit: 1500, enabled: true },
+      { id: "gemini-helium", label: "Gemini Helium (Balanced Step-Up)", tier: "standard", rpmLimit: 15, rpdLimit: 1000, enabled: true },
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Deep Reasoning)", tier: "complex", rpmLimit: 15, rpdLimit: 500, enabled: true },
+      { id: "gemini-4-live", label: "Gemini 4 Live (Voice)", tier: "voice", rpmLimit: 15, rpdLimit: 250, enabled: true },
     ];
     box.innerHTML = models
       .map(
@@ -244,7 +416,7 @@
           <input type="checkbox" class="setup-router-chk" value="${esc(m.id)}" ${m.enabled !== false ? "checked" : ""}/>
           <span><strong>${esc(m.label || m.id)}</strong> <small style="color:#bcae92">(${esc(m.id)})</small></span>
         </label>
-        <span class="lib-setup-card-sub">${esc((m.tiers || []).join(" / "))} · ${m.rpmLimit} RPM · ${m.rpdLimit} RPD</span>
+        <span class="lib-setup-card-sub">${esc(m.tier || "")} · ${m.rpmLimit} RPM · ${m.rpdLimit} RPD</span>
       </div>`
       )
       .join("");
@@ -262,8 +434,9 @@
       seen.add(id);
       opts.push({ id, label });
     };
-    addOpt(DEFAULT_LIBRARIAN_MODEL, "Gemini 4 Hydrogen (Default)");
-    addOpt("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite");
+    addOpt("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (Highest Free Quota)");
+    addOpt("gemini-helium", "Gemini Helium (Balanced)");
+    addOpt(DEFAULT_LIBRARIAN_MODEL, "Gemini 4 Hydrogen (Librarian Default)");
     addOpt("gemini-4-live", "Gemini 4 Live");
     for (const m of STATE.discoveredModels) {
       addOpt(m.id, `${m.label || m.id} · ${m.provider}`);
@@ -369,6 +542,41 @@
     }
   }
 
+  async function verifyGeminiConnection() {
+    const btn = document.getElementById("setupVerifyGeminiBtn");
+    const msgEl = document.getElementById("setupGeminiVerifyMsg");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Verifying…";
+    }
+    if (msgEl) {
+      msgEl.hidden = false;
+      msgEl.textContent = "Checking server-side GEMINI_API_KEY…";
+      msgEl.style.color = "#bcae92";
+    }
+    try {
+      const resp = await fetch("/api/setup/verify-gemini", { method: "POST" });
+      const data = await resp.json().catch(() => ({}));
+      if (msgEl) {
+        msgEl.textContent = data.message || (resp.ok ? "Verified." : "Verification failed.");
+        msgEl.style.color = data.verified ? "#b8dfb0" : "#f1a094";
+      }
+      const stRes = await fetch("/api/setup/status").catch(() => null);
+      if (stRes && stRes.ok) applyStatusToUi(await stRes.json());
+    } catch (err) {
+      if (msgEl) {
+        msgEl.hidden = false;
+        msgEl.textContent = err?.message || "Could not verify server-side Gemini key.";
+        msgEl.style.color = "#f1a094";
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Verify AI Studio Key";
+      }
+    }
+  }
+
   async function submitSetup() {
     if (STATE.saving) return;
     STATE.saving = true;
@@ -381,14 +589,19 @@
     if (errEl) errEl.hidden = true;
     try {
       const enabledRouterModels = Array.from(document.querySelectorAll(".setup-router-chk:checked")).map((c) => c.value);
+      const authState = window.LibraryGoogleAuth?.getState?.();
+      const librarianFallbackGemini = Boolean(document.getElementById("setupLibrarianFallback")?.checked);
       const resp = await fetch("/api/setup/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userName: (document.getElementById("setupUserName")?.value || "").trim(),
+          userEmail: authState?.profile?.email || authState?.user?.email || STATE.status?.userEmail || "",
+          googlePhotoUrl: authState?.profile?.photoUrl || authState?.user?.photoURL || STATE.status?.googlePhotoUrl || "",
           customModelUrl: (document.getElementById("setupCustomUrl")?.value || "").trim(),
           ollamaUrl: (document.getElementById("setupOllamaUrl")?.value || "").trim(),
           librarianModel: (document.getElementById("setupLibrarianModel")?.value || "").trim(),
+          librarianFallbackGemini,
           enabledRouterModels,
           keys: collectKeys(),
         }),
@@ -423,6 +636,9 @@
     ensureDom();
     const wrap = document.getElementById("libSetupBackdrop");
     wrap.classList.add("on");
+    if (window.LibraryGoogleAuth?.init) {
+      window.LibraryGoogleAuth.init().then((snap) => renderGoogleAuthSection(snap)).catch(() => {});
+    }
     try {
       const res = await fetch("/api/setup/status");
       if (res.ok) applyStatusToUi(await res.json());
@@ -437,6 +653,11 @@
   function init(opts = {}) {
     if (typeof opts.onComplete === "function") {
       STATE.onCompleteCallbacks.push(opts.onComplete);
+    }
+    if (window.LibraryGoogleAuth?.onChange) {
+      window.LibraryGoogleAuth.onChange((snap) => {
+        if (STATE.mounted) renderGoogleAuthSection(snap);
+      });
     }
   }
 

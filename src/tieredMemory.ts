@@ -83,7 +83,8 @@ export class TieredMemorySystem {
         }
       }
 
-      if (Array.isArray(parsed.folios)) {
+      if (Array.isArray(parsed.folios) && parsed.folios.length > 0) {
+        this.store.folios.clear();
         for (const f of parsed.folios) {
           if (f && typeof f.id === "string") {
             this.store.folios.set(f.id, f);
