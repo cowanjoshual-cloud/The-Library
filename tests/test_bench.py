@@ -5,17 +5,17 @@ from library_runtime.bench import grade, EXPECTED
 
 
 def test_all_correct_returns_all_keys():
-    """All 5 correct answers returns all 5 keys."""
+    """All correct scores returns one key per bench role."""
     result = grade(json.dumps(EXPECTED))
     assert set(result) == set(EXPECTED.keys())
-    assert len(result) == 5
+    assert len(result) == len(EXPECTED)
 
 
 def test_partial_correct_returns_subset():
     """Partial correct returns only the matching keys."""
     data = dict(EXPECTED, coding=0, systems=0)
     result = grade(json.dumps(data))
-    assert set(result) == {"reviewer", "research", "archivist"}
+    assert set(result) == set(EXPECTED) - {"coding", "systems"}
 
 
 def test_malformed_json_raises_value_error():

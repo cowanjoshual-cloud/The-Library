@@ -102,7 +102,7 @@ class ProjectsPanel(BasePanel):
             return self._ok(
                 "status",
                 {
-                    "projects": len(projects),
+                    "total": len(projects),
                     "active": sum(1 for p in projects if p.get("status") == "active"),
                     "completed": sum(1 for p in projects if p.get("status") == "completed"),
                     "steps_done": steps_done,

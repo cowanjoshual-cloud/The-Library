@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-from .google_live import MODEL
 
 ROOT = Path(__file__).resolve().parents[1]
 

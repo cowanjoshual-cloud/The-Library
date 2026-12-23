@@ -205,7 +205,6 @@ class GraphWrites:
             key = (_folio_identity_key(nd.get("title", "")),
                    _folio_identity_key(nd.get("content", ""))[:300])
             families.setdefault(key, []).append(idx)
-        removed = 0
         drop = set()
         for _key, idxs in families.items():
             if len(idxs) < 2:

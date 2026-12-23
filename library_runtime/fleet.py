@@ -18,6 +18,7 @@ default 300) so the worker never spins on the network.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -145,7 +146,6 @@ def bot_peers() -> List[Dict[str, str]]:
             if re.match(r"^\S", line):
                 break
             m = re.match(r"^\s+url:\s*(\S+)\s*$", line)
-            name_m = None
             if m:
                 peers.append({"url": m.group(1).rstrip("/")})
             nm = re.match(r"^\s+(\w+):\s*$", line)
@@ -197,8 +197,6 @@ def _ipv4_first(ips: List[str]) -> List[str]:
 
 def _machine_id() -> str:
     """Stable machine identifier: based on Tailscale identity, persisted across reboots."""
-    machine_id_path = Path(".hermes/machine-id")
-    # Expand from the library root or HERMES_HOME
     candidates = []
     env = os.getenv("LIBRARY_HERMES_HOME")
     if env:
@@ -237,7 +235,6 @@ def get_machine_id() -> str:
     This is the same ID used by fleet discovery for deduplication.
     Generated from Tailscale identity and persisted in ~/.hermes/machine-id.
     """
-    from .fleet import _machine_id
     return _machine_id()
 
 def _self_ips() -> set:

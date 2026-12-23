@@ -18,7 +18,7 @@ def test_local_studio_ready_regardless_of_loaded_model(monkeypatch):
     from io import BytesIO
     from library_runtime import local_studio
     monkeypatch.setenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL","http://localhost:8888/v1")
-    monkeypatch.setenv("LIBRARY_local_studio", "1")
+    monkeypatch.setenv("LIBRARY_LOCAL_STUDIO", "1")
     monkeypatch.setenv("LIBRARY_LIBRARIAN_MODEL","some-pinned-model")
     monkeypatch.setenv("LIBRARY_QUANT","Q8_0")
     monkeypatch.setattr(local_studio,"urlopen",lambda *a,**k:BytesIO(b'{"loaded":["other"],"gguf_variant":"Q4_K_M"}'))

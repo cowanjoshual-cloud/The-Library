@@ -19,7 +19,6 @@ import json
 import os
 import time
 import urllib.request
-import uuid
 
 from websockets.sync.client import connect
 

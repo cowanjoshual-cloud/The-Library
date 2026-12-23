@@ -12,13 +12,13 @@ from urllib.request import urlopen
 
 
 def ready():
-    if os.getenv("LIBRARY_local_studio") != "1":
+    if os.getenv("LIBRARY_LOCAL_STUDIO") != "1":
         return True, "Configured provider"
     # Env reads stay inside the guarded block: a missing variable must
     # report "waiting", never raise and kill the Desk worker thread.
     base = (os.getenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL") or "").rstrip("/").removesuffix("/v1")
     if not base:
-        return False, "Waiting for local_studio configuration (LIBRARY_OPENAI_COMPATIBLE_BASE_URL)"
+        return False, "Waiting for local studio configuration (LIBRARY_OPENAI_COMPATIBLE_BASE_URL)"
     try:
         with urlopen(base + "/api/inference/status", timeout=2) as response:
             snapshot = json.load(response)

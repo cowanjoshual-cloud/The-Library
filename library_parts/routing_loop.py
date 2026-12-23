@@ -1,9 +1,28 @@
+import hashlib
+import json
+
 from model_defaults import role_model
 from typing import Any, Dict, List, Optional
 
 
 
 from memory import LibraryEntry
+
+
+def _step_signature(panel_id: str, action: str, payload: Dict[str, Any]) -> str:
+    """Stable digest of a dispatched step, for loop/stall detection.
+
+    Repaired 2026-12-22: the loop-detection block called a bare `sig(...)`
+    that was never defined anywhere — every panel dispatch with a result
+    would have raised NameError. Same digest shape as before: panel | action
+    | canonical JSON of the input, truncated.
+    """
+    try:
+        blob = json.dumps(payload, sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        blob = repr(payload)
+    return hashlib.sha1(f"{panel_id}|{action}|{blob}".encode("utf-8")).hexdigest()[:12]
+
 
 class RoutingLoop:
     def coordinate_entry(
@@ -307,7 +326,7 @@ class RoutingLoop:
                 escalation = min(3, failed_panels.get(next_panel_id or "unknown", 0))
 
             if panel_executed:
-                s = sig(panel_executed, action, prepared_input if 'prepared_input' in locals() else {})
+                s = _step_signature(panel_executed, action, prepared_input if 'prepared_input' in locals() else {})
                 repeat_count = signatures.count(s)
                 signatures.append(s)
                 panel_sets.append(frozenset(signatures[-6:]))

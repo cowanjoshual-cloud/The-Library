@@ -188,12 +188,10 @@ def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, d
     # the catalog assignment. (Previously env silently overrode the job.)
     chief = model or os.getenv("LIBRARY_LIBRARIAN_MODEL") or assigned("librarian")
     panels = list(ROLES)
-    base = getattr(lib, "base_dir", None)
     style = appearance_request(entry.user_prompt)
     evidence, hint, report = [], "", "Review limit reached. Work was not accepted."
     accepted = False
     brain_down = 0
-    reaccept_rejects = 0
     escalation = 0  # progressive escalation: forces radical panels when the Librarian spins
     n = 0
     while True:

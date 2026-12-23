@@ -5,8 +5,6 @@ Counts total entries, total bytes, and groups by date prefix (YYYYMMDD).
 Prints a summary table to stdout.
 """
 
-import json
-import os
 import re
 import sys
 from collections import defaultdict

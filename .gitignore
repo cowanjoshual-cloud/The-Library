@@ -12,7 +12,8 @@ live_panels/__pycache__/
 build/
 dist/
 node_modules/
-package-lock.json
+# package-lock.json is COMMITTED on purpose: CI runs `npm ci`, which
+# requires a lockfile (repaired 2026-12-22; it was gitignored and CI broke).
 
 # === The Library's own memory and runtime state: NEVER in git ===
 # The public repo is code only. Everything under library/ (folios,

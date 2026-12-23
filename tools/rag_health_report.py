@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """RAG health report for document_rag.sqlite3."""
 import sqlite3
-import sys
 
 DB = '/home/operator/library_project/library/document_rag.sqlite3'
 
@@ -18,7 +17,7 @@ def main():
     # 2. Total document and chunk counts
     docs_count = cur.execute('SELECT COUNT(*) FROM documents').fetchone()[0]
     chunks_count = cur.execute('SELECT COUNT(*) FROM chunks').fetchone()[0]
-    print(f'\n=== Counts ===')
+    print('\n=== Counts ===')
     print(f'Documents: {docs_count}')
     print(f'Chunks: {chunks_count}')
 

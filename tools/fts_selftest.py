@@ -45,7 +45,7 @@ def main():
         rows = cur.fetchall()
         elapsed_ms = (time.perf_counter() - t0) * 1000
 
-        print(f"FTS5 self-test PASSED")
+        print("FTS5 self-test PASSED")
         print(f"  Query:   {TEST_QUERY}")
         print(f"  Matches: {len(rows)}")
         print(f"  Time:    {elapsed_ms:.2f} ms")

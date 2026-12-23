@@ -674,7 +674,6 @@ def create(lib):
 
 def _recent_evidence(lib, limit=8):
     """Newest persisted evidence rows, for the live thinking display."""
-    import os
     ev_dir = os.path.join(str(getattr(lib, "base_dir", "") or "."), "library", "evidence")
     try:
         files = sorted((f for f in os.listdir(ev_dir) if f.endswith(".json")),

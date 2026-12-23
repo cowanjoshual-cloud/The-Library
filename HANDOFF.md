@@ -1,4 +1,20 @@
 
+## HANDOFF (2026-12-22 ~18:30 CST) — read this first on fresh context
+
+**State: repo = runtime = GitHub main at the L-72 repair commit; all three trees (working copy, deployment, home laptop) clean and synced; service live on port 8765.**
+
+L-72 repair sweep (2026-12-22, Operator: "do it thoroughly and properly"):
+
+1. **Boot breakage fixed.** `6bfece2` (the anonymize commit) renamed `unsloth` → `local_studio` in imports, env reads, and tests but never renamed the module file — `library_runtime/{api,audits,queue}.py` all did `from .local_studio import ready` against a tree with no `local_studio.py`. Any restart after `6bfece2` would have crashed on import. Fixed with `git mv library_runtime/unsloth.py library_runtime/local_studio.py`.
+2. **Env gate repaired.** The same commit produced `os.getenv("LIBRARY_local_studio")` — a var nothing set — while the host env still said `LIBRARY_UNSLOTH=1`, so the Studio readiness gate silently always passed. Canonical name is now **`LIBRARY_LOCAL_STUDIO`**, set in **`~/.config/the-library/local_provider.env`** (renamed from `unsloth.env` to match the repo's `deploy/the-library.service`; stale config backups moved to `~/.config/the-library/archive/`). The installed systemd unit now equals the repo unit.
+3. **Ruff installed and gating.** voice-env had no linter despite pyproject configuring one; installed via `uv pip` and added to CI. It found two real latent bugs: `routing_loop.py` called an undefined `sig()` in the loop-stall path (NameError waiting to happen on every successful panel dispatch — now `_step_signature()`) and `fleet.py::_machine_id()` used undefined `hashlib`. Plus F811/F601/F841 and a dozen unused imports/f-strings — all fixed; `ruff check .` is clean and CI fails on regressions.
+4. **CI un-zombied.** `android-ci.yml` ran everything in `mesh/`, deleted in `78d2191` — removed. `verification.yml` now runs compileall + ruff + full pytest + the memory diagnostic, plus a new `typescript` job (`npm ci` + `tsc --noEmit`). `package-lock.json` was gitignored, which would have broken `npm ci` — now committed.
+5. **Stale tests fixed.** `test_bench.py` still asserted 5 bench roles after `reasoning` was added to `EXPECTED`; assertions now derive from `EXPECTED`.
+6. **Legacy naming, kept on purpose:** `fleet.py` still says "hermes" (agent-gateway discovery plumbing, persisted `"hermes-agent"` kind strings, `LIBRARY_HERMES_HOME`/`API_KEY` env). `~/.hermes` is gone on p920 — discovery degrades to tailscale-peer-only. Renaming would churn persisted state for zero behavior; documented here instead.
+7. **Known open item:** the TS stack (`server.ts`, `src/*.ts`) type-checks in CI but the service runs the Python side (`gui:app` on :8765); nothing on p920 runs the Node server. Decide keep-or-retire when the TS side next changes.
+
+---
+
 > **STATE NOTE (2026-12-18 ~15:20):** Library is RUNNING and ON ITS OWN (idle.paused removed via /api/jarvis/idle; expeditions drive the worker). Repo = runtime = GitHub main at the L-45 docs commit. Expedition engine shipped and live: 12 projects (agent-harvested), steps executing across agents/models/librarian lanes, digest artifacts + letters to Operator. Next backlog: M5 page turns, M6 scene sounds; X5 awaits Studio restart by Operator; home-laptop hermes port dark at probe time (discovery will find it when reachable).
 Handoff — The Library project (as of 2026-12-18 09:45)
 

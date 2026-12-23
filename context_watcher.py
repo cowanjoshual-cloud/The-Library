@@ -112,7 +112,7 @@ def threshold_exceeded(used, total_limit):
 # Write the handoff script
 # ----------------------------------------------------------------------
 def write_handoff_script(script_path: pathlib.Path):
-    script = f"""#!/usr/bin/env bash
+    script = """#!/usr/bin/env bash
 # -------------------------------------------------
 # Handoff script –‑ run this to start a fresh session
 # and continue the conversation after context exhaustion.

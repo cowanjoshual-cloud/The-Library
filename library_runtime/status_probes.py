@@ -30,7 +30,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 STATUS_TTL_S = float(os.getenv("LIBRARY_STATUS_TTL_S", "10"))

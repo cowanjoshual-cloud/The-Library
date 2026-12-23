@@ -16,7 +16,7 @@ from pathlib import Path
 from jobs import (JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES,
                   TERMINAL_STATUSES)
 from . import gpu_broker
-from .idle import (agenda, should_demote_to_traces, ensure_artifact, topic_kind,
+from .idle import (agenda, ensure_artifact, topic_kind,
                    newest_touch, demote_folio, note_artifact_in_folio, root_for, is_useful)
 from .heartbeat import Heartbeat
 from .verification import VerificationQueue
