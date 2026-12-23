@@ -32,11 +32,16 @@
   const tabWorking = document.getElementById('tabWorking');
   const tabEpisodic = document.getElementById('tabEpisodic');
   const tabSemantic = document.getElementById('tabSemantic');
+  const tabGraph = document.getElementById('tabGraph');
   const tabNetwork = document.getElementById('tabNetwork');
   const paneWorking = document.getElementById('paneWorking');
   const paneEpisodic = document.getElementById('paneEpisodic');
   const paneSemantic = document.getElementById('paneSemantic');
+  const paneGraph = document.getElementById('paneGraph');
   const paneNetwork = document.getElementById('paneNetwork');
+  const memoryGraphCanvas = document.getElementById('memoryGraphCanvas');
+  const graphCountTag = document.getElementById('graphCountTag');
+  const themeToggleBtn = document.getElementById('themeToggleBtn');
   const activeTraceTitle = document.getElementById('activeTraceTitle');
   const activeTraceStatus = document.getElementById('activeTraceStatus');
   const activeTraceSteps = document.getElementById('activeTraceSteps');
@@ -319,6 +324,90 @@
     } catch (_) {}
   }
 
+  async function loadMemoryGraph() {
+    try {
+      const res = await fetch('/api/memory/graph');
+      if (!res.ok) return;
+      const data = await res.json();
+      const nodes = data.nodes || [];
+      const edges = data.edges || [];
+
+      if (graphCountTag) {
+        graphCountTag.textContent = `${nodes.length} nodes, ${edges.length} edges`;
+      }
+
+      if (!memoryGraphCanvas) return;
+      const ctx = memoryGraphCanvas.getContext('2d');
+      if (!ctx) return;
+
+      const w = memoryGraphCanvas.width;
+      const h = memoryGraphCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Background grid
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < w; x += 30) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let y = 0; y < h; y += 30) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      if (nodes.length === 0) {
+        ctx.fillStyle = '#656d82';
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('No memory nodes in graph yet.', w / 2, h / 2);
+        return;
+      }
+
+      // Compute simple circular/radial positions
+      const cx = w / 2;
+      const cy = h / 2;
+      const radius = Math.min(w, h) * 0.36;
+      const nodeCoords = new Map();
+
+      nodes.forEach((n, idx) => {
+        const angle = (idx / nodes.length) * Math.PI * 2;
+        const x = cx + Math.cos(angle) * radius;
+        const y = cy + Math.sin(angle) * radius;
+        nodeCoords.set(n.id, { x, y, ...n });
+      });
+
+      // Draw edges
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+      ctx.lineWidth = 1.5;
+      edges.forEach(e => {
+        const source = nodeCoords.get(e.source);
+        const target = nodeCoords.get(e.target);
+        if (source && target) {
+          ctx.beginPath();
+          ctx.moveTo(source.x, source.y);
+          ctx.lineTo(target.x, target.y);
+          ctx.stroke();
+        }
+      });
+
+      // Draw nodes
+      nodeCoords.forEach(node => {
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.type === 'claim' ? 8 : 12, 0, Math.PI * 2);
+        ctx.fillStyle = node.type === 'claim' ? '#3ddbd9' : '#d4af37';
+        ctx.fill();
+        ctx.strokeStyle = '#090b10';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#e8ebf2';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        const label = node.label.length > 16 ? node.label.slice(0, 14) + '…' : node.label;
+        ctx.fillText(label, node.x, node.y + (node.type === 'claim' ? 20 : 22));
+      });
+    } catch (_) {}
+  }
+
   // -------------------------------------------------------------
   // Folio Modal Inspector
   // -------------------------------------------------------------
@@ -563,8 +652,8 @@
   // -------------------------------------------------------------
   function switchTab(tabName) {
     activeTab = tabName;
-    [tabWorking, tabEpisodic, tabSemantic, tabNetwork].forEach(t => t.classList.remove('active'));
-    [paneWorking, paneEpisodic, paneSemantic, paneNetwork].forEach(p => (p.style.display = 'none'));
+    [tabWorking, tabEpisodic, tabSemantic, tabGraph, tabNetwork].forEach(t => t && t.classList.remove('active'));
+    [paneWorking, paneEpisodic, paneSemantic, paneGraph, paneNetwork].forEach(p => p && (p.style.display = 'none'));
 
     if (tabName === 'working') {
       tabWorking.classList.add('active');
@@ -578,6 +667,10 @@
       tabSemantic.classList.add('active');
       paneSemantic.style.display = 'flex';
       loadSemanticClaims(semanticSearch.value.trim());
+    } else if (tabName === 'graph') {
+      tabGraph.classList.add('active');
+      paneGraph.style.display = 'flex';
+      loadMemoryGraph();
     } else if (tabName === 'network') {
       tabNetwork.classList.add('active');
       paneNetwork.style.display = 'flex';
@@ -612,7 +705,27 @@
     tabWorking.addEventListener('click', () => switchTab('working'));
     tabEpisodic.addEventListener('click', () => switchTab('episodic'));
     tabSemantic.addEventListener('click', () => switchTab('semantic'));
+    if (tabGraph) tabGraph.addEventListener('click', () => switchTab('graph'));
     tabNetwork.addEventListener('click', () => switchTab('network'));
+
+    // Theme toggle button
+    if (themeToggleBtn) {
+      let themeMode = 0;
+      const themes = [
+        { name: 'Obsidian Gold', bg: '#090b10', card: '#121620', gold: '#d4af37', text: '#e8ebf2' },
+        { name: 'Parchment Retro', bg: '#f4f1ea', card: '#ffffff', gold: '#8b5a2b', text: '#2c221e' },
+        { name: 'Cyberpunk Teal', bg: '#050b14', card: '#0f172a', gold: '#3ddbd9', text: '#f8fafc' },
+      ];
+      themeToggleBtn.addEventListener('click', () => {
+        themeMode = (themeMode + 1) % themes.length;
+        const th = themes[themeMode];
+        document.documentElement.style.setProperty('--bg', th.bg);
+        document.documentElement.style.setProperty('--bg-card', th.card);
+        document.documentElement.style.setProperty('--gold', th.gold);
+        document.documentElement.style.setProperty('--text-main', th.text);
+        themeToggleBtn.innerHTML = `<span>🎨 ${th.name}</span>`;
+      });
+    }
 
     // Memory Sync button
     syncMemoryBtn.addEventListener('click', () => {

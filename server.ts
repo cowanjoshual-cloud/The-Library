@@ -862,6 +862,42 @@ app.get("/api/memory/claims", (req, res) => {
   }
 });
 
+app.get("/api/memory/graph", (_req, res) => {
+  const claims = tieredMemory.listSemanticClaims("active", 30);
+  const folios = tieredMemory.listFolios(20);
+
+  const nodes: Array<{ id: string; label: string; type: string; subtitle?: string }> = [];
+  const edges: Array<{ source: string; target: string; label?: string }> = [];
+
+  for (const f of folios) {
+    nodes.push({
+      id: f.id,
+      label: f.title || f.id,
+      type: "folio",
+      subtitle: f.day,
+    });
+  }
+
+  for (const c of claims) {
+    nodes.push({
+      id: c.id,
+      label: c.claim_key || "claim",
+      type: "claim",
+      subtitle: c.kind,
+    });
+
+    if (c.source_ref && c.source_ref !== "operator_entry") {
+      edges.push({
+        source: c.id,
+        target: c.source_ref,
+        label: "derived_from",
+      });
+    }
+  }
+
+  res.json({ nodes, edges });
+});
+
 app.post("/api/memory/claims", (req, res) => {
   const data = req.body || {};
   const claimKey = String(data.claimKey || data.key || "").trim();

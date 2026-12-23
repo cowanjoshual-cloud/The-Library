@@ -262,6 +262,45 @@ export class AtomicAdventureEngine {
         }
       }
 
+      case "code_sandbox": {
+        const code = cleanArg;
+        if (!code) {
+          return { outputSnippet: "No code provided to sandbox", discoveredFacts: [], status: "error" };
+        }
+
+        try {
+          // Safe evaluation or syntax validation of JS snippet
+          let evalResult: any = null;
+          const safeFn = new Function("Math", "JSON", "Date", "Array", "Object", "console", `
+            let output = null;
+            try {
+              output = (function() {
+                ${code.includes("return") ? code : `return (${code});`}
+              })();
+            } catch (err) {
+              output = String(err);
+            }
+            return output;
+          `);
+
+          const fakeConsole = { log: (...args: any[]) => args.join(" ") };
+          evalResult = safeFn(Math, JSON, Date, Array, Object, fakeConsole);
+
+          const fact = `Code Sandbox Result: ${JSON.stringify(evalResult)}`;
+          return {
+            outputSnippet: fact,
+            discoveredFacts: [fact],
+            status: "success",
+          };
+        } catch (err) {
+          return {
+            outputSnippet: `Code sandbox error: ${(err as Error).message}`,
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+      }
+
       default: {
         return {
           outputSnippet: `Executed atomic action on ${panel}`,
@@ -295,6 +334,7 @@ export class AtomicAdventureEngine {
       `- file_read (arg: workspace file path or directory)\n` +
       `- web_search (arg: search keywords to query live web/encyclopedia)\n` +
       `- web_fetch (arg: full http/https URL to extract page content)\n` +
+      `- code_sandbox (arg: JavaScript expression or snippet to evaluate)\n` +
       `- system_status (arg: "models" | "panels" | "memory")\n` +
       `- memory_commit (arg: "claim_key=verified fact")\n` +
       `- synthesize_answer (arg: "ready" when sufficient facts exist to answer)\n\n` +

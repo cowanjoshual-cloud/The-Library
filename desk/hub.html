@@ -48,6 +48,9 @@
       <a href="/workshop" class="hub-btn desktop-only" title="Workshop Console">
         <span>⚙️ Workshop</span>
       </a>
+      <button id="themeToggleBtn" class="hub-btn" type="button" title="Switch visual theme">
+        <span>🎨 Theme</span>
+      </button>
       <button id="syncMemoryBtn" class="hub-btn teal" type="button" title="Synchronize memory tiers">
         <span>🔄 Sync</span>
       </button>
@@ -100,8 +103,8 @@
       <div style="padding: 0 20px 8px; display: flex; gap: 8px; overflow-x: auto; flex-shrink: 0;" id="quickChips">
         <button type="button" class="hub-btn" data-prompt="Check the host system vitals and memory health.">📊 System Vitals</button>
         <button type="button" class="hub-btn" data-prompt="Recall recent episodic memory folios from the library.">📜 Recall Folios</button>
-        <button type="button" class="hub-btn" data-prompt="What semantic claims and durable truths are currently recorded?">💎 Semantic Claims</button>
-        <button type="button" class="hub-btn" data-prompt="Read the first 10 lines of README.md.">📖 File Inspection</button>
+        <button type="button" class="hub-btn" data-prompt="Search Wikipedia for Tailscale VPN and commit the claim.">🌐 Web Search</button>
+        <button type="button" class="hub-btn" data-prompt="Evaluate 2 + 2 * 3 in the code sandbox.">💻 Code Sandbox</button>
       </div>
 
       <!-- Chat Input Bar -->
@@ -141,13 +144,16 @@
       <!-- Tabs -->
       <nav class="hub-mem-tabs">
         <button type="button" class="hub-tab-btn active" data-tab="working" id="tabWorking">
-          Tier 1: Working (<span id="countWorking">0</span>)
+          Working (<span id="countWorking">0</span>)
         </button>
         <button type="button" class="hub-tab-btn" data-tab="episodic" id="tabEpisodic">
-          Tier 2: Episodic (<span id="countEpisodic">0</span>)
+          Folios (<span id="countEpisodic">0</span>)
         </button>
         <button type="button" class="hub-tab-btn" data-tab="semantic" id="tabSemantic">
-          Tier 3: Semantic (<span id="countSemantic">0</span>)
+          Claims (<span id="countSemantic">0</span>)
+        </button>
+        <button type="button" class="hub-tab-btn" data-tab="graph" id="tabGraph">
+          Graph
         </button>
         <button type="button" class="hub-tab-btn" data-tab="network" id="tabNetwork">
           Tailscale
@@ -207,6 +213,22 @@
         </div>
         <div id="semanticList" style="display: flex; flex-direction: column; gap: 8px;">
           <!-- Loaded dynamically -->
+        </div>
+      </div>
+
+      <!-- Pane: Memory Graph Network -->
+      <div class="hub-tab-content" id="paneGraph" style="display: none;">
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <span class="hub-card-key">SEMANTIC & EPISODIC MAP</span>
+            <span class="hub-card-tag" id="graphCountTag">0 nodes</span>
+          </div>
+          <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.45; margin-top: 4px;">
+            Interactive network graph connecting verified claims and their source folios.
+          </p>
+          <div id="memoryGraphContainer" style="margin-top: 10px; background: var(--bg); border: 1px solid var(--border-subtle); border-radius: 8px; height: 320px; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center;">
+            <canvas id="memoryGraphCanvas" width="380" height="320" style="width: 100%; height: 100%; display: block;"></canvas>
+          </div>
         </div>
       </div>
 
