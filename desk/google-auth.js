@@ -198,15 +198,47 @@
     return initPromise;
   }
 
+  async function signInWithGisFallback(scopes) {
+    await loadExternalScript("https://accounts.google.com/gsi/client");
+    return new Promise((resolve, reject) => {
+      if (!window.google?.accounts?.oauth2) {
+        return reject(new Error("Google Identity Services library failed to load."));
+      }
+      const clientId = "633555865396-do441aemtt20h5jl4gfd09kctonsldl6.apps.googleusercontent.com";
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: scopes.join(" "),
+        callback: async (response) => {
+          if (response && response.access_token) {
+            cachedAccessToken = response.access_token;
+            currentUser = {
+              uid: "google-operator",
+              displayName: "Operator",
+              email: "",
+              photoURL: "",
+            };
+            const profile = await syncProfileFromServer(cachedAccessToken);
+            if (profile) {
+              currentUser.displayName = profile.name || "Operator";
+              currentUser.email = profile.email || "";
+              currentUser.photoURL = profile.photoUrl || "";
+            }
+            notify();
+            resolve(snapshot());
+          } else {
+            reject(new Error("Google OAuth token request failed or cancelled."));
+          }
+        },
+        error_callback: (err) => {
+          reject(new Error(err?.message || "Google OAuth popup cancelled or failed."));
+        },
+      });
+      client.requestAccessToken({ prompt: "select_account" });
+    });
+  }
+
   async function signIn() {
     await init();
-    if (!firebaseAuth || !window.firebase?.auth?.GoogleAuthProvider) {
-      if (!lastError) {
-        lastError = "Google sign-in is not configured in this environment.";
-      }
-      notify();
-      throw new Error(lastError);
-    }
     if (isSigningIn) return snapshot();
 
     isSigningIn = true;
@@ -214,24 +246,37 @@
     notify();
 
     try {
-      const provider = new window.firebase.auth.GoogleAuthProvider();
-      for (const scope of configuredScopes) {
-        provider.addScope(scope);
+      if (firebaseAuth && window.firebase?.auth?.GoogleAuthProvider) {
+        try {
+          const provider = new window.firebase.auth.GoogleAuthProvider();
+          for (const scope of configuredScopes) {
+            provider.addScope(scope);
+          }
+          provider.setCustomParameters({ prompt: "select_account" });
+
+          const result = await firebaseAuth.signInWithPopup(provider);
+          const cred = window.firebase.auth.GoogleAuthProvider.credentialFromResult(result);
+          cachedAccessToken = cred?.accessToken || null;
+          currentUser = result?.user || firebaseAuth.currentUser || null;
+
+          if (!cachedAccessToken) {
+            throw new Error("Google sign-in succeeded without an OAuth access token. Try again and grant Gmail & profile permissions.");
+          }
+
+          await syncProfileFromServer(cachedAccessToken);
+          notify();
+          return snapshot();
+        } catch (fbErr) {
+          const code = String(fbErr?.code || "").toLowerCase();
+          if (code === "auth/unauthorized-domain" || code === "auth/operation-not-allowed" || code === "auth/network-request-failed") {
+            // Automatically fall back to Google Identity Services token client
+            return await signInWithGisFallback(configuredScopes);
+          }
+          throw fbErr;
+        }
+      } else {
+        return await signInWithGisFallback(configuredScopes);
       }
-      provider.setCustomParameters({ prompt: "select_account" });
-
-      const result = await firebaseAuth.signInWithPopup(provider);
-      const cred = window.firebase.auth.GoogleAuthProvider.credentialFromResult(result);
-      cachedAccessToken = cred?.accessToken || null;
-      currentUser = result?.user || firebaseAuth.currentUser || null;
-
-      if (!cachedAccessToken) {
-        throw new Error("Google sign-in succeeded without an OAuth access token. Try again and grant Gmail & profile permissions.");
-      }
-
-      await syncProfileFromServer(cachedAccessToken);
-      notify();
-      return snapshot();
     } catch (err) {
       cachedAccessToken = null;
       lastError = formatSignInError(err);
