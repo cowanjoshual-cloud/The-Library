@@ -1017,7 +1017,7 @@ def _librarian_system():
         box_line = "none registered yet"
     hands = (
         "\n\n## Where things live\n"
-        f"- Library root: {_library_root()} — EVOLUTION.md is the standing brief and log.\n"
+        f"- Library root: {_library_root()}\n"
         "- Memory folios: library/entries/ · letters: library/letters/ · chat history: library/chat_history.json\n"
         "- Trained LoRAs: loras/ (datasets, weights)\n"
         f"- Operator's other machines (boxes): {box_line}.\n"
