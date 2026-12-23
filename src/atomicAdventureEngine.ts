@@ -36,20 +36,22 @@ export class AtomicAdventureEngine {
 
     switch (panel) {
       case "memory_recall": {
-        const claims = this.memory.recallSemantic(cleanArg, 3);
-        const folios = this.memory.recallEpisodic(cleanArg, 2);
+        const packed = this.memory.packContext(cleanArg || trace.userQuery, {
+          tokenBudget: 135,
+          maxItems: 4,
+          threshold: 0.22,
+          includeFolios: true,
+          reinforce: true,
+        });
 
-        const facts: string[] = [];
-        for (const c of claims) {
-          facts.push(`Claim [${c.node.claim_key || "fact"}]: ${c.node.content}`);
-        }
-        for (const f of folios) {
-          facts.push(`Prior Folio [${f.folio.title}]: ${f.excerpt.slice(0, 100)}…`);
+        const facts = packed.selected.map((s) => s.compressed);
+        if (packed.conflicts.length > 0) {
+          facts.push(`Conflict warning [${packed.conflicts[0].keyPrefix}]: ${packed.conflicts[0].reason}`);
         }
 
-        const out = facts.length
-          ? `Recalled ${facts.length} memory item(s): ${facts.join("; ")}`
-          : `No prior memory matching "${cleanArg}" found.`;
+        const out = packed.abstained
+          ? `Precision gate abstained: no verified memory cleared threshold ${packed.threshold} for "${cleanArg}" (${packed.stats.claimsScanned} claims / ${packed.stats.foliosScanned} folios scanned).`
+          : `Packed ${packed.selected.length} high-signal item(s) in ${packed.tokensUsed}/${packed.tokenBudget}t (pruned ${packed.stats.redundantPruned} redundant, ${packed.stats.budgetPruned} over budget):\n${packed.packedText}`;
 
         return {
           outputSnippet: out,
@@ -317,16 +319,33 @@ export class AtomicAdventureEngine {
   private async decideNextStep(
     userQuery: string,
     trace: WorkingTrace
-  ): Promise<{ panel: string; arg: string; reason: string }> {
+  ): Promise<{ panel: string; arg: string; reason: string; prompt: string; tokensIn: number }> {
     const priorStepsText = trace.steps
       .map((s) => `- Step ${s.stepIndex} [${s.panel}]: ${s.outputSnippet.slice(0, 100)}`)
       .join("\n");
 
     const factsText = trace.distilledFacts.slice(-4).map((f) => `- ${f}`).join("\n");
 
+    // Pre-pack ultra-concise relevant Tier 3 claims only when precision gate clears
+    const ambientPack = trace.steps.length === 0
+      ? this.memory.packContext(userQuery, {
+          tokenBudget: 95,
+          maxItems: 3,
+          threshold: 0.34,
+          includeFolios: false,
+          reinforce: false,
+        })
+      : null;
+
+    const ambientBlock =
+      ambientPack && !ambientPack.abstained
+        ? `High-Confidence Memory (${ambientPack.tokensUsed}t):\n${ambientPack.packedText}\n`
+        : "";
+
     const prompt =
       `You are the Library Route Navigator. Select the single next atomic panel for the sequential thought stream.\n` +
       `User Query: "${userQuery}"\n` +
+      ambientBlock +
       (priorStepsText ? `Completed Steps:\n${priorStepsText}\n` : "") +
       (factsText ? `Facts Recalled/Found:\n${factsText}\n` : "") +
       `Available Atomic Panels:\n` +
@@ -339,6 +358,8 @@ export class AtomicAdventureEngine {
       `- memory_commit (arg: "claim_key=verified fact")\n` +
       `- synthesize_answer (arg: "ready" when sufficient facts exist to answer)\n\n` +
       `Respond with ONLY a single valid JSON object: {"panel": "...", "arg": "...", "reason": "..."}`;
+
+    const tokensIn = Math.ceil(prompt.length / 4);
 
     // Fast call via Free-tier Gemini 3.5 Flash-Lite or fallback
     try {
@@ -359,6 +380,8 @@ export class AtomicAdventureEngine {
               panel: parsed.panel,
               arg: String(parsed.arg || ""),
               reason: String(parsed.reason || ""),
+              prompt,
+              tokensIn,
             };
           }
         }
@@ -375,26 +398,30 @@ export class AtomicAdventureEngine {
           panel: "web_fetch",
           arg: urlMatch ? urlMatch[0] : userQuery,
           reason: "Query contains URL to fetch",
+          prompt,
+          tokensIn,
         };
       }
       if (/model|status|gpu|heartbeat|health/i.test(userQuery)) {
-        return { panel: "system_status", arg: "models", reason: "Query mentions system status" };
+        return { panel: "system_status", arg: "models", reason: "Query mentions system status", prompt, tokensIn };
       }
       if (/search|lookup|google|browse|web|who is|what is/i.test(userQuery) && !/library|shelf|folio|claim/i.test(userQuery)) {
         return {
           panel: "web_search",
           arg: userQuery.replace(/^(search|lookup|web|google)\s+(for\s+)?/i, "").slice(0, 80),
           reason: "Query asks for external search",
+          prompt,
+          tokensIn,
         };
       }
       if (/file|read|code|package|ts|json/i.test(userQuery)) {
         const match = userQuery.match(/([a-zA-Z0-9_\-./]+\.[a-zA-Z0-9]+)/);
-        return { panel: "file_read", arg: match ? match[1] : "config/models.json", reason: "Query mentions file" };
+        return { panel: "file_read", arg: match ? match[1] : "config/models.json", reason: "Query mentions file", prompt, tokensIn };
       }
-      return { panel: "memory_recall", arg: userQuery.slice(0, 60), reason: "Check prior memory first" };
+      return { panel: "memory_recall", arg: userQuery.slice(0, 60), reason: "Check prior memory first", prompt, tokensIn };
     }
 
-    return { panel: "synthesize_answer", arg: "ready", reason: "Ready to synthesize" };
+    return { panel: "synthesize_answer", arg: "ready", reason: "Ready to synthesize", prompt, tokensIn };
   }
 
   // =========================================================================
@@ -402,7 +429,7 @@ export class AtomicAdventureEngine {
   // =========================================================================
   async runAdventure(params: {
     userQuery: string;
-    persona: "jarvis" | "librarian";
+    persona: "concierge" | "librarian";
     maxSteps?: number;
     onStep?: (step: WorkingStep) => void;
   }): Promise<{
@@ -410,6 +437,8 @@ export class AtomicAdventureEngine {
     trace: WorkingTrace;
     model: string;
     provider: string;
+    avgTokensPerHop: number;
+    maxTokensPerHop: number;
   }> {
     const { userQuery, persona } = params;
     const maxSteps = Math.min(params.maxSteps || 5, 8);
@@ -429,6 +458,7 @@ export class AtomicAdventureEngine {
       const actionResult = await this.executeAtomicPanel(decision.panel, decision.arg, trace);
       const durationMs = Date.now() - t0;
 
+      const tokensOut = Math.ceil((actionResult.outputSnippet || "").length / 4);
       const step = this.memory.appendStep(trace.id, {
         panel: decision.panel,
         action: decision.reason || "atomic_action",
@@ -437,6 +467,10 @@ export class AtomicAdventureEngine {
         discoveredFacts: actionResult.discoveredFacts,
         durationMs,
         status: actionResult.status,
+        promptInjected: decision.prompt,
+        tokensIn: decision.tokensIn,
+        tokensOut,
+        totalTokens: decision.tokensIn + tokensOut,
       });
 
       if (typeof params.onStep === "function") {
@@ -454,15 +488,33 @@ export class AtomicAdventureEngine {
 
     this.memory.setTraceStatus(trace.id, "synthesizing");
 
-    // 3. Final Answering Step (Context is Sacred: ~250 tokens total!)
-    const verifiedFacts = trace.distilledFacts.length
-      ? trace.distilledFacts.map((f) => `- ${f}`).join("\n")
+    // 3. Final Answering Step (Context is Sacred: hard-budgeted verified findings!)
+    const synthPack = this.memory.packContext(userQuery, {
+      tokenBudget: 120,
+      maxItems: 4,
+      threshold: 0.3,
+      includeFolios: false,
+      reinforce: true,
+    });
+    const uniqueFacts = Array.from(new Set(trace.distilledFacts.map((f) => f.trim()).filter(Boolean))).slice(0, 6);
+    const stepFindings = uniqueFacts.length
+      ? uniqueFacts.map((f) => `- ${f}`).join("\n")
       : trace.steps.map((s) => `- ${s.outputSnippet}`).join("\n") || "No external records needed.";
+
+    const verifiedBlock = [
+      stepFindings,
+      !synthPack.abstained && !uniqueFacts.some((f) => f.includes("["))
+        ? `\nRelevant Verified Claims:\n${synthPack.packedText}`
+        : "",
+      synthPack.conflicts.length
+        ? `\nNote: ${synthPack.conflicts[0].reason} Prefer the newest verified entry.`
+        : "",
+    ].filter(Boolean).join("\n");
 
     const answeringPrompt =
       `User: ${userQuery}\n\n` +
-      `Verified Library Findings:\n${verifiedFacts}\n\n` +
-      `Give a concise, direct, helpful response based on these verified facts. Do not mention internal tools or JSON.`;
+      `Verified Library Findings:\n${verifiedBlock}\n\n` +
+      `Give a concise, direct, accurate response grounded strictly in these verified facts. If a conflict note is present, mention it briefly. Do not mention internal tools or JSON.`;
 
     let finalAnswer = "";
     let modelUsed = "smart-router";
@@ -478,7 +530,7 @@ export class AtomicAdventureEngine {
       modelUsed = out.model;
       providerUsed = out.provider;
     } else {
-      // Jarvis Concierge
+      // Concierge
       const ai = getGeminiClient();
       if (ai) {
         try {
@@ -486,7 +538,7 @@ export class AtomicAdventureEngine {
             model: "gemini-4-hydrogen",
             input: answeringPrompt,
             system_instruction:
-              "You are Jarvis, the poised concierge and operational guide of The Library. You answer clearly, warmly, and directly based on verified memory findings.",
+              "You are the Concierge, the poised front-desk guide of The Library. You answer clearly, warmly, and directly based on verified memory findings.",
             store: false,
           });
           finalAnswer = (interaction.output_text || "").trim();
@@ -497,7 +549,7 @@ export class AtomicAdventureEngine {
       }
 
       if (!finalAnswer) {
-        finalAnswer = `[Jarvis] ${verifiedFacts ? `Based on the library records:\n${verifiedFacts}` : "Acknowledged at the desk."}`;
+        finalAnswer = `[Concierge] ${verifiedBlock ? `Based on the library records:\n${verifiedBlock}` : "Acknowledged at the desk."}`;
       }
     }
 
@@ -513,11 +565,19 @@ export class AtomicAdventureEngine {
       "success"
     );
 
+    const stepTotals = completedTrace.steps.map((s) => s.totalTokens || 0);
+    const avgTokensPerHop = stepTotals.length
+      ? Math.round(stepTotals.reduce((a, b) => a + b, 0) / stepTotals.length)
+      : Math.ceil(answeringPrompt.length / 4);
+    const maxTokensPerHop = stepTotals.length ? Math.max(...stepTotals) : avgTokensPerHop;
+
     return {
       final_answer: finalAnswer,
       trace: completedTrace,
       model: modelUsed,
       provider: providerUsed,
+      avgTokensPerHop,
+      maxTokensPerHop,
     };
   }
 }

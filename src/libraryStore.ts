@@ -89,6 +89,9 @@ export interface MemoryNode {
   quality_score: number;
   source_ref: string;
   at: string;
+  recall_count?: number;
+  last_recalled_at?: string;
+  pinned?: boolean;
 }
 
 export interface ShelfEntry {
@@ -241,7 +244,7 @@ export interface DiscoveredLlm {
   endpoint: string;
   status: "reachable" | "offline" | "configured";
   tier: string;
-  recommendedFor?: "librarian" | "jarvis" | "both";
+  recommendedFor?: "librarian" | "concierge" | "both";
   details?: string;
 }
 
@@ -491,7 +494,7 @@ export class LibraryStore {
       `| **Session** | \`ReadingRoom\` |`,
       ``,
       `## Initial Inquiry & Entry Objective`,
-      `Prepare The Library reading room, workshop panels, and shelves for Jarvis and The Librarian.`,
+      `Prepare The Library reading room, workshop panels, and shelves for the Concierge and The Librarian.`,
       ``,
       `## Final Synthesis & Resolution`,
       `All core panels, shelves, and mailbox threads are active and ready.`,
@@ -540,7 +543,7 @@ export class LibraryStore {
       body: [
         "Good day,",
         "",
-        "The lamps are lit and the shelves are in order. Jarvis is at the front desk for direct conversation, and the workroom is ready whenever you wish to assign a task or inspect a folio.",
+        "The lamps are lit and the shelves are in order. The Concierge is at the front desk for direct conversation, and the workroom is ready whenever you wish to assign a task or inspect a folio.",
         "",
         "— The Librarian",
       ].join("\n"),
@@ -558,7 +561,7 @@ export class LibraryStore {
       {
         id: "mem_soul_identity",
         entry_id: introId,
-        content: "Jarvis handles conversation at the front desk; The Librarian directs work, verifies evidence, and files folios.",
+        content: "The Concierge handles conversation at the front desk; The Librarian directs work, verifies evidence, and files folios.",
         kind: "project_state",
         claim_key: "library.roles",
         status: "active",
@@ -1258,6 +1261,7 @@ export class LibraryStore {
       checked: this.lastChecked,
       next: this.lastChecked + 3600,
       assignments: {
+        concierge: "smart-router (Google Free Tier)",
         jarvis: "smart-router (Google Free Tier)",
         librarian: this.librarianModel || this.chatModel,
       },

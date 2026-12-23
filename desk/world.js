@@ -576,16 +576,16 @@ $("#chatForm").addEventListener("submit", async (e) => {
   input.value = "";
   const log = $("#chatLog");
   appendChatBubble(log, { role: "user", text });
-  const wait = appendChatBubble(log, { role: "assistant", sender: "Jarvis", text: "…routing via Google Free Smart Router." });
+  const wait = appendChatBubble(log, { role: "assistant", sender: "Concierge", text: "…routing via Google Free Smart Router." });
   log.scrollTop = log.scrollHeight;
   try {
-    const r = await postJSON("/api/jarvis/chat", { input: text, voice: voiceState.sttOn || voiceState.ttsOn });
+    const r = await postJSON("/api/concierge/chat", { input: text, voice: voiceState.sttOn || voiceState.ttsOn });
     if (r.router) updateRouterBar(r.router, r.routerDecision);
     const reply = r.final_answer || r.reply || r.text || "";
     wait.remove();
     appendChatBubble(log, {
       role: "assistant",
-      sender: "Jarvis",
+      sender: "Concierge",
       text: reply,
       model: r.model,
       difficulty: r.difficulty,
@@ -2066,7 +2066,7 @@ registerCandleFlicker(chandelierLights[chandelierLights.length - 1]);
 
 /* ==================== 1F FRONT CENTER: JARVIS DESK & VOICE TOGGLES ==================== */
 const deskGrp = new THREE.Group();
-deskGrp.name = "Jarvis — front-center first floor concierge";
+deskGrp.name = "Concierge — front-center first floor desk";
 deskGrp.position.set(0, 0, 15.2); // Entrance side of the hall; every stack is behind him.
 
 // Inlaid circular brass-and-mahogany center dais
@@ -2088,10 +2088,10 @@ for (const px of [-1.8, 0, 1.8]) {
   addPart(new THREE.BoxGeometry(1.42, 0.86, 0.03), matBrass, px, 0.73, 1.1, deskGrp);
 }
 
-// Brass desk plaque: JARVIS
+// Brass desk plaque: CONCIERGE
 const jarvisSign = new THREE.Mesh(
   new THREE.PlaneGeometry(1.5, 0.36),
-  new THREE.MeshStandardMaterial({ map: labelTexture("JARVIS · CONCIERGE", { w: 512, h: 120 }), roughness: 0.38, metalness: 0.3 })
+  new THREE.MeshStandardMaterial({ map: labelTexture("CONCIERGE", { w: 512, h: 120 }), roughness: 0.38, metalness: 0.3 })
 );
 jarvisSign.position.set(0, 1.0, 1.16);
 deskGrp.add(jarvisSign);
@@ -2165,8 +2165,8 @@ function makeDeskVoiceToggle(key, x, labelText, tipText) {
   voiceSwitches[key] = { pivot, gemMat, hitBox };
 }
 
-makeDeskVoiceToggle("stt", -1.18, "STT · IN", "Toggle Speech-to-Text (STT) on Jarvis Desk");
-makeDeskVoiceToggle("tts", 1.18, "TTS · OUT", "Toggle Text-to-Speech (TTS) on Jarvis Desk");
+makeDeskVoiceToggle("stt", -1.18, "STT · IN", "Toggle Speech-to-Text (STT) on Concierge Desk");
+makeDeskVoiceToggle("tts", 1.18, "TTS · OUT", "Toggle Text-to-Speech (TTS) on Concierge Desk");
 
 // ---------- JARVIS HIMSELF: ARCANE STEWARD FIGURE + ARMILLARY BEHIND CENTER DESK ----------
 const jarvisGrp = new THREE.Group();
@@ -2256,9 +2256,9 @@ registerCandleFlicker(candleLights[candleLights.length - 1]);
 candle(2.05, 2.15, 15.65, 0xffd28e, 14, 14);
 registerCandleFlicker(candleLights[candleLights.length - 1]);
 
-markInteract(deskBody, { kind: "jarvis" }, "Speak with Jarvis at the center concierge desk");
-markInteract(orb, { kind: "jarvis" }, "Speak with Jarvis");
-markInteract(cloakMesh, { kind: "jarvis" }, "Speak with Jarvis");
+markInteract(deskBody, { kind: "jarvis" }, "Speak with the Concierge at the center desk");
+markInteract(orb, { kind: "jarvis" }, "Speak with the Concierge");
+markInteract(cloakMesh, { kind: "jarvis" }, "Speak with the Concierge");
 scene.add(deskGrp);
 
 /* ==================== 1F FREESTANDING CARVED BOOKSHELVES ==================== */
@@ -3186,7 +3186,7 @@ function startListeningOnce() {
     const banner = $("#voiceBanner");
     if (banner) {
       banner.hidden = false;
-      banner.textContent = "Browser SpeechRecognition is unavailable here — type directly at Jarvis's desk.";
+      banner.textContent = "Browser SpeechRecognition is unavailable here — type directly at the Concierge desk.";
     }
     return;
   }
@@ -3259,7 +3259,7 @@ function toggleTTS() {
       voiceState.synth.cancel();
     } catch {}
   } else if (voiceState.ttsOn) {
-    speakText("Jarvis voice output enabled.");
+    speakText("Concierge voice output enabled.");
   }
   syncVoiceUI();
 }
@@ -3809,7 +3809,7 @@ function appendChatBubble(log, msg) {
   if (!isUser && (msg.model || msg.difficulty)) {
     const meta = document.createElement("div");
     meta.className = "con-meta";
-    meta.textContent = [msg.sender || "Jarvis", msg.model, msg.difficulty].filter(Boolean).join(" · ");
+    meta.textContent = [msg.sender || "Concierge", msg.model, msg.difficulty].filter(Boolean).join(" · ");
     wrap.appendChild(meta);
   }
 
@@ -3860,8 +3860,8 @@ async function openChat() {
       const name = window.LibrarySetup?.getStatus()?.userName;
       appendChatBubble(log, {
         role: "assistant",
-        sender: "Jarvis",
-        text: `${name ? `Welcome back, ${name}. ` : "Good evening. "}I am Jarvis at the center desk with full Library panel access. Ask me to run any panel, inspect shelves, or propose code changes (which The Librarian verifies first).`,
+        sender: "Concierge",
+        text: `${name ? `Welcome back, ${name}. ` : "Good evening. "}I am the Concierge at the center desk with full Library panel access. Ask me to run any panel, inspect shelves, or propose code changes (which The Librarian verifies first).`,
         model: d.router?.models?.[1]?.id || "gemini-4-hydrogen",
       });
     } else {
@@ -3872,8 +3872,8 @@ async function openChat() {
     if (!log.children.length) {
       appendChatBubble(log, {
         role: "assistant",
-        sender: "Jarvis",
-        text: "Good evening. Jarvis here at the center desk.",
+        sender: "Concierge",
+        text: "Good evening. Concierge here at the center desk.",
       });
     }
   }
@@ -3921,7 +3921,7 @@ function renderVerificationQueue(items) {
 
     const meta = document.createElement("div");
     meta.className = "verif-meta";
-    meta.textContent = `${v.kind || "task"} · by ${v.submitted_by || "jarvis"}${v.targetId || v.targetPath ? ` · target: ${v.targetId || v.targetPath}` : ""}`;
+    meta.textContent = `${v.kind || "task"} · by ${v.submitted_by || "concierge"}${v.targetId || v.targetPath ? ` · target: ${v.targetId || v.targetPath}` : ""}`;
 
     card.append(top, meta);
     if (v.rationale) {
@@ -4000,7 +4000,7 @@ async function refreshLibrarianWorkspace() {
       appendChatBubble(log, {
         role: "assistant",
         sender: "The Librarian",
-        text: `Welcome to the workroom. I run separately from Jarvis on ${d.model}, and I verify every Library code change before it takes effect.`,
+        text: `Welcome to the workroom. I run separately from the Concierge on ${d.model}, and I verify every Library code change before it takes effect.`,
         model: d.model,
       });
     } else {

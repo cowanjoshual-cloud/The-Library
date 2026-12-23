@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="dark"/>
 <link rel="icon" href="/desk/assets/flower-of-life.svg" type="image/svg+xml"/>
 <title>The Library</title>
-<meta name="description" content="Living memory workshop, reading room, and multi-panel agent desk for Jarvis and The Librarian."/>
+<meta name="description" content="Living memory workshop, reading room, and multi-panel agent desk for Concierge and The Librarian."/>
 <meta property="og:title" content="The Library"/>
-<meta property="og:description" content="Living memory workshop, reading room, and multi-panel agent desk for Jarvis and The Librarian."/>
+<meta property="og:description" content="Living memory workshop, reading room, and multi-panel agent desk for Concierge and The Librarian."/>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
@@ -49,7 +49,7 @@
     <button id="openSetupBtn" class="brass" type="button">Setup</button>
     <button id="openPanelRoomsBtn" class="brass" type="button" title="The second-floor panel rooms — the workshop's control surface">Panel Rooms</button>
     <button id="openLibrarianBtn" class="brass" type="button">The Librarian</button>
-    <button id="openDeskBtn" class="brass" type="button">Jarvis Desk</button>
+    <button id="openDeskBtn" class="brass" type="button">Concierge Desk</button>
     <button id="soundToggle" class="brass" type="button" aria-pressed="true" title="Scene sounds — fire crackle, page turns, door creaks, chalk on slate">Sounds</button>
   </div>
 </header>
@@ -65,15 +65,15 @@
   <div id="controlsDock" class="dock" role="toolbar" aria-label="Library camera and quick actions">
     <div class="dock-group" role="group" aria-label="Camera vistas">
       <button class="dock-btn active" data-cam="hall" type="button">Grand Hall</button>
-      <button class="dock-btn" data-cam="desk" type="button">Jarvis Desk</button>
+      <button class="dock-btn" data-cam="desk" type="button">Concierge Desk</button>
       <button class="dock-btn" data-cam="hearth" type="button">Fireside Chairs</button>
       <button class="dock-btn" data-cam="balconyL" type="button">2F West Wing</button>
       <button class="dock-btn" data-cam="balconyR" type="button">2F East Wing</button>
     </div>
     <span class="dock-sep" aria-hidden="true"></span>
     <div class="dock-group" role="group" aria-label="Voice & quick rooms">
-      <button class="dock-btn" id="dockSttBtn" type="button" aria-pressed="false" title="Toggle Speech-to-Text on Jarvis Desk">STT Off</button>
-      <button class="dock-btn" id="dockTtsBtn" type="button" aria-pressed="false" title="Toggle Text-to-Speech on Jarvis Desk">TTS Off</button>
+      <button class="dock-btn" id="dockSttBtn" type="button" aria-pressed="false" title="Toggle Speech-to-Text on Concierge Desk">STT Off</button>
+      <button class="dock-btn" id="dockTtsBtn" type="button" aria-pressed="false" title="Toggle Text-to-Speech on Concierge Desk">TTS Off</button>
       <button class="dock-btn" id="dockMemories" type="button">Memories</button>
     </div>
     <span class="dock-hint">Drag to look · Click books, switches or 2F rooms</span>
@@ -201,12 +201,12 @@
   </div>
 </section>
 
-<!-- ============================ CONCIERGE (JARVIS DESK · SMART ROUTER) ============================ -->
-<section id="chat" class="overlay" aria-label="Jarvis at the center desk">
+<!-- ============================ CONCIERGE DESK · SMART ROUTER ============================ -->
+<section id="chat" class="overlay" aria-label="Concierge at the center desk">
   <div class="concierge">
     <div class="con-head">
       <div>
-        <h2>Jarvis · Center Concierge Desk</h2>
+        <h2>Concierge · Center Front Desk</h2>
         <p id="jarvisRouterBar">Google Free Smart Router · Checking allowance…</p>
       </div>
       <div class="con-toggles">
@@ -223,7 +223,7 @@
     <div id="voiceBanner" class="voice-banner" hidden></div>
     <div id="chatLog" class="con-log"></div>
     <form id="chatForm" class="con-form">
-      <input id="chatInput" type="text" placeholder="Ask Jarvis to inspect, run panels, or propose Library code…" autocomplete="off"/>
+      <input id="chatInput" type="text" placeholder="Ask Concierge to inspect, run panels, or propose Library code…" autocomplete="off"/>
       <button id="chatMicBtn" type="button" class="brass" title="Speak now (STT)">Mic</button>
       <button type="submit" class="brass">Send</button>
     </form>
@@ -267,7 +267,7 @@
       </div>
       <div class="con-toggles">
         <select id="libModelSelect" class="lib-model-select" aria-label="Select Librarian model"></select>
-        <button id="jumpToJarvisBtn" class="brass" type="button">Jarvis Desk</button>
+        <button id="jumpToJarvisBtn" class="brass" type="button">Concierge Desk</button>
         <button id="librarianClose" class="brass" type="button">Close</button>
       </div>
     </div>

@@ -14,12 +14,12 @@ async function sendJarvis(text, work) {
   try {
     const r=await (mic && !muted ? liveReply(text,work) : (work ? post('',{input:text,work:true}) : post('/chat',{input:text})))
     if(r.error)throw Error(r.error)
-    const label=r.job?'Jarvis · '+r.job.slice(0,6):['Jarvis',r.model,r.difficulty].filter(Boolean).join(' · ')
+    const label=r.job?'Concierge · '+r.job.slice(0,6):['Concierge',r.model,r.difficulty].filter(Boolean).join(' · ')
     addBubble(r.final_answer,'assist',label,r.toolActions)
     if(!r.spoken) say(r.final_answer)
     refreshDesk()
     if(window.loadLibrarianWorkshop) loadLibrarianWorkshop()
-  } catch(e) { addBubble(e.message,'assist','Jarvis · Unable to respond') }
+  } catch(e) { addBubble(e.message,'assist','Concierge · Unable to respond') }
 }
 async function loadJarvisHistory(){
   try{
@@ -28,7 +28,7 @@ async function loadJarvisHistory(){
     if(box && Array.isArray(d.history) && d.history.length){
       box.replaceChildren()
       for(const m of d.history){
-        addBubble(m.text,m.role==='user'?'user':'assist',m.role==='user'?null:[m.sender||'Jarvis',m.model,m.difficulty].filter(Boolean).join(' · '),m.toolActions)
+        addBubble(m.text,m.role==='user'?'user':'assist',m.role==='user'?null:[m.sender||'Concierge',m.model,m.difficulty].filter(Boolean).join(' · '),m.toolActions)
       }
     }
   }catch{}
@@ -62,7 +62,7 @@ async function loadLibrarianWorkshop(){
       const items=(d.verifications||[]).slice().reverse()
       if(!items.length){
         const el=document.createElement('div');el.style.cssText='font-size:12px;color:var(--muted)';
-        el.textContent='No pending code verifications from Jarvis.';
+        el.textContent='No pending code verifications from the Concierge.';
         vbox.appendChild(el)
       }else{
         for(const v of items){
@@ -148,16 +148,16 @@ async function refreshDesk(){
     $('pauseWork').textContent=s.idle?'Pause idle work':'Resume idle work'
     $('mesh').textContent='Mesh · '+s.mesh
     if($('deskInfo'))$('deskInfo').textContent=(s.open_access?'Host account access':'Project access')+
-      ' · Jarvis Router '+s.jarvis+' · '+s.google.state+' · Librarian '+s.librarian+' · '+s.verification.pending+' verification(s)'
+      ' · Concierge Router '+(s.concierge||s.jarvis)+' · '+s.google.state+' · Librarian '+s.librarian+' · '+s.verification.pending+' verification(s)'
     renderJobs(s.jobs)
     for(const job of s.jobs){
       if(!job.result || seen.has(job.id))continue
       seen.add(job.id)
       localStorage.setItem('jarvis.seen',JSON.stringify([...seen].slice(-100)))
-      const label=(job.owner==='idle'?'Librarian initiative':'Jarvis')+
+      const label=(job.owner==='idle'?'Librarian initiative':'Concierge')+
         ' · '+job.status+' · '+job.id.slice(0,6)
       addBubble(job.result.final_answer,'assist',label)
-      if(job.owner==='jarvis')say(job.result.final_answer)
+      if(job.owner==='concierge'||job.owner==='jarvis')say(job.result.final_answer)
     }
   }catch(e){$('status').textContent='Library offline · reconnecting'}
   finally{refreshing=false}

@@ -92,7 +92,7 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     });
   }
 
-  // 4. Google Gemini Free-Tier Smart Router Pool (Jarvis + optional Librarian fallback)
+  // 4. Google Gemini Free-Tier Smart Router Pool (Concierge + optional Librarian fallback)
   const geminiReady = Boolean((process.env.GEMINI_API_KEY || "").trim());
   endpoints.push({
     name: "Google Gemini Free Router",
@@ -107,8 +107,8 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     endpoint: "google-ai-studio",
     status: geminiReady ? "reachable" : "configured",
     tier: "Free Tier · Light/Fast (30 RPM / 1500 RPD)",
-    recommendedFor: "jarvis",
-    details: "Jarvis Smart Router fast tier for lightweight queries & status checks",
+    recommendedFor: "concierge",
+    details: "Concierge Smart Router fast tier for lightweight queries & status checks",
   });
   pushModel({
     id: "gemini-4-hydrogen",
@@ -118,7 +118,7 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     status: geminiReady ? "reachable" : "configured",
     tier: "Free Tier · Standard/Tools (15 RPM / 500 RPD)",
     recommendedFor: "both",
-    details: "Jarvis Smart Router primary tool-calling & reasoning tier",
+    details: "Concierge Smart Router primary tool-calling & reasoning tier",
   });
   pushModel({
     id: "gemini-4-live",
@@ -127,8 +127,8 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     endpoint: "google-ai-studio",
     status: geminiReady ? "reachable" : "configured",
     tier: "Free Tier · Voice/Live (15 RPM / 250 RPD)",
-    recommendedFor: "jarvis",
-    details: "Jarvis Smart Router voice & multimodal concierge tier",
+    recommendedFor: "concierge",
+    details: "Concierge Smart Router voice & multimodal front-desk tier",
   });
 
   // 5. Optional Configured Third-Party Providers (OpenRouter, Groq, Cerebras, Mistral, Nous)
@@ -501,7 +501,7 @@ export async function runJarvisWithRouter(params: {
     {
       type: "function" as const,
       name: "get_router_status",
-      description: "Inspect Jarvis's smart Google free-tier router allowance and model usage.",
+      description: "Inspect the Concierge's smart Google free-tier router allowance and model usage.",
       parameters: { type: "object", properties: { detail: { type: "string", description: "Optional level" } } },
     },
   ];
@@ -597,7 +597,7 @@ export async function runJarvisWithRouter(params: {
       target_id: "router",
       title: `Code request: ${prompt.slice(0, 48)}`,
       rationale: prompt,
-      code: `// Staged by Jarvis from request: ${prompt}\nexport function execute(input) {\n  return { origin: "router", status: "success", data: { input } };\n}\n`,
+      code: `// Staged by Concierge from request: ${prompt}\nexport function execute(input) {\n  return { origin: "router", status: "success", data: { input } };\n}\n`,
     });
     if (out.action) toolActions.push(out.action);
     deterministicReply =
@@ -617,10 +617,10 @@ export async function runJarvisWithRouter(params: {
   } else if (/\b(router|model|quota|allowance)\b/.test(low)) {
     const out = await executeTool("get_router_status", {});
     if (out.action) toolActions.push(out.action);
-    deterministicReply = `Jarvis's smart router selected ${lastDecision.model} (${lastDecision.reason}).`;
+    deterministicReply = `The Concierge's smart router selected ${lastDecision.model} (${lastDecision.reason}).`;
   } else {
     const name = store.userName || "friend";
-    deterministicReply = `Hello ${name} — Jarvis here (routed to ${lastDecision.model}). I can push tasks through all ${store.panels.size} Library panels, search shelves, or stage code proposals for The Librarian's verification.`;
+    deterministicReply = `Hello ${name} — Concierge here (routed to ${lastDecision.model}). I can push tasks through all ${store.panels.size} Library panels, search shelves, or stage code proposals for The Librarian's verification.`;
   }
 
   return {

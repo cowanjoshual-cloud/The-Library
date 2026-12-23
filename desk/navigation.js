@@ -13,7 +13,7 @@ async function loadHealth(){try{const d=await j('/api/health');$('health').textC
 
 async function loadPanels(){
   const d=await j('/api/panels');
-  const items=[{id:'chat',name:'Jarvis',description:'Chat, voice and work requests.',capabilities:[]}].concat(d);
+  const items=[{id:'chat',name:'Concierge',description:'Chat, voice and work requests.',capabilities:[]}].concat(d);
   $('panels').innerHTML=items.map(p=>`
     <div class="item${window._currentPanelId===p.id?' active':''}" onclick="selectPanel('${escJs(p.id)}')">
       <div><b>${esc(p.id)}</b></div>

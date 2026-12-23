@@ -51,7 +51,7 @@
           <!-- Step 1: Operator Name -->
           <div id="libSetupStep1">
             <p class="lib-setup-lead">
-              Before opening the stacks, tell Jarvis and The Librarian what to call you. Then select your Librarian model and configure your assistant preferences.
+              Before opening the stacks, tell the Concierge and The Librarian what to call you. Then select your Librarian model and configure your assistant preferences.
             </p>
             <div class="lib-setup-card" style="margin-top:14px;">
               <label class="lib-setup-label">
@@ -61,7 +61,7 @@
             </div>
           </div>
 
-          <!-- Step 2: Librarian Model & Jarvis Router Selection -->
+          <!-- Step 2: Librarian Model & Concierge Router Selection -->
           <div id="libSetupStep2" hidden>
             <div class="lib-setup-card">
               <div class="lib-setup-card-head">
@@ -85,7 +85,7 @@
             <div class="lib-setup-card">
               <div class="lib-setup-card-head">
                 <div>
-                  <div class="lib-setup-card-title">JARVIS · GOOGLE FREE-TIER SMART ROUTER</div>
+                  <div class="lib-setup-card-title">CONCIERGE · GOOGLE FREE-TIER SMART ROUTER</div>
                   <div class="lib-setup-card-sub">Rotates across Google free models by difficulty and RPM/RPD quota.</div>
                 </div>
                 <span id="setupGeminiState" class="lib-setup-card-sub">Checking server environment…</span>

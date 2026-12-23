@@ -740,7 +740,7 @@ function openChat(target) {
     $("#chatSub").textContent = "in the office";
     $("#chatWork").hidden = true;
   } else {
-    $("#chatWho").textContent = "Jarvis";
+    $("#chatWho").textContent = "Concierge";
     $("#chatSub").textContent = "concierge";
     $("#chatWork").hidden = false;
   }

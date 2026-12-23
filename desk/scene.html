@@ -34,8 +34,8 @@
     <img class="room-photo" src="/desk/library-room.jpg" alt="The Library"/>
     <div id="hotspots" aria-label="Library hotspots"></div>
     <div class="desk-toggles room-toggles">
-      <button id="listen" class="toggle" aria-pressed="false" title="Speak to Jarvis (voice in)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></svg><span>Voice in</span></button>
-      <button id="quiet" class="toggle" hidden title="Mute Jarvis (voice out)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm12 0 4 6m0-6-4 6"/></svg><span>Mute</span></button>
+      <button id="listen" class="toggle" aria-pressed="false" title="Speak to Concierge (voice in)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></svg><span>Voice in</span></button>
+      <button id="quiet" class="toggle" hidden title="Mute Concierge (voice out)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm12 0 4 6m0-6-4 6"/></svg><span>Mute</span></button>
       <span id="heard" class="heard"></span>
     </div>
     <!-- hidden shims: scene.js binds these ids; the photo hotspots do the visible work -->
@@ -199,7 +199,7 @@
 <!-- ============================== CHAT DRAWER (two threads) ============================== -->
 <div class="chat-drawer" id="chatDrawer" role="dialog" aria-label="Conversation">
   <header>
-    <span class="chat-who" id="chatWho">Jarvis</span>
+    <span class="chat-who" id="chatWho">Concierge</span>
     <span class="chat-sub" id="chatSub">concierge</span>
     <span class="chat-presence" id="chatPresence"></span>
     <button class="plaque" id="chatClose">close</button>
@@ -208,7 +208,7 @@
     <div class="chat-thread" id="threadJarvis">
       <div class="chat-greeting">
         <p>“Welcome in. How can I help?”</p>
-        <small>Jarvis, your concierge</small>
+        <small>Concierge, at the front desk</small>
       </div>
     </div>
     <div class="chat-thread" id="threadLibrarian" hidden>

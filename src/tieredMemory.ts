@@ -1,5 +1,13 @@
+import fs from "node:fs";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { FolioRecord, LibraryStore, MemoryNode } from "./libraryStore.ts";
+import {
+  evaluateMemoryHealth,
+  retrieveAndPackMemory,
+  type MemoryHealthReport,
+  type PackedMemoryResult,
+} from "./memoryBrain.ts";
 
 export interface WorkingStep {
   stepIndex: number;
@@ -11,11 +19,15 @@ export interface WorkingStep {
   timestamp: string;
   durationMs: number;
   status: "success" | "error";
+  promptInjected?: string;
+  tokensIn?: number;
+  tokensOut?: number;
+  totalTokens?: number;
 }
 
 export interface WorkingTrace {
   id: string;
-  persona: "jarvis" | "librarian";
+  persona: "concierge" | "librarian";
   userQuery: string;
   startedAt: string;
   completedAt?: string;
@@ -44,9 +56,142 @@ export class TieredMemorySystem {
   private readonly listeners: Array<(event: { type: string; data: unknown }) => void> = [];
   private consolidationTimer: NodeJS.Timeout | null = null;
   private readonly consolidatedFolioIds: Set<string> = new Set();
+  private readonly ledgerFile: string;
 
-  constructor(store: LibraryStore) {
+  constructor(store: LibraryStore, rootDir: string = process.cwd()) {
     this.store = store;
+    this.ledgerFile = path.join(rootDir, ".runtime", "memory_ledger.json");
+    this.loadFromDisk();
+  }
+
+  private loadFromDisk(): void {
+    try {
+      if (!fs.existsSync(this.ledgerFile)) return;
+      const raw = fs.readFileSync(this.ledgerFile, "utf8");
+      const parsed = JSON.parse(raw) as {
+        workingTraces?: WorkingTrace[];
+        folios?: FolioRecord[];
+        claims?: MemoryNode[];
+        consolidatedFolioIds?: string[];
+      };
+
+      if (Array.isArray(parsed.workingTraces)) {
+        for (const t of parsed.workingTraces) {
+          if (t && typeof t.id === "string") {
+            this.workingTraces.set(t.id, t);
+          }
+        }
+      }
+
+      if (Array.isArray(parsed.folios)) {
+        for (const f of parsed.folios) {
+          if (f && typeof f.id === "string") {
+            this.store.folios.set(f.id, f);
+          }
+        }
+      }
+
+      if (Array.isArray(parsed.claims)) {
+        // Restore persisted Tier 3 claims exactly so edits, supersedes, and deletes survive restarts
+        const restored = parsed.claims.filter(
+          (c) => c && typeof c.id === "string" && typeof c.content === "string"
+        );
+        this.store.memoryNodes.splice(0, this.store.memoryNodes.length, ...restored);
+      }
+
+      if (Array.isArray(parsed.consolidatedFolioIds)) {
+        for (const id of parsed.consolidatedFolioIds) {
+          if (typeof id === "string") this.consolidatedFolioIds.add(id);
+        }
+      }
+    } catch {
+      // Corrupt or unreadable ledger should not prevent startup
+    }
+  }
+
+  saveToDisk(): void {
+    try {
+      const dir = path.dirname(this.ledgerFile);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const traces = Array.from(this.workingTraces.values())
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+        .slice(0, 100);
+      const folios = Array.from(this.store.folios.values());
+      const payload = {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        workingTraces: traces,
+        folios,
+        claims: this.store.memoryNodes,
+        consolidatedFolioIds: Array.from(this.consolidatedFolioIds),
+      };
+      const tmp = `${this.ledgerFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+      fs.renameSync(tmp, this.ledgerFile);
+    } catch {
+      // Best-effort local persistence
+    }
+  }
+
+  mergeIncomingClaims(incoming: MemoryNode[], sourceLabel = "peer_sync"): {
+    accepted: number;
+    skipped: number;
+    total: number;
+  } {
+    let accepted = 0;
+    let skipped = 0;
+
+    for (const raw of incoming) {
+      if (!raw || typeof raw.content !== "string" || !raw.content.trim()) {
+        skipped++;
+        continue;
+      }
+      if (raw.status && raw.status !== "active") {
+        skipped++;
+        continue;
+      }
+
+      const key = String(raw.claim_key || "").trim();
+      const content = raw.content.trim();
+      const incomingAt = raw.at ? Date.parse(raw.at) : 0;
+
+      const existing = key
+        ? this.getClaimByKey(key)
+        : this.store.memoryNodes.find((n) => n.status === "active" && n.content === content);
+
+      if (existing) {
+        const existingAt = existing.at ? Date.parse(existing.at) : 0;
+        if (existing.content === content || (incomingAt && existingAt && incomingAt <= existingAt)) {
+          skipped++;
+          continue;
+        }
+        existing.status = "superseded";
+      }
+
+      const merged: MemoryNode = {
+        id: `claim_${Date.now()}_${randomUUID().slice(0, 4)}`,
+        entry_id: String(raw.entry_id || sourceLabel),
+        content,
+        kind: String(raw.kind || "fact"),
+        claim_key: key || `synced.${randomUUID().slice(0, 6)}`,
+        status: "active",
+        activation: typeof raw.activation === "number" ? raw.activation : 0.9,
+        quality_score: typeof raw.quality_score === "number" ? raw.quality_score : 0.92,
+        source_ref: `${sourceLabel}:${String(raw.source_ref || raw.id || "remote")}`,
+        at: raw.at || new Date().toISOString(),
+      };
+      this.store.memoryNodes.unshift(merged);
+      accepted++;
+    }
+
+    if (accepted > 0) {
+      this.saveToDisk();
+      this.emit("claim_committed", { source: sourceLabel, accepted });
+    }
+
+    return { accepted, skipped, total: incoming.length };
   }
 
   // =========================================================================
@@ -73,7 +218,7 @@ export class TieredMemorySystem {
   // =========================================================================
   // Tier 1: Active Working Memory (Scratchpad for Single Stream of Thought)
   // =========================================================================
-  startTrace(userQuery: string, persona: "jarvis" | "librarian" = "jarvis"): WorkingTrace {
+  startTrace(userQuery: string, persona: "concierge" | "librarian" = "concierge"): WorkingTrace {
     const id = `trace_${Date.now()}_${randomUUID().slice(0, 6)}`;
     const trace: WorkingTrace = {
       id,
@@ -86,6 +231,7 @@ export class TieredMemorySystem {
     };
     this.workingTraces.set(id, trace);
     this.activeTraceId = id;
+    this.saveToDisk();
     this.emit("trace_started", trace);
     return trace;
   }
@@ -107,6 +253,7 @@ export class TieredMemorySystem {
       }
     }
 
+    this.saveToDisk();
     this.emit("trace_step", { traceId, step: fullStep });
     return fullStep;
   }
@@ -115,6 +262,7 @@ export class TieredMemorySystem {
     const trace = this.workingTraces.get(traceId);
     if (trace) {
       trace.status = status;
+      this.saveToDisk();
       this.emit("trace_updated", trace);
     }
   }
@@ -135,6 +283,7 @@ export class TieredMemorySystem {
       this.activeTraceId = null;
     }
 
+    this.saveToDisk();
     this.emit("trace_completed", trace);
     return trace;
   }
@@ -214,42 +363,42 @@ export class TieredMemorySystem {
     };
 
     this.store.folios.set(folioId, record);
+    this.saveToDisk();
     this.emit("folio_created", record);
     return record;
   }
 
   recallEpisodic(query: string, limit = 4): EpisodicSearchResult[] {
-    const qTokens = query.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
-    if (!qTokens.length) {
+    if (!query.trim()) {
       return Array.from(this.store.folios.values())
         .slice(-limit)
         .reverse()
         .map((f) => ({
           folio: f,
           relevanceScore: 1.0,
-          excerpt: f.content.slice(0, 200),
+          excerpt: (f.content || "").replace(/^[#|].*$/gm, "").replace(/\s+/g, " ").trim().slice(0, 200),
         }));
     }
 
-    const scored: EpisodicSearchResult[] = [];
-    for (const folio of this.store.folios.values()) {
-      const text = `${folio.title} ${folio.content}`.toLowerCase();
-      let matchCount = 0;
-      for (const token of qTokens) {
-        if (text.includes(token)) matchCount++;
-      }
-      if (matchCount > 0) {
-        scored.push({
-          folio,
-          relevanceScore: matchCount / qTokens.length,
-          excerpt: folio.content.slice(0, 240),
-        });
-      }
-    }
+    const packed = retrieveAndPackMemory({
+      query,
+      claims: [],
+      folios: Array.from(this.store.folios.values()),
+      tokenBudget: 800,
+      maxItems: limit,
+      threshold: 0.14,
+      includeFolios: true,
+    });
 
-    return scored
-      .sort((a, b) => b.relevanceScore - a.relevanceScore)
-      .slice(0, limit);
+    return packed.selected
+      .filter((s) => s.tier === "folio")
+      .map((s) => {
+        const folio = this.store.folios.get(s.id);
+        return folio
+          ? { folio, relevanceScore: s.scores.finalScore, excerpt: s.text }
+          : null;
+      })
+      .filter((x): x is EpisodicSearchResult => Boolean(x));
   }
 
   listFolios(limit = 20): FolioRecord[] {
@@ -265,35 +414,90 @@ export class TieredMemorySystem {
   // =========================================================================
   // Tier 3: Semantic Claims Ledger (Verified Durable Facts & Knowledge)
   // =========================================================================
+  packContext(
+    query: string,
+    options?: {
+      tokenBudget?: number;
+      maxItems?: number;
+      threshold?: number;
+      includeFolios?: boolean;
+      reinforce?: boolean;
+    }
+  ): PackedMemoryResult {
+    const result = retrieveAndPackMemory({
+      query,
+      claims: this.store.memoryNodes,
+      folios: Array.from(this.store.folios.values()),
+      tokenBudget: options?.tokenBudget ?? 140,
+      maxItems: options?.maxItems ?? 5,
+      threshold: options?.threshold ?? 0.22,
+      includeFolios: options?.includeFolios ?? true,
+    });
+
+    if (options?.reinforce && result.selected.length > 0) {
+      let reinforcedAny = false;
+      const nowIso = new Date().toISOString();
+      for (const item of result.selected) {
+        if (item.tier !== "claim") continue;
+        const node = this.getClaimById(item.id);
+        if (node) {
+          node.recall_count = (node.recall_count || 0) + 1;
+          node.last_recalled_at = nowIso;
+          node.activation = Math.min(1.0, (node.activation || 0.6) + 0.05);
+          reinforcedAny = true;
+        }
+      }
+      if (reinforcedAny) {
+        this.saveToDisk();
+      }
+    }
+
+    return result;
+  }
+
   recallSemantic(query: string, limit = 5): SemanticSearchResult[] {
-    const qTokens = query.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
     const activeNodes = this.store.memoryNodes.filter((n) => n.status === "active");
 
-    if (!qTokens.length) {
+    if (!query.trim()) {
       return activeNodes
         .slice(-limit)
         .reverse()
         .map((node) => ({ node, relevanceScore: 1.0 }));
     }
 
-    const results: SemanticSearchResult[] = [];
-    for (const node of activeNodes) {
-      const haystack = `${node.claim_key || ""} ${node.content} ${node.kind}`.toLowerCase();
-      let matches = 0;
-      for (const token of qTokens) {
-        if (haystack.includes(token)) matches++;
-      }
-      if (matches > 0) {
-        results.push({
-          node,
-          relevanceScore: matches / qTokens.length + (node.activation || 0.5) * 0.2,
-        });
-      }
-    }
+    const packed = retrieveAndPackMemory({
+      query,
+      claims: activeNodes,
+      folios: [],
+      tokenBudget: 1200,
+      maxItems: limit,
+      threshold: 0.16,
+      includeFolios: false,
+    });
 
-    return results
-      .sort((a, b) => b.relevanceScore - a.relevanceScore)
-      .slice(0, limit);
+    return packed.selected
+      .map((s) => {
+        const node = this.getClaimById(s.id);
+        return node ? { node, relevanceScore: s.scores.finalScore } : null;
+      })
+      .filter((x): x is SemanticSearchResult => Boolean(x));
+  }
+
+  toggleClaimPin(id: string): MemoryNode | null {
+    const node = this.getClaimById(id);
+    if (!node) return null;
+    node.pinned = !node.pinned;
+    node.at = new Date().toISOString();
+    this.saveToDisk();
+    this.emit("claim_updated", node);
+    return node;
+  }
+
+  evaluateHealth(): MemoryHealthReport {
+    return evaluateMemoryHealth({
+      claims: this.store.memoryNodes,
+      folios: Array.from(this.store.folios.values()),
+    });
   }
 
   getClaimByKey(claimKey: string): MemoryNode | undefined {
@@ -328,8 +532,81 @@ export class TieredMemorySystem {
     };
 
     this.store.memoryNodes.unshift(newNode);
+    this.saveToDisk();
     this.emit("claim_committed", newNode);
     return newNode;
+  }
+
+  getClaimById(id: string): MemoryNode | undefined {
+    return this.store.memoryNodes.find((n) => n.id === id);
+  }
+
+  updateClaim(
+    id: string,
+    updates: {
+      claimKey?: string;
+      content?: string;
+      kind?: string;
+      status?: MemoryNode["status"];
+    }
+  ): MemoryNode | null {
+    const node = this.getClaimById(id);
+    if (!node) return null;
+
+    if (typeof updates.claimKey === "string" && updates.claimKey.trim()) {
+      node.claim_key = updates.claimKey.trim();
+    }
+    if (typeof updates.content === "string" && updates.content.trim()) {
+      node.content = updates.content.trim();
+    }
+    if (typeof updates.kind === "string" && updates.kind.trim()) {
+      node.kind = updates.kind.trim();
+    }
+    if (updates.status) {
+      node.status = updates.status;
+    }
+    node.at = new Date().toISOString();
+
+    this.saveToDisk();
+    this.emit("claim_updated", node);
+    return node;
+  }
+
+  supersedeClaimById(
+    id: string,
+    newContent: string,
+    options?: { kind?: string; claimKey?: string; sourceRef?: string }
+  ): { previous: MemoryNode; replacement: MemoryNode } | null {
+    const previous = this.getClaimById(id);
+    if (!previous) return null;
+
+    previous.status = "superseded";
+    const replacement: MemoryNode = {
+      id: `claim_${Date.now()}_${randomUUID().slice(0, 4)}`,
+      entry_id: previous.entry_id || "active_trace",
+      content: newContent.trim(),
+      kind: options?.kind?.trim() || previous.kind || "fact",
+      claim_key: options?.claimKey?.trim() || previous.claim_key || "claim",
+      status: "active",
+      activation: 1.0,
+      quality_score: 0.98,
+      source_ref: options?.sourceRef?.trim() || previous.id,
+      at: new Date().toISOString(),
+    };
+
+    this.store.memoryNodes.unshift(replacement);
+    this.saveToDisk();
+    this.emit("claim_superseded", { previous, replacement });
+    return { previous, replacement };
+  }
+
+  deleteClaim(id: string): boolean {
+    const idx = this.store.memoryNodes.findIndex((n) => n.id === id);
+    if (idx < 0) return false;
+    const [removed] = this.store.memoryNodes.splice(idx, 1);
+    this.saveToDisk();
+    this.emit("claim_deleted", removed);
+    return true;
   }
 
   supersedeClaim(claimKey: string, newContent: string, sourceRef?: string): MemoryNode {
@@ -341,7 +618,7 @@ export class TieredMemorySystem {
     });
   }
 
-  listSemanticClaims(status: MemoryNode["status"] = "active", limit = 50): MemoryNode[] {
+  listSemanticClaims(status?: MemoryNode["status"], limit = 50): MemoryNode[] {
     return this.store.memoryNodes
       .filter((n) => !status || n.status === status)
       .slice(0, limit);
@@ -375,17 +652,33 @@ export class TieredMemorySystem {
   // =========================================================================
   // Background Idle Memory Consolidation (Tier 2 Folios -> Tier 3 Claims)
   // =========================================================================
-  consolidateIdleMemories(): { consolidatedCount: number; newClaims: MemoryNode[] } {
+  consolidateIdleMemories(options?: { force?: boolean }): {
+    consolidatedCount: number;
+    newClaims: MemoryNode[];
+    scannedFolios: number;
+    skippedReason?: string;
+  } {
     // Only run if system is idle (no active working trace currently executing)
-    if (this.activeTraceId) {
-      return { consolidatedCount: 0, newClaims: [] };
+    if (this.activeTraceId && !options?.force) {
+      return {
+        consolidatedCount: 0,
+        newClaims: [],
+        scannedFolios: 0,
+        skippedReason: "A working trace is currently in flight.",
+      };
     }
 
-    const folios = this.listFolios(15);
+    if (options?.force) {
+      this.consolidatedFolioIds.clear();
+    }
+
+    const folios = this.listFolios(25);
     const newClaims: MemoryNode[] = [];
+    let scannedFolios = 0;
 
     for (const folio of folios) {
       if (this.consolidatedFolioIds.has(folio.id)) continue;
+      scannedFolios++;
 
       const content = folio.content || "";
       const lines = content.split("\n");
@@ -455,14 +748,17 @@ export class TieredMemorySystem {
     }
 
     if (newClaims.length) {
+      this.saveToDisk();
       this.emit("idle_consolidation", {
         consolidatedCount: newClaims.length,
         claims: newClaims,
         at: new Date().toISOString(),
       });
+    } else if (scannedFolios > 0) {
+      this.saveToDisk();
     }
 
-    return { consolidatedCount: newClaims.length, newClaims };
+    return { consolidatedCount: newClaims.length, newClaims, scannedFolios };
   }
 
   startBackgroundConsolidation(intervalMs = 35000): void {

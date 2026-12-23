@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark"/>
 <link rel="icon" href="/desk/assets/flower-of-life.svg" type="image/svg+xml"/>
 <title>The Library</title>
-<meta name="description" content="The Library — light hall: static pictures, parchment folios, Jarvis &amp; The Librarian at the desk."/>
+<meta name="description" content="The Library — light hall: static pictures, parchment folios, Concierge &amp; The Librarian at the desk."/>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet"/>
@@ -34,7 +34,7 @@
     <button class="brass" id="openSetupBtn" type="button">Setup</button>
     <button class="brass" id="openPanelRoomsBtn" type="button" title="Panel rooms — second floor">Panel Rooms</button>
     <button class="brass" id="openLibrarianBtn" type="button">The Librarian</button>
-    <button class="brass" id="openDeskBtn" type="button">Jarvis Desk</button>
+    <button class="brass" id="openDeskBtn" type="button">Concierge Desk</button>
     <button class="brass" id="soundToggle" type="button" aria-pressed="true" title="Scene sounds — page turns, door creaks, chalk on slate">Sounds</button>
   </div>
 </header>
@@ -58,7 +58,7 @@
       <div class="stations" aria-label="Choose whom to speak to">
         <button class="station" data-view="viewChat" type="button" aria-pressed="true">
           <span class="dot"></span>
-          <strong>Jarvis</strong><small>At the front desk — chat, panels, work</small>
+          <strong>Concierge</strong><small>At the front desk — chat, panels, work</small>
         </button>
         <button class="station" data-view="viewLibrarian" type="button" aria-pressed="false">
           <span class="dot"></span>
@@ -88,11 +88,11 @@
     </div>
   </section>
 
-  <!-- ============================== JARVIS DESK (chat) ============================== -->
-  <section id="viewChat" class="view page-shell" aria-label="Jarvis at the front desk">
+  <!-- ============================== CONCIERGE DESK (chat) ============================== -->
+  <section id="viewChat" class="view page-shell" aria-label="Concierge at the front desk">
     <div class="page-head">
       <div>
-        <p class="eyebrow">Jarvis · Front Desk</p>
+        <p class="eyebrow">Concierge · Front Desk</p>
         <h2>The Concierge</h2>
         <p id="chatPlace">Google Free Smart Router &middot; checking allowance…</p>
       </div>
@@ -106,7 +106,7 @@
     <div class="chat-wrap">
       <div class="chat-messages" id="chatMessages"></div>
       <form class="chat-composer" id="chatForm" novalidate>
-        <textarea id="chatInput" placeholder="Ask Jarvis to inspect, run panels, or propose Library code…" required></textarea>
+        <textarea id="chatInput" placeholder="Ask Concierge to inspect, run panels, or propose Library code…" required></textarea>
         <div class="chat-row">
           <button class="brass" id="chatSend" type="submit">Send</button>
         </div>
@@ -124,7 +124,7 @@
       </div>
       <div class="page-actions con-toggles">
         <span class="model-chip" id="libModel">model: —</span>
-        <button class="brass" id="jumpToJarvisFromLib" type="button">Jarvis Desk</button>
+        <button class="brass" id="jumpToJarvisFromLib" type="button">Concierge Desk</button>
         <button class="brass back-plaque" id="librarianClose" type="button">← Hall</button>
       </div>
     </div>

@@ -62,7 +62,7 @@
 
     const d = ZONES.desk;
     host.appendChild(mk(d.left, d.top, d.width, d.height,
-      "Jarvis — concierge desk", () => openChat("jarvis"), "hs-desk"));
+      "Concierge — front desk", () => openChat("jarvis"), "hs-desk"));
 
     const r = ZONES.reading;
     host.appendChild(mk(r.left, r.top, r.width, r.height,

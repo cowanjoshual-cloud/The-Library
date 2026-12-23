@@ -3,7 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import vm from "node:vm";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+const execFileAsync = promisify(execFile);
 import express, { type Request, type Response, type NextFunction } from "express";
 import { WebSocketServer, WebSocket } from "ws";
 import { GoogleGenAI } from "@google/genai";
@@ -33,7 +37,7 @@ const HOST = "0.0.0.0";
 
 const store = new LibraryStore(ROOT);
 const smartRouter = new JarvisSmartRouter();
-const tieredMemory = new TieredMemorySystem(store);
+const tieredMemory = new TieredMemorySystem(store, ROOT);
 tieredMemory.startBackgroundConsolidation(30000);
 const atomicEngine = new AtomicAdventureEngine(store, smartRouter, tieredMemory);
 const app = express();
@@ -325,13 +329,13 @@ async function executePanelById(
           smart_router: smartRouter.getSnapshot(),
           routing_trace: store.timeline.slice(0, 12),
         };
-        functioning = "Returned active panel registry, Jarvis smart router snapshot, and recent trace.";
+        functioning = "Returned active panel registry, Concierge smart router snapshot, and recent trace.";
         break;
       }
 
       case "prompt_optimizer": {
         const prompt = String(payload.prompt || rawInput || "").trim();
-        const optimized = prompt.replace(/^(please|hey jarvis|could you)\s+/i, "").trim() || prompt;
+        const optimized = prompt.replace(/^(please|hey concierge|hey jarvis|could you)\s+/i, "").trim() || prompt;
         resultData = {
           original_prompt: prompt,
           optimized_query: optimized,
@@ -661,7 +665,7 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
     const jobId = store.newId("job").replace(/^job_/, "");
     const job = {
       id: jobId,
-      owner: "jarvis",
+      owner: "concierge",
       status: "queued" as const,
       created: Math.floor(Date.now() / 1000),
       created_at: new Date().toISOString(),
@@ -674,7 +678,7 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
       kind: "task",
       task: text,
       title: `Work task: ${text.slice(0, 48)}`,
-      submitted_by: "jarvis",
+      submitted_by: "concierge",
       job_id: jobId,
       status: "pending",
       created_at: new Date().toISOString(),
@@ -687,7 +691,7 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
     store.jarvisConversation.push({
       id: store.newId("msg"),
       role: "assistant",
-      sender: "Jarvis",
+      sender: "Concierge",
       text: reply,
       model: "smart-router",
       ts: new Date().toISOString(),
@@ -702,11 +706,11 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
   const low = chatOnly ? "" : text.toLowerCase().replace(/[?.!]+$/, "");
   if (["model status", "panel models", "list models", "model assignments"].includes(low)) {
     const snap = smartRouter.getSnapshot();
-    const reply = `Jarvis uses the Google Free Smart Router (${snap.models.map((m) => `${m.id}: ${m.remainingDaily}/${m.rpdLimit} left`).join(", ")}). The Librarian uses ${store.librarianModel}.`;
+    const reply = `The Concierge uses the Google Free Smart Router (${snap.models.map((m) => `${m.id}: ${m.remainingDaily}/${m.rpdLimit} left`).join(", ")}). The Librarian uses ${store.librarianModel}.`;
     store.jarvisConversation.push({
       id: store.newId("msg"),
       role: "assistant",
-      sender: "Jarvis",
+      sender: "Concierge",
       text: reply,
       model: "smart-router",
       ts: new Date().toISOString(),
@@ -719,7 +723,7 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
     store.jarvisConversation.push({
       id: store.newId("msg"),
       role: "assistant",
-      sender: "Jarvis",
+      sender: "Concierge",
       text: reply,
       ts: new Date().toISOString(),
     });
@@ -730,7 +734,7 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
   const t0 = Date.now();
   const adv = await atomicEngine.runAdventure({
     userQuery: text,
-    persona: "jarvis",
+    persona: "concierge",
     maxSteps: 5,
   });
 
@@ -743,7 +747,7 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
   const assistantMsg: ChatMessageRecord = {
     id: store.newId("msg"),
     role: "assistant",
-    sender: "Jarvis",
+    sender: "Concierge",
     text: adv.final_answer,
     model: adv.model,
     provider: adv.provider,
@@ -757,7 +761,7 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
 
   store.recordActivity(
     "router",
-    "jarvis_chat",
+    "concierge_chat",
     { input: text, model: adv.model },
     {
       answer: adv.final_answer.slice(0, 200),
@@ -837,7 +841,14 @@ app.get("/api/memory/working/list", (req, res) => {
 app.get("/api/memory/folios", (req, res) => {
   const q = String(req.query.q || "").trim();
   if (q) {
-    res.json({ folios: tieredMemory.recallEpisodic(q, 15) });
+    const results = tieredMemory.recallEpisodic(q, 20);
+    res.json({
+      folios: results.map((r) => ({
+        ...r.folio,
+        relevanceScore: r.relevanceScore,
+        excerpt: r.excerpt,
+      })),
+    });
   } else {
     res.json({ folios: tieredMemory.listFolios(30) });
   }
@@ -854,19 +865,38 @@ app.get("/api/memory/folios/:id", (req, res) => {
 
 app.get("/api/memory/claims", (req, res) => {
   const q = String(req.query.q || "").trim();
-  const status = req.query.status ? (String(req.query.status) as any) : undefined;
+  const status = req.query.status ? (String(req.query.status) as "active" | "candidate" | "needs_review" | "superseded" | "retracted") : undefined;
   if (q) {
-    res.json({ claims: tieredMemory.recallSemantic(q, 20) });
+    const results = tieredMemory.recallSemantic(q, 30);
+    const filtered = status ? results.filter((r) => r.node.status === status) : results;
+    res.json({
+      claims: filtered.map((r) => ({
+        ...r.node,
+        relevanceScore: r.relevanceScore,
+      })),
+    });
   } else {
-    res.json({ claims: tieredMemory.listSemanticClaims(status, 50) });
+    res.json({ claims: tieredMemory.listSemanticClaims(status, 80) });
   }
 });
 
 app.get("/api/memory/graph", (_req, res) => {
-  const claims = tieredMemory.listSemanticClaims("active", 30);
-  const folios = tieredMemory.listFolios(20);
+  const includeSuperseded = String(_req.query?.includeSuperseded || "true") !== "false";
+  const claims = tieredMemory.listSemanticClaims(includeSuperseded ? undefined : "active", 60);
+  const folios = tieredMemory.listFolios(30);
 
-  const nodes: Array<{ id: string; label: string; type: string; subtitle?: string }> = [];
+  const nodes: Array<{
+    id: string;
+    label: string;
+    type: string;
+    subtitle?: string;
+    status?: string;
+    content?: string;
+    kind?: string;
+    at?: string;
+    day?: string;
+  }> = [];
+  const nodeIds = new Set<string>();
   const edges: Array<{ source: string; target: string; label?: string }> = [];
 
   for (const f of folios) {
@@ -875,21 +905,39 @@ app.get("/api/memory/graph", (_req, res) => {
       label: f.title || f.id,
       type: "folio",
       subtitle: f.day,
+      status: f.status,
+      day: f.day,
+      content: (f.content || "").slice(0, 260),
     });
+    nodeIds.add(f.id);
   }
 
   for (const c of claims) {
     nodes.push({
       id: c.id,
       label: c.claim_key || "claim",
-      type: "claim",
-      subtitle: c.kind,
+      type: c.status === "superseded" ? "superseded" : "claim",
+      subtitle: c.status === "superseded" ? "superseded" : c.kind,
+      status: c.status,
+      kind: c.kind,
+      content: c.content,
+      at: c.at,
     });
+    nodeIds.add(c.id);
+  }
 
-    if (c.source_ref && c.source_ref !== "operator_entry") {
+  for (const c of claims) {
+    if (c.source_ref && nodeIds.has(c.source_ref) && c.source_ref !== c.id) {
+      const targetIsClaim = claims.some((other) => other.id === c.source_ref);
       edges.push({
         source: c.id,
         target: c.source_ref,
+        label: targetIsClaim ? "supersedes" : "derived_from",
+      });
+    } else if (c.entry_id && nodeIds.has(c.entry_id) && c.entry_id !== c.id) {
+      edges.push({
+        source: c.id,
+        target: c.entry_id,
         label: "derived_from",
       });
     }
@@ -915,8 +963,93 @@ app.post("/api/memory/claims", (req, res) => {
   res.json({ claim });
 });
 
+app.put("/api/memory/claims/:id", (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const data = req.body || {};
+  const allowedStatuses = new Set(["active", "candidate", "needs_review", "superseded", "retracted"]);
+  const nextStatus = data.status && allowedStatuses.has(String(data.status))
+    ? (String(data.status) as "active" | "candidate" | "needs_review" | "superseded" | "retracted")
+    : undefined;
+  const claim = tieredMemory.updateClaim(id, {
+    claimKey: data.claimKey !== undefined ? String(data.claimKey) : undefined,
+    content: data.content !== undefined ? String(data.content) : undefined,
+    kind: data.kind !== undefined ? String(data.kind) : undefined,
+    status: nextStatus,
+  });
+  if (!claim) {
+    res.status(404).json({ error: "Claim not found" });
+    return;
+  }
+  res.json({ claim });
+});
+
+app.post("/api/memory/claims/:id/supersede", (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const data = req.body || {};
+  const content = String(data.content || "").trim();
+  if (!content) {
+    res.status(400).json({ error: "New claim content is required" });
+    return;
+  }
+  const result = tieredMemory.supersedeClaimById(id, content, {
+    claimKey: data.claimKey ? String(data.claimKey) : undefined,
+    kind: data.kind ? String(data.kind) : undefined,
+    sourceRef: data.sourceRef ? String(data.sourceRef) : undefined,
+  });
+  if (!result) {
+    res.status(404).json({ error: "Claim not found" });
+    return;
+  }
+  res.json(result);
+});
+
+app.delete("/api/memory/claims/:id", (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const removed = tieredMemory.deleteClaim(id);
+  if (!removed) {
+    res.status(404).json({ error: "Claim not found" });
+    return;
+  }
+  res.json({ ok: true, id });
+});
+
+app.post("/api/memory/claims/:id/pin", (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const claim = tieredMemory.toggleClaimPin(id);
+  if (!claim) {
+    res.status(404).json({ error: "Claim not found" });
+    return;
+  }
+  res.json({ claim });
+});
+
+app.post("/api/memory/recall/debug", (req, res) => {
+  const data = req.body || {};
+  const query = String(data.query || "").trim();
+  if (!query) {
+    res.status(400).json({ error: "query required" });
+    return;
+  }
+  const tokenBudget = Math.min(400, Math.max(40, Number(data.tokenBudget || 140)));
+  const threshold = Math.min(0.9, Math.max(0.05, Number(data.threshold || 0.22)));
+  const maxItems = Math.min(12, Math.max(1, Number(data.maxItems || 6)));
+  const result = tieredMemory.packContext(query, {
+    tokenBudget,
+    threshold,
+    maxItems,
+    includeFolios: data.includeFolios !== false,
+    reinforce: false,
+  });
+  res.json(result);
+});
+
+app.post("/api/memory/eval", (_req, res) => {
+  const report = tieredMemory.evaluateHealth();
+  res.json(report);
+});
+
 app.post("/api/memory/consolidate", (_req, res) => {
-  const result = tieredMemory.consolidateIdleMemories();
+  const result = tieredMemory.consolidateIdleMemories({ force: true });
   res.json(result);
 });
 
@@ -928,7 +1061,7 @@ app.post("/api/memory/adventure", async (req, res) => {
       res.status(400).json({ error: "query required" });
       return;
     }
-    const persona = String(data.persona || "jarvis").toLowerCase() === "librarian" ? "librarian" : "jarvis";
+    const persona = String(data.persona || "concierge").toLowerCase() === "librarian" ? "librarian" : "concierge";
     const out = await atomicEngine.runAdventure({
       userQuery,
       persona,
@@ -961,50 +1094,392 @@ app.get("/api/memory/events", (req, res) => {
   });
 });
 
-app.get("/api/network/info", (req, res) => {
+// =========================================================================
+// Tailscale CLI Auto-Detection + Manual Peer Registry (Zero Hardcoding)
+// =========================================================================
+interface TailnetPeerRecord {
+  id: string;
+  name: string;
+  ip: string;
+  port?: number;
+  role: string;
+  status: "online" | "offline" | "standby";
+  latencyMs: number | null;
+  lastSeen: string;
+  source: "tailscale" | "manual" | "self";
+  os?: string;
+}
+
+const PEERS_FILE = path.join(ROOT, ".runtime", "peers.json");
+
+function loadManualPeers(): TailnetPeerRecord[] {
+  try {
+    if (!fs.existsSync(PEERS_FILE)) return [];
+    const raw = fs.readFileSync(PEERS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((p) => p && typeof p.id === "string" && typeof p.name === "string" && typeof p.ip === "string")
+      .map((p) => ({
+        id: String(p.id),
+        name: String(p.name),
+        ip: String(p.ip),
+        port: Number.isFinite(Number(p.port)) ? Number(p.port) : 3000,
+        role: String(p.role || "Tailnet Peer"),
+        status: p.status === "online" ? "online" : p.status === "offline" ? "offline" : "standby",
+        latencyMs: typeof p.latencyMs === "number" ? p.latencyMs : null,
+        lastSeen: String(p.lastSeen || "Not pinged"),
+        source: "manual" as const,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveManualPeers(peers: TailnetPeerRecord[]): void {
+  const dir = path.dirname(PEERS_FILE);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(PEERS_FILE, JSON.stringify(peers, null, 2), "utf8");
+}
+
+function isValidPeerHost(host: string): boolean {
+  const trimmed = host.trim();
+  if (!trimmed || trimmed.length > 253) return false;
+  if (/^[a-zA-Z0-9.-]+$/.test(trimmed)) return true;
+  if (/^\[?[0-9a-fA-F:]+\]?$/.test(trimmed)) return true;
+  return false;
+}
+
+async function detectTailscaleStatus(): Promise<{
+  cliAvailable: boolean;
+  selfNode: TailnetPeerRecord | null;
+  peers: TailnetPeerRecord[];
+}> {
+  try {
+    const { stdout } = await execFileAsync("tailscale", ["status", "--json"], {
+      timeout: 2500,
+      maxBuffer: 2 * 1024 * 1024,
+    });
+    const parsed = JSON.parse(stdout) as {
+      Self?: {
+        HostName?: string;
+        DNSName?: string;
+        TailscaleIPs?: string[];
+        OS?: string;
+        Online?: boolean;
+      };
+      Peer?: Record<
+        string,
+        {
+          ID?: string;
+          HostName?: string;
+          DNSName?: string;
+          TailscaleIPs?: string[];
+          OS?: string;
+          Online?: boolean;
+          LastSeen?: string;
+          Active?: boolean;
+        }
+      >;
+    };
+
+    const selfIp = parsed.Self?.TailscaleIPs?.[0] || "";
+    const selfName = (parsed.Self?.HostName || parsed.Self?.DNSName || os.hostname() || "this-node").replace(/\.$/, "");
+    const selfNode: TailnetPeerRecord = {
+      id: "self",
+      name: selfName,
+      ip: selfIp || "127.0.0.1",
+      port: PORT,
+      role: "Local Library Hub",
+      status: parsed.Self?.Online === false ? "offline" : "online",
+      latencyMs: 0,
+      lastSeen: "Just now",
+      source: "self",
+      os: parsed.Self?.OS,
+    };
+
+    const peers: TailnetPeerRecord[] = [];
+    for (const [key, peer] of Object.entries(parsed.Peer || {})) {
+      const ip = peer.TailscaleIPs?.[0] || "";
+      const name = (peer.HostName || peer.DNSName || key).replace(/\.$/, "");
+      if (!name) continue;
+      let lastSeen = peer.Online ? "Online" : "Offline";
+      if (!peer.Online && peer.LastSeen && !peer.LastSeen.startsWith("0001-")) {
+        const dt = new Date(peer.LastSeen);
+        if (!Number.isNaN(dt.getTime())) lastSeen = dt.toLocaleDateString();
+      }
+      peers.push({
+        id: `ts_${peer.ID || key.slice(0, 10)}`,
+        name,
+        ip: ip || name,
+        port: 3000,
+        role: peer.OS ? `Tailscale Peer (${peer.OS})` : "Tailscale Peer",
+        status: peer.Online ? "online" : "offline",
+        latencyMs: peer.Online ? (peer.Active ? 8 : 22) : null,
+        lastSeen,
+        source: "tailscale",
+        os: peer.OS,
+      });
+    }
+
+    return { cliAvailable: true, selfNode, peers };
+  } catch {
+    return { cliAvailable: false, selfNode: null, peers: [] };
+  }
+}
+
+async function getCombinedPeers(): Promise<{
+  cliAvailable: boolean;
+  selfNode: TailnetPeerRecord | null;
+  peers: TailnetPeerRecord[];
+}> {
+  const ts = await detectTailscaleStatus();
+  const manual = loadManualPeers();
+  const seen = new Set(ts.peers.map((p) => p.ip.toLowerCase()));
+  const merged = [...ts.peers];
+  for (const m of manual) {
+    if (!seen.has(m.ip.toLowerCase())) {
+      merged.push(m);
+      seen.add(m.ip.toLowerCase());
+    }
+  }
+  return { cliAvailable: ts.cliAvailable, selfNode: ts.selfNode, peers: merged };
+}
+
+app.get("/api/network/info", async (req, res) => {
   const forwarded = req.headers["x-forwarded-for"];
   const clientIp = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress || "127.0.0.1";
-  const host = req.headers["host"] || "127.0.0.1:3000";
+  const host = req.headers["host"] || `127.0.0.1:${PORT}`;
   const isTailscale = clientIp.startsWith("100.") || host.includes(".ts.net");
-
-  const peers = [
-    {
-      name: "primary-workstation",
-      ip: "100.64.0.1",
-      status: "online",
-      latencyMs: 12,
-      role: "Host & Storage Core",
-      lastSeen: "Just now",
-    },
-    {
-      name: "hermes-node",
-      ip: "100.64.0.2",
-      status: "online",
-      latencyMs: 24,
-      role: "Atomic Agent Worker",
-      lastSeen: "1m ago",
-    },
-    {
-      name: "mobile-companion",
-      ip: "100.64.0.3",
-      status: isTailscale ? "online" : "standby",
-      latencyMs: isTailscale ? 35 : 0,
-      role: "Tailscale UI Remote",
-      lastSeen: isTailscale ? "Just now" : "Offline",
-    },
-  ];
+  const { cliAvailable, selfNode, peers } = await getCombinedPeers();
 
   res.json({
     clientIp,
     host,
     isTailscale,
+    cliAvailable,
+    selfNode,
     port: PORT,
     ts: Date.now(),
     peers,
-    tip: isTailscale
-      ? "Connected via Tailscale mesh. Memory and atomic calls are synced live across peer nodes."
-      : "Connected locally or via web preview. Accessible on Tailscale via machine MagicDNS or 100.x.y.z IP.",
+    tip: cliAvailable
+      ? "Tailscale CLI detected. Displaying live tailnet peers plus any manually registered nodes."
+      : isTailscale
+        ? "Connected via Tailscale mesh. Add peer nodes manually below to track latency and health."
+        : "Tailscale CLI not available in this environment. Use + Add Peer to register remote nodes.",
   });
+});
+
+app.get("/api/network/peers", async (_req, res) => {
+  const data = await getCombinedPeers();
+  res.json(data);
+});
+
+app.post("/api/network/peers", (req, res) => {
+  const data = req.body || {};
+  const name = String(data.name || "").trim().slice(0, 80);
+  const ip = String(data.ip || "").trim();
+  const role = String(data.role || "Tailnet Peer").trim().slice(0, 80);
+  const port = Number(data.port || 3000);
+
+  if (!name || !ip) {
+    res.status(400).json({ error: "Peer name and IP/hostname are required" });
+    return;
+  }
+  if (!isValidPeerHost(ip)) {
+    res.status(400).json({ error: "Enter a valid IP address or hostname" });
+    return;
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    res.status(400).json({ error: "Port must be between 1 and 65535" });
+    return;
+  }
+
+  const manual = loadManualPeers();
+  const peer: TailnetPeerRecord = {
+    id: `peer_${randomUUID().slice(0, 8)}`,
+    name,
+    ip,
+    port,
+    role,
+    status: "standby",
+    latencyMs: null,
+    lastSeen: "Added",
+    source: "manual",
+  };
+  manual.push(peer);
+  saveManualPeers(manual);
+  res.json({ peer });
+});
+
+app.delete("/api/network/peers/:id", (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const manual = loadManualPeers();
+  const next = manual.filter((p) => p.id !== id);
+  if (next.length === manual.length) {
+    res.status(404).json({ error: "Manual peer not found" });
+    return;
+  }
+  saveManualPeers(next);
+  res.json({ ok: true, id });
+});
+
+app.post("/api/network/peers/:id/ping", async (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const { peers } = await getCombinedPeers();
+  const target = peers.find((p) => p.id === id);
+  if (!target) {
+    res.status(404).json({ error: "Peer not found" });
+    return;
+  }
+  if (!isValidPeerHost(target.ip)) {
+    res.status(400).json({ error: "Invalid peer host" });
+    return;
+  }
+
+  const port = target.port && target.port >= 1 && target.port <= 65535 ? target.port : 3000;
+  const hostFormatted = target.ip.includes(":") && !target.ip.startsWith("[") ? `[${target.ip}]` : target.ip;
+  const url = `http://${hostFormatted}:${port}/api/health`;
+  const started = Date.now();
+  let reachable = false;
+  let latencyMs: number | null = null;
+  let status: TailnetPeerRecord["status"] = "offline";
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const resp = await fetch(url, { method: "GET", signal: controller.signal, redirect: "error" });
+    latencyMs = Date.now() - started;
+    reachable = resp.ok || resp.status < 500;
+    status = reachable ? "online" : "standby";
+  } catch {
+    latencyMs = null;
+    status = "offline";
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (target.source === "manual") {
+    const manual = loadManualPeers();
+    const record = manual.find((p) => p.id === id);
+    if (record) {
+      record.latencyMs = latencyMs;
+      record.status = status;
+      record.lastSeen = reachable ? "Just now" : "Unreachable";
+      saveManualPeers(manual);
+    }
+  }
+
+  res.json({
+    id,
+    reachable,
+    status,
+    latencyMs,
+    lastSeen: reachable ? "Just now" : "Unreachable",
+  });
+});
+
+app.post("/api/network/sync/receive", (req, res) => {
+  const data = req.body || {};
+  const claims = Array.isArray(data.claims) ? data.claims : [];
+  const sourceNode = String(data.sourceNode || "peer_node").trim().slice(0, 80);
+  if (!claims.length) {
+    res.json({ accepted: 0, skipped: 0, total: 0, sourceNode });
+    return;
+  }
+  const result = tieredMemory.mergeIncomingClaims(claims, `sync_${sourceNode}`);
+  res.json({ ...result, sourceNode });
+});
+
+app.post("/api/network/peers/:id/sync", async (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const directionRaw = String(req.body?.direction || "both").toLowerCase();
+  const direction = directionRaw === "push" || directionRaw === "pull" ? directionRaw : "both";
+
+  const { peers } = await getCombinedPeers();
+  const target = peers.find((p) => p.id === id);
+  if (!target) {
+    res.status(404).json({ error: "Peer not found" });
+    return;
+  }
+  if (!isValidPeerHost(target.ip)) {
+    res.status(400).json({ error: "Invalid peer host" });
+    return;
+  }
+
+  const port = target.port && target.port >= 1 && target.port <= 65535 ? target.port : 3000;
+  const hostFormatted = target.ip.includes(":") && !target.ip.startsWith("[") ? `[${target.ip}]` : target.ip;
+  const baseUrl = `http://${hostFormatted}:${port}`;
+  const out: {
+    direction: string;
+    peer: string;
+    pulled?: { accepted: number; skipped: number; total: number };
+    pushed?: { accepted: number; skipped: number; total: number };
+    error?: string;
+  } = { direction, peer: target.name };
+
+  try {
+    if (direction === "pull" || direction === "both") {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        const resp = await fetch(`${baseUrl}/api/memory/claims?status=active`, {
+          method: "GET",
+          signal: controller.signal,
+          redirect: "error",
+        });
+        if (!resp.ok) throw new Error(`Peer returned HTTP ${resp.status} during pull`);
+        const json = (await resp.json()) as { claims?: Array<Record<string, unknown>> };
+        const incoming = Array.isArray(json.claims) ? json.claims : [];
+        out.pulled = tieredMemory.mergeIncomingClaims(incoming as any, `peer_${target.name}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (direction === "push" || direction === "both") {
+      const activeClaims = tieredMemory.listSemanticClaims("active", 100);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        const resp = await fetch(`${baseUrl}/api/network/sync/receive`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sourceNode: os.hostname() || "library-hub",
+            claims: activeClaims,
+          }),
+          signal: controller.signal,
+          redirect: "error",
+        });
+        if (!resp.ok) throw new Error(`Peer returned HTTP ${resp.status} during push`);
+        const json = (await resp.json()) as { accepted?: number; skipped?: number; total?: number };
+        out.pushed = {
+          accepted: Number(json.accepted || 0),
+          skipped: Number(json.skipped || 0),
+          total: Number(json.total || activeClaims.length),
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (target.source === "manual") {
+      const manual = loadManualPeers();
+      const record = manual.find((p) => p.id === id);
+      if (record) {
+        record.status = "online";
+        record.lastSeen = "Synced now";
+        saveManualPeers(manual);
+      }
+    }
+
+    res.json(out);
+  } catch (err) {
+    res.status(502).json({
+      error: `Could not reach ${target.name} for Tier 3 sync: ${(err as Error).message}`,
+    });
+  }
 });
 
 // Health & Core API
@@ -1035,7 +1510,7 @@ app.post("/api/panels", (req, res) => {
       ? data.code
       : `// Custom panel: ${pid}\nexport function execute(input) {\n  return { origin: ${JSON.stringify(pid)}, status: "success", data: { input }, functioning: "Custom panel executed." };\n}\n`;
 
-  if (data.submitted_by === "jarvis" || data.require_verification === true) {
+  if (data.submitted_by === "concierge" || data.submitted_by === "jarvis" || data.require_verification === true) {
     const rec: VerificationRecord = {
       id: store.newId("verif"),
       kind: "new_panel",
@@ -1046,7 +1521,7 @@ app.post("/api/panels", (req, res) => {
       panelName: name,
       panelDescription: description,
       panelCapabilities: capabilities,
-      submitted_by: String(data.submitted_by || "jarvis"),
+      submitted_by: String(data.submitted_by || "concierge"),
       status: "pending",
       created_at: new Date().toISOString(),
     };
@@ -1234,7 +1709,7 @@ app.post("/api/setup/complete", async (req, res) => {
     "soul",
     "setup_completed",
     { user: store.userName || "operator", librarian_model: store.librarianModel },
-    { setup_completed: true, jarvis_router: "google-free-smart-router" },
+    { setup_completed: true, concierge_router: "google-free-smart-router" },
     10,
     "success"
   );
@@ -1320,7 +1795,7 @@ app.post("/api/panel/:pid/code", (req, res) => {
     res.status(400).json({ error: "code required" });
     return;
   }
-  if (req.body?.submitted_by === "jarvis" || req.body?.require_verification === true || panel.core) {
+  if (req.body?.submitted_by === "concierge" || req.body?.submitted_by === "jarvis" || req.body?.require_verification === true || panel.core) {
     const rec: VerificationRecord = {
       id: store.newId("verif"),
       kind: "panel_code",
@@ -1329,7 +1804,7 @@ app.post("/api/panel/:pid/code", (req, res) => {
       targetId: panel.id,
       proposedCode: code,
       rationale: String(req.body?.rationale || "Submitted for Librarian verification."),
-      submitted_by: String(req.body?.submitted_by || "jarvis"),
+      submitted_by: String(req.body?.submitted_by || "concierge"),
       status: "pending",
       created_at: new Date().toISOString(),
     };
@@ -1404,8 +1879,8 @@ app.post("/api/routing_rules", (req, res) => {
   res.json({ ok: true, rules: store.routingRules });
 });
 
-// Separate Jarvis & Librarian Chat endpoints + Smart Router
-app.get("/api/jarvis/chat", (_req, res) => {
+// Separate Concierge & Librarian Chat endpoints + Smart Router (keeps /api/jarvis/* aliases)
+app.get(["/api/concierge/chat", "/api/jarvis/chat"], (_req, res) => {
   res.json({
     history: store.jarvisConversation.slice(-30),
     router: smartRouter.getSnapshot(),
@@ -1413,9 +1888,9 @@ app.get("/api/jarvis/chat", (_req, res) => {
   });
 });
 
-app.post("/api/jarvis/chat", async (req, res) => {
+app.post(["/api/concierge/chat", "/api/jarvis/chat"], async (req, res) => {
   try {
-    const out = await handleJarvisRequest({ ...(req.body || {}), who: "jarvis" });
+    const out = await handleJarvisRequest({ ...(req.body || {}), who: "concierge" });
     res.json(out);
   } catch (err) {
     const statusCode = (err as { statusCode?: number }).statusCode || 503;
@@ -1423,11 +1898,11 @@ app.post("/api/jarvis/chat", async (req, res) => {
   }
 });
 
-app.get("/api/jarvis/router", (_req, res) => {
+app.get(["/api/concierge/router", "/api/jarvis/router"], (_req, res) => {
   res.json(smartRouter.getSnapshot());
 });
 
-app.post("/api/jarvis/router", (req, res) => {
+app.post(["/api/concierge/router", "/api/jarvis/router"], (req, res) => {
   const { modelId, enabled } = req.body || {};
   if (typeof modelId === "string" && typeof enabled === "boolean") {
     smartRouter.setModelEnabled(modelId, enabled);
@@ -1454,8 +1929,8 @@ app.post("/api/librarian/chat", async (req, res) => {
   }
 });
 
-// Jarvis / Concierge endpoints (keeps backward compatibility for /api/jarvis)
-app.post("/api/jarvis", async (req, res) => {
+// Concierge endpoints (keeps backward compatibility for /api/jarvis)
+app.post(["/api/concierge", "/api/jarvis"], async (req, res) => {
   try {
     const out = await handleJarvisRequest(req.body || {});
     res.json(out);
@@ -1465,11 +1940,11 @@ app.post("/api/jarvis", async (req, res) => {
   }
 });
 
-app.get("/api/jarvis/models", (_req, res) => {
+app.get(["/api/concierge/models", "/api/jarvis/models"], (_req, res) => {
   res.json(store.getCatalogSnapshot());
 });
 
-app.post("/api/jarvis/models", async (_req, res) => {
+app.post(["/api/concierge/models", "/api/jarvis/models"], async (_req, res) => {
   const scan = await discoverServedLlms(store);
   res.json({
     final_answer: `Model inventory refreshed: ${scan.models.length} models scanned across ${scan.endpoints.length} endpoints.`,
@@ -1478,16 +1953,16 @@ app.post("/api/jarvis/models", async (_req, res) => {
   });
 });
 
-app.post("/api/jarvis/idle", (req, res) => {
+app.post(["/api/concierge/idle", "/api/jarvis/idle"], (req, res) => {
   store.idlePaused = Boolean(req.body?.paused);
   res.json({ paused: store.idlePaused });
 });
 
-app.post("/api/jarvis/speech", (_req, res) => {
+app.post(["/api/concierge/speech", "/api/jarvis/speech"], (_req, res) => {
   res.status(501).json({ error: "Local TTS speech synthesis binary is not available in this web container." });
 });
 
-app.get("/api/jarvis/status", (_req, res) => {
+app.get(["/api/concierge/status", "/api/jarvis/status"], (_req, res) => {
   const presence = store.getPresence();
   const routerSnap = smartRouter.getSnapshot();
   const lastRoute = routerSnap.recentDecisions[0]?.model || "gemini-4-hydrogen";
@@ -1497,6 +1972,8 @@ app.get("/api/jarvis/status", (_req, res) => {
     running: store.running,
     mesh: "web",
     open_access: process.env.LIBRARY_OPEN_ACCESS === "1",
+    concierge: lastRoute,
+    concierge_router: routerSnap,
     jarvis: lastRoute,
     jarvis_router: routerSnap,
     google: { state: process.env.GEMINI_API_KEY ? "Connected" : "Ready (no key)" },
@@ -1610,7 +2087,7 @@ app.post("/api/verification/submit", (req, res) => {
     targetPath: req.body?.targetPath ? String(req.body.targetPath) : undefined,
     proposedCode: req.body?.proposedCode ? String(req.body.proposedCode) : undefined,
     rationale: req.body?.rationale ? String(req.body.rationale) : undefined,
-    submitted_by: String(req.body?.submitted_by || "jarvis"),
+    submitted_by: String(req.body?.submitted_by || "concierge"),
     job_id: req.body?.job_id ? String(req.body.job_id) : undefined,
     status: "pending",
     created_at: new Date().toISOString(),
@@ -1657,7 +2134,7 @@ app.post("/api/verification/:vid/librarian-review", async (req, res) => {
 
   const modelOut = await callLibrarianModel(
     store,
-    "You are The Librarian verifying code or task changes proposed by Jarvis. Reject unsafe code (eval, arbitrary shell, credential leaks); accept safe, clean Library changes.",
+    "You are The Librarian verifying code or task changes proposed by the Concierge. Reject unsafe code (eval, arbitrary shell, credential leaks); accept safe, clean Library changes.",
     reviewPrompt
   );
 
@@ -1963,7 +2440,12 @@ const wss = new WebSocketServer({ noServer: true });
 
 server.on("upgrade", (req, socket, head) => {
   const pathname = (req.url || "").split("?")[0];
-  if (pathname === "/api/jarvis/talk" || pathname === "/api/jarvis/listen") {
+  if (
+    pathname === "/api/concierge/talk" ||
+    pathname === "/api/concierge/listen" ||
+    pathname === "/api/jarvis/talk" ||
+    pathname === "/api/jarvis/listen"
+  ) {
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit("connection", ws, req);
     });
@@ -1977,7 +2459,7 @@ wss.on("connection", (ws: WebSocket, req) => {
     // ignore dropped client socket errors
   });
   const pathname = (req.url || "").split("?")[0];
-  if (pathname === "/api/jarvis/talk") {
+  if (pathname === "/api/concierge/talk" || pathname === "/api/jarvis/talk") {
     ws.on("message", async (raw) => {
       try {
         const data = JSON.parse(raw.toString("utf-8")) as { input?: string; work?: boolean };
@@ -1992,7 +2474,7 @@ wss.on("connection", (ws: WebSocket, req) => {
     return;
   }
 
-  if (pathname === "/api/jarvis/listen") {
+  if (pathname === "/api/concierge/listen" || pathname === "/api/jarvis/listen") {
     ws.send(JSON.stringify({ error: "Local Vosk speech recognition is unavailable in this web container." }));
     ws.close();
   }

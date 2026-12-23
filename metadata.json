@@ -1,6 +1,6 @@
 {
   "name": "The Library",
-  "description": "Living memory workshop, reading room, and multi-panel agent desk for Jarvis and The Librarian.",
+  "description": "Living memory workshop, reading room, and multi-panel agent desk for Concierge and The Librarian.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

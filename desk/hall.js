@@ -233,7 +233,7 @@ async function sendJarvis(text) {
       $("#chatMessages").replaceChildren();
       d.history.slice(-6).forEach(m => { const n = normMsg(m); renderMessage($("#chatMessages"), n.who, n.text, n.model); });
     } else {
-      renderMessage($("#chatMessages"), "Jarvis", d.final_answer || String(d), d.model);
+      renderMessage($("#chatMessages"), "Concierge", d.final_answer || String(d), d.model);
     }
     chatModel = d.model || chatModel;
     $("#chatModel").textContent = `model: ${chatModel || "—"}`;

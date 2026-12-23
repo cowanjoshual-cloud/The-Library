@@ -32,7 +32,7 @@
   </aside>
   <section class="col">
     <header><button class="btn ghost" id="panelsButton">Panels</button>
-      <h1>Jarvis</h1><span class="badge" id="mesh">Mesh</span>
+      <h1>Concierge</h1><span class="badge" id="mesh">Mesh</span>
       <button class="btn ghost" id="pauseWork">Pause idle work</button></header>
     <div class="chat" id="chatView" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <div class="messages" id="messages"></div>
@@ -42,7 +42,7 @@
       <button id="quiet" class="btn ghost" hidden>Mute</button><span id="heard"></span></div>
       <div id="status" class="status" style="padding:4px 8px;font-size:12px;color:var(--muted)"></div>
       <div class="composer">
-        <input id="inp" placeholder="Ask Jarvis…" onkeydown="if(event.key==='Enter')send()"/>
+        <input id="inp" placeholder="Ask Concierge…" onkeydown="if(event.key==='Enter')send()"/>
         <button class="btn ghost" onclick="send(true)">Assign work</button>
         <button class="btn" id="sendbtn" onclick="send()">Send</button>
       </div>

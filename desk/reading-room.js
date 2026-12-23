@@ -3,18 +3,18 @@
 const $ = id => document.getElementById(id);
 const choices = {
   chat: {
-    place: 'THE FRONT DESK', title: 'Jarvis', icon: '#bell',
-    greeting: '“Welcome in. How can I help?”', byline: 'Jarvis · Google Free Smart Router',
-    label: 'Message for Jarvis', placeholder: 'Ask Jarvis to run panels, inspect shelves, or propose code…', send: 'Send'
+    place: 'THE FRONT DESK', title: 'Concierge', icon: '#bell',
+    greeting: '“Welcome in. How can I help?”', byline: 'Concierge · Google Free Smart Router',
+    label: 'Message for Concierge', placeholder: 'Ask Concierge to run panels, inspect shelves, or propose code…', send: 'Send'
   },
   work: {
     place: 'THE WORKROOM', title: 'The Librarian', icon: '#quill',
     greeting: 'Confer directly with The Librarian.', byline: 'Dedicated model · Code & folio verification',
-    label: 'Message for The Librarian', placeholder: 'Ask The Librarian or review pending Jarvis proposals…', send: 'Send to Librarian'
+    label: 'Message for The Librarian', placeholder: 'Ask The Librarian or review pending Concierge proposals…', send: 'Send to Librarian'
   },
   council: {
     place: 'THE COUNCIL ROOM', title: 'The Council', icon: '#council',
-    greeting: 'Everyone is at the table. Speak, and the room answers together.', byline: 'Jarvis · The Librarian · panel agents — all at once',
+    greeting: 'Everyone is at the table. Speak, and the room answers together.', byline: 'Concierge · The Librarian · panel agents — all at once',
     label: 'Message for the Council', placeholder: 'Speak to the whole room…', send: 'Convene the Council'
   }
 };
@@ -49,7 +49,7 @@ function renderActiveTranscript() {
     if (mode === 'council') {
       appendMessage(m.text, m.role === 'user' ? 'You' : (m.sender || 'Council'), m.role === 'user' ? 'user' : 'assist', null, m.role !== 'user' && m.status === 'aligned' ? 'aligned' : null);
     } else {
-      appendMessage(m.text, m.role === 'user' ? 'You' : (m.sender || (mode === 'work' ? 'The Librarian' : 'Jarvis')), m.role === 'user' ? 'user' : 'assist', m.toolActions, m.model);
+      appendMessage(m.text, m.role === 'user' ? 'You' : (m.sender || (mode === 'work' ? 'The Librarian' : 'Concierge')), m.role === 'user' ? 'user' : 'assist', m.toolActions, m.model);
     }
   }
 }
@@ -223,19 +223,19 @@ async function sendJarvis(text, work = false) {
       appendMessage(response.final_answer, 'The Librarian', 'assist', null, response.model);
       if (typeof say === 'function') say(response.final_answer);
     } else {
-      const response = await (voiceOn ? liveReply(text, false) : fetch('/api/jarvis/chat', {
+      const response = await (voiceOn ? liveReply(text, false) : fetch('/api/concierge/chat', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ input: text, voice: voiceOn })
       }).then(r => r.json()));
       if (!response || response.error || typeof response.final_answer !== 'string') {
-        throw new Error('Jarvis reply missing');
+        throw new Error('Concierge reply missing');
       }
       if (Array.isArray(response.history)) jarvisHistory = response.history;
       if (response.router) currentRouterSnap = response.router;
       updateModeMeta();
       if (response.job) requested.add(response.job);
-      appendMessage(response.final_answer, 'Jarvis', 'assist', response.toolActions, response.model);
+      appendMessage(response.final_answer, 'Concierge', 'assist', response.toolActions, response.model);
       if (!response.spoken && typeof say === 'function') say(response.final_answer);
     }
     refreshRoom();
@@ -448,7 +448,7 @@ async function refreshRoom() {
         announced.add(job.id);
         requested.delete(job.id);
         appendMessage(job.result.final_answer, 'The Librarian', 'assist');
-        if (job.owner === 'jarvis' && typeof say === 'function') say(job.result.final_answer);
+        if ((job.owner === 'concierge' || job.owner === 'jarvis') && typeof say === 'function') say(job.result.final_answer);
       }
     }
     oldJobIds = new Map(jobs.map(job => [job.id, Boolean(job.result?.final_answer)]));
