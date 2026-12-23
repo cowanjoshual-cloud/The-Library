@@ -118,6 +118,7 @@
       tailscaleShareUrl.textContent = `${origin}/hub`;
 
       const peers = data.peers || [];
+      loadTailnetGraph(peers);
       const tailnetPeersList = document.getElementById('tailnetPeersList');
       const peerCountTag = document.getElementById('peerCountTag');
       if (peerCountTag) peerCountTag.textContent = `${peers.length} nodes`;
@@ -130,7 +131,7 @@
             <div style="background: var(--bg); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 8px 10px; display: flex; align-items: center; justify-content: space-between;">
               <div style="display: flex; flex-direction: column; gap: 2px;">
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <span style="width: 7px; height: 7px; border-radius: 50%; background: ${p.status === 'online' ? 'var(--green)' : 'var(--text-dim);'}"></span>
+                  <span style="width: 7px; height: 7px; border-radius: 50%; background: ${p.status === 'online' ? 'var(--green)' : 'var(--text-dim)'};"></span>
                   <strong style="font-size: 0.82rem; color: var(--text-main);">${escapeHtml(p.name)}</strong>
                   <span style="font-size: 0.7rem; color: var(--teal); font-family: var(--font-mono);">(${escapeHtml(p.ip)})</span>
                 </div>
@@ -431,6 +432,95 @@
         ctx.fillText(label, node.x, node.y + (node.type === 'claim' ? 20 : 22));
       });
     } catch (_) {}
+  }
+
+  function loadTailnetGraph(peers) {
+    const container = document.getElementById('tailnetGraphContainer');
+    const svgEl = document.getElementById('tailnetGraphSvg');
+    const countTag = document.getElementById('tailnetGraphCountTag');
+    if (!svgEl || !window.d3) return;
+
+    const width = container.clientWidth || 360;
+    const height = 260;
+
+    d3.select(svgEl).selectAll('*').remove();
+
+    const svg = d3.select(svgEl)
+      .attr('viewBox', [0, 0, width, height]);
+
+    const nodes = [
+      { id: 'hub', name: 'Memory Station', role: 'Gateway', status: 'online', latencyMs: 0, isHub: true },
+      ...(peers || []).map(p => ({ ...p, id: p.ip || p.name }))
+    ];
+
+    const links = (peers || []).map(p => ({
+      source: 'hub',
+      target: p.ip || p.name,
+      latency: p.latencyMs || 10,
+      status: p.status
+    }));
+
+    if (countTag) {
+      countTag.textContent = `${nodes.length} nodes, ${links.length} routes`;
+    }
+
+    const simulation = d3.forceSimulation(nodes)
+      .force('link', d3.forceLink(links).id(d => d.id).distance(75))
+      .force('charge', d3.forceManyBody().strength(-100))
+      .force('center', d3.forceCenter(width / 2, height / 2));
+
+    const link = svg.append('g')
+      .selectAll('line')
+      .data(links)
+      .join('line')
+      .attr('stroke', d => d.status === 'online' ? 'var(--teal, #3ddbd9)' : 'var(--text-dim, #656d82)')
+      .attr('stroke-opacity', 0.6)
+      .attr('stroke-width', 1.5);
+
+    const node = svg.append('g')
+      .selectAll('g')
+      .data(nodes)
+      .join('g')
+      .call(d3.drag()
+        .on('start', (event, d) => {
+          if (!event.active) simulation.alphaTarget(0.3).restart();
+          d.fx = d.x;
+          d.fy = d.y;
+        })
+        .on('drag', (event, d) => {
+          d.fx = event.x;
+          d.fy = event.y;
+        })
+        .on('end', (event, d) => {
+          if (!event.active) simulation.alphaTarget(0);
+          d.fx = null;
+          d.fy = null;
+        }));
+
+    node.append('circle')
+      .attr('r', d => d.isHub ? 12 : 8)
+      .attr('fill', d => d.isHub ? 'var(--gold, #d4af37)' : (d.status === 'online' ? 'var(--teal, #3ddbd9)' : 'var(--text-dim, #656d82)'))
+      .attr('stroke', '#090b10')
+      .attr('stroke-width', 2);
+
+    node.append('text')
+      .text(d => d.name)
+      .attr('x', 12)
+      .attr('y', 4)
+      .attr('fill', 'var(--text-main, #e8ebf2)')
+      .attr('font-size', '10px')
+      .attr('font-family', 'var(--font-mono)');
+
+    simulation.on('tick', () => {
+      link
+        .attr('x1', d => d.source.x)
+        .attr('y1', d => d.source.y)
+        .attr('x2', d => d.target.x)
+        .attr('y2', d => d.target.y);
+
+      node
+        .attr('transform', d => `translate(${Math.max(15, Math.min(width - 15, d.x))}, ${Math.max(15, Math.min(height - 15, d.y))})`);
+    });
   }
 
   // -------------------------------------------------------------
