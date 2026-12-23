@@ -305,7 +305,7 @@
         badge.dataset.ready = "no";
       }
       nameEl.textContent = profileName || "Google account linked";
-      emailEl.textContent = (profileEmail ? profileEmail + " · " : "") + "Click to grant fresh Gmail session access.";
+      emailEl.textContent = authSnap.lastError || ((profileEmail ? profileEmail + " · " : "") + "Click to grant fresh Gmail session access.");
       if (window.LibraryGoogleAuth?.createSignInButton) {
         const gBtn = window.LibraryGoogleAuth.createSignInButton(authSnap.isSigningIn ? "Signing in…" : "Connect Gmail with Google");
         if (authSnap.isSigningIn) gBtn.disabled = true;

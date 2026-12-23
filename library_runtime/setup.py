@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List
@@ -31,6 +32,23 @@ KEY_NAMES = (
 
 def _root() -> Path:
     return Path(os.environ.get("LIBRARY_HOME") or str(Path(__file__).resolve().parents[1]))
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[1]
+
+
+def firebase_public_config() -> Dict[str, Any] | None:
+    for base in (_root(), _repo_root()):
+        cfg_path = base / "firebase-applet-config.json"
+        if cfg_path.is_file():
+            try:
+                raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and raw.get("apiKey") and raw.get("projectId"):
+                    return raw
+            except (OSError, ValueError):
+                pass
+    return None
 
 
 def path() -> Path:
@@ -74,16 +92,71 @@ def _already_configured() -> bool:
 def status_payload() -> Dict[str, Any]:
     data = load()
     keys = data.get("provider_keys") or {}
+    gemini_configured = bool(str(secret("GEMINI_API_KEY") or "").strip())
+    lib_model = data.get("librarian_model") or "gemini-4-hydrogen"
+    lib_fallback = bool(data.get("librarian_fallback_gemini", True))
+    key_status = {k: bool(str(keys.get(k) or "").strip()) for k in KEY_NAMES}
     return {
         "setupCompleted": bool(data.get("setup_completed")) or _already_configured(),
         "userName": data.get("user_name") or "",
+        "userEmail": data.get("user_email") or "",
+        "googlePhotoUrl": data.get("google_photo_url") or "",
         "customModelUrl": data.get("custom_model_url") or "",
-        "librarianModel": data.get("librarian_model") or "",
-        "librarianFallbackGemini": bool(data.get("librarian_fallback_gemini", True)),
-        "geminiConfigured": bool(str(secret("GEMINI_API_KEY") or "").strip()),
-        "keyStatus": {k: bool(str(keys.get(k) or "").strip()) for k in KEY_NAMES},
+        "ollamaUrl": data.get("ollama_url") or "",
+        "librarianModel": lib_model,
+        "conciergeDefaultModel": "gemini-3.5-flash-lite",
+        "librarianFallbackGemini": lib_fallback,
+        "geminiConfigured": gemini_configured,
+        "conciergeGeminiReady": gemini_configured,
+        "librarianGeminiReady": gemini_configured and (str(lib_model).startswith("gemini-") or lib_fallback),
+        "googleAuthConfigured": firebase_public_config() is not None,
+        "keyStatus": key_status,
         "discoveredModels": data.get("discovered_models") or [],
         "router": None,
+    }
+
+
+def verify_gemini() -> Dict[str, Any]:
+    api_key = str(secret("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        return {
+            "ok": False,
+            "verified": False,
+            "conciergeModel": "gemini-3.5-flash-lite",
+            "message": "GEMINI_API_KEY is not set in this host's environment.",
+        }
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models?pageSize=3",
+        headers={"x-goog-api-key": api_key},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:
+            if 200 <= resp.status < 300:
+                return {
+                    "ok": True,
+                    "verified": True,
+                    "conciergeModel": "gemini-3.5-flash-lite",
+                    "message": "Server-side Gemini API key is active for Concierge and The Librarian.",
+                }
+    except urllib.error.HTTPError as exc:
+        return {
+            "ok": False,
+            "verified": False,
+            "conciergeModel": "gemini-3.5-flash-lite",
+            "message": f"Gemini API returned HTTP {exc.code}. Check GEMINI_API_KEY.",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "verified": False,
+            "conciergeModel": "gemini-3.5-flash-lite",
+            "message": f"Gemini check failed: {exc}",
+        }
+    return {
+        "ok": False,
+        "verified": False,
+        "conciergeModel": "gemini-3.5-flash-lite",
+        "message": "Gemini API did not verify.",
     }
 
 
@@ -108,6 +181,8 @@ def discover(payload: Dict[str, Any]) -> Dict[str, Any]:
     data = load()
     if str(payload.get("customModelUrl") or "").strip():
         data["custom_model_url"] = str(payload["customModelUrl"]).strip().rstrip("/")
+    if str(payload.get("ollamaUrl") or "").strip():
+        data["ollama_url"] = str(payload["ollamaUrl"]).strip().rstrip("/")
     keys = data.get("provider_keys") or {}
     for k, v in (payload.get("keys") or {}).items():
         if k in KEY_NAMES and str(v or "").strip():
@@ -142,8 +217,14 @@ def complete(payload: Dict[str, Any]) -> Dict[str, Any]:
     data = load()
     if str(payload.get("userName") or "").strip():
         data["user_name"] = str(payload["userName"]).strip()
+    if isinstance(payload.get("userEmail"), str):
+        data["user_email"] = payload["userEmail"].strip()
+    if isinstance(payload.get("googlePhotoUrl"), str):
+        data["google_photo_url"] = payload["googlePhotoUrl"].strip()
     if str(payload.get("customModelUrl") or "").strip():
         data["custom_model_url"] = str(payload["customModelUrl"]).strip().rstrip("/")
+    if str(payload.get("ollamaUrl") or "").strip():
+        data["ollama_url"] = str(payload["ollamaUrl"]).strip().rstrip("/")
     if str(payload.get("librarianModel") or "").strip():
         data["librarian_model"] = str(payload["librarianModel"]).strip()
     if isinstance(payload.get("librarianFallbackGemini"), bool):

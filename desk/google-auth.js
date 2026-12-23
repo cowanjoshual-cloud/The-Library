@@ -71,23 +71,105 @@
     }
   }
 
+  function loadExternalScript(src) {
+    return new Promise((resolve, reject) => {
+      const existing = Array.from(document.querySelectorAll("script")).find((s) => s.src === src);
+      if (existing) {
+        if (existing.dataset.loaded === "1") return resolve();
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener("error", () => reject(new Error("Failed to load " + src)), { once: true });
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.onload = () => {
+        script.dataset.loaded = "1";
+        resolve();
+      };
+      script.onerror = () => reject(new Error("Failed to load " + src));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function ensureFirebaseSdk() {
+    if (window.firebase?.auth?.GoogleAuthProvider) return true;
+    const cdnBase = "https://www.gstatic.com/firebasejs/10.14.1";
+    try {
+      if (!window.firebase?.initializeApp) {
+        await loadExternalScript(cdnBase + "/firebase-app-compat.js");
+      }
+      if (!window.firebase?.auth?.GoogleAuthProvider) {
+        await loadExternalScript(cdnBase + "/firebase-auth-compat.js");
+      }
+    } catch (_) {
+      return Boolean(window.firebase?.auth?.GoogleAuthProvider);
+    }
+    return Boolean(window.firebase?.auth?.GoogleAuthProvider);
+  }
+
+  function formatSignInError(err) {
+    const code = String(err?.code || "").toLowerCase();
+    const host = window.location.hostname || "this host";
+    if (code === "auth/unauthorized-domain") {
+      return `Host "${host}" is not in Firebase Authorized Domains yet. Add it in Firebase Console -> Authentication -> Settings -> Authorized domains, or open via http://localhost.`;
+    }
+    if (code === "auth/popup-blocked") {
+      return "Google sign-in popup was blocked by your browser. Allow popups for this site and try again.";
+    }
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      return "Google sign-in popup was closed before finishing. Click Sign in with Google to try again.";
+    }
+    if (code === "auth/operation-not-allowed") {
+      return "Google provider is not enabled in Firebase Authentication for this project.";
+    }
+    if (code === "auth/network-request-failed") {
+      return "Network error while contacting Google / Firebase Auth.";
+    }
+    return err?.message || "Google sign-in cancelled or failed.";
+  }
+
   async function init() {
-    if (authInitialized) return snapshot();
+    if (authInitialized && firebaseAuth && window.firebase?.auth?.GoogleAuthProvider) {
+      return snapshot();
+    }
     if (initPromise) return initPromise;
 
     initPromise = (async () => {
       try {
         const res = await fetch("/api/google/config");
-        const cfg = res.ok ? await res.json() : null;
+        if (!res.ok) {
+          lastError = `Google config endpoint unavailable (HTTP ${res.status}).`;
+          isCheckingAuth = false;
+          notify();
+          return snapshot();
+        }
+        const cfg = await res.json();
         if (cfg && Array.isArray(cfg.scopes) && cfg.scopes.length) {
           configuredScopes = cfg.scopes;
         }
-        if (cfg && cfg.firebaseConfig && window.firebase) {
-          const app = window.firebase.apps?.length
-            ? window.firebase.app()
-            : window.firebase.initializeApp(cfg.firebaseConfig);
-          firebaseAuth = window.firebase.auth(app);
+        if (!cfg || !cfg.firebaseConfig) {
+          lastError = "Google Sign-In config missing (/api/google/config). Ensure firebase-applet-config.json is present.";
+          isCheckingAuth = false;
+          notify();
+          return snapshot();
+        }
 
+        const sdkReady = await ensureFirebaseSdk();
+        if (!sdkReady) {
+          lastError = "Firebase Auth SDK failed to load. Check internet access or run npm install.";
+          isCheckingAuth = false;
+          notify();
+          return snapshot();
+        }
+
+        const app = window.firebase.apps?.length
+          ? window.firebase.app()
+          : window.firebase.initializeApp(cfg.firebaseConfig);
+        firebaseAuth = window.firebase.auth(app);
+        lastError = "";
+
+        if (!authInitialized) {
           firebaseAuth.onAuthStateChanged((user) => {
             currentUser = user || null;
             isCheckingAuth = false;
@@ -101,16 +183,14 @@
             }
             notify();
           });
-        } else {
-          isCheckingAuth = false;
-          notify();
         }
+        authInitialized = true;
       } catch (err) {
         lastError = err?.message || "Failed to initialize Google sign-in";
         isCheckingAuth = false;
         notify();
       } finally {
-        authInitialized = true;
+        initPromise = null;
       }
       return snapshot();
     })();
@@ -121,7 +201,9 @@
   async function signIn() {
     await init();
     if (!firebaseAuth || !window.firebase?.auth?.GoogleAuthProvider) {
-      lastError = "Google sign-in is not configured in this environment.";
+      if (!lastError) {
+        lastError = "Google sign-in is not configured in this environment.";
+      }
       notify();
       throw new Error(lastError);
     }
@@ -152,7 +234,7 @@
       return snapshot();
     } catch (err) {
       cachedAccessToken = null;
-      lastError = err?.message || "Google sign-in cancelled or failed.";
+      lastError = formatSignInError(err);
       notify();
       throw err;
     } finally {
