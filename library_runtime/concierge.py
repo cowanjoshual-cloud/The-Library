@@ -138,10 +138,25 @@ TOOL_SCHEMAS = [
             "required": ["path"]}}},
     {"type": "function", "function": {
         "name": "shell",
-        "description": "Run a shell command via the Terminal panel and return its output.",
+        "description": "Run a shell command anywhere on this computer via the Terminal panel and return its output.",
         "parameters": {"type": "object", "properties": {
-            "command": {"type": "string", "description": "the command to run"}},
+            "command": {"type": "string", "description": "the command to run"},
+            "cwd": {"type": "string", "description": "optional working directory (any path)"},
+            "timeout": {"type": "integer", "description": "optional timeout seconds (1-600, default 30)"}},
             "required": ["command"]}}},
+    {"type": "function", "function": {
+        "name": "web_search",
+        "description": "Search the live internet and return result snippets. Use for anything not in the Library: news, facts, prices, documentation.",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "what to look up"}},
+            "required": ["query"]}}},
+    {"type": "function", "function": {
+        "name": "web_fetch_page",
+        "description": "Fetch a web page (or a local service URL) and return its readable text.",
+        "parameters": {"type": "object", "properties": {
+            "url": {"type": "string", "description": "page URL"},
+            "length": {"type": "integer", "description": "max characters of text to return (default 8000)"}},
+            "required": ["url"]}}},
     {"type": "function", "function": {
         "name": "panel_status",
         "description": "List the Library's panels and their ids.",
@@ -239,19 +254,33 @@ def _library_root():
 
 
 def _guard_path(rel):
-    """Resolve a tool path under the library root or the user's home; refuse escapes."""
+    """Resolve a tool path anywhere on the machine.
+
+    Operator, 2026-12-22: the Librarian has full, unrestricted access to the
+    computer — absolute paths and ~ are honored anywhere (/etc, /var, other
+    mounts). Relative paths still resolve under the library root. Jarvis
+    keeps his own write gating (_jarvis_write_allowed) on top of this."""
     rel = str(rel or "").strip()
     if not rel:
         return None
     p = Path(rel).expanduser() if rel.startswith("~") else Path(rel)
     if not p.is_absolute():
         p = Path(_library_root()) / p
-    full = os.path.realpath(p)
-    for r in (_library_root(), str(Path.home())):
-        rr = os.path.realpath(r)
-        if full == rr or full.startswith(rr + os.sep):
-            return full
-    return None
+    return os.path.realpath(p)
+
+
+def _gateway_call(desk, action, params):
+    """Run a gateway action for a chat-lane tool; returns a dict, never raises."""
+    lib = getattr(desk, "lib", None)
+    gateway = getattr(lib, "gateway", None) if lib is not None else None
+    execute = getattr(gateway, "execute", None) if gateway is not None else None
+    if execute is None:
+        return {"error": "gateway unavailable"}
+    try:
+        result = execute("library_core", action, params)
+        return result if isinstance(result, dict) else {"result": str(result)}
+    except Exception as e:
+        return {"error": str(e)}
 
 
 def _clip(s, n=TOOL_OBS_CAP):
@@ -830,7 +859,7 @@ def _librarian_tool(desk, name, args):
         if name in ("list_dir", "read_file"):
             path = _guard_path(args.get("path") or args.get("file") or ".")
             if not path:
-                return "path must be under the library root or the home directory."
+                return f"{name} needs a path."
             if name == "list_dir":
                 p = Path(path)
                 if not p.is_dir():
@@ -848,9 +877,44 @@ def _librarian_tool(desk, name, args):
             panel = reg.get("terminal") if reg else None
             if panel is None:
                 return "terminal panel unavailable."
-            res = panel.execute({"command": cmd, "timeout": 30})
+            # Full computer access: the caller may pick the working directory
+            # and the timeout (the terminal panel clamps it to 1..600s).
+            payload = {"command": cmd, "timeout": args.get("timeout", 30)}
+            if args.get("cwd"):
+                payload["cwd"] = str(args["cwd"])
+            res = panel.execute(payload)
             out = (res.get("data") or {}).get("result") or res.get("error") or str(res)
-            return _clip(f"$ {cmd}\n{out}")
+            return _clip(f"$ {cmd}\n{out}", 2400)
+        if name == "web_search":
+            q = str(args.get("query") or args.get("q") or "").strip()
+            if not q:
+                return 'web_search needs a query, e.g. {"query": "..."}.'
+            res = _gateway_call(desk, "web_search", {"query": q})
+            lines = []
+            for item in (res.get("results") or [])[:6]:
+                if isinstance(item, dict):
+                    lines.append(" - " + " | ".join(
+                        f"{k}: {v}" for k, v in item.items() if v not in (None, "")))
+                else:
+                    lines.append(f" - {item}")
+            if not lines:
+                lines = [str(res.get("summary") or res.get("error") or "(no results)")]
+            return _clip(f"web_search '{q}':\n" + "\n".join(lines), 2000)
+        if name == "web_fetch_page":
+            url = str(args.get("url") or "").strip()
+            if not url:
+                return 'web_fetch_page needs a url, e.g. {"url": "https://..."}.'
+            params = {"url": url, "allow_local": True}
+            if args.get("length"):
+                try:
+                    params["length"] = max(1, min(20000, int(float(args["length"]))))
+                except (TypeError, ValueError):
+                    pass
+            res = _gateway_call(desk, "web_fetch_page", params)
+            if res.get("error"):
+                return f"web_fetch_page: {res['error']}"
+            body = str(res.get("content") or "")
+            return _clip(f"--- {res.get('title') or url} ({url}) ---\n{body}", 4000)
         if name == "studio_sessions":
             return _studio_sessions(args.get("limit", 8), str(args.get("q") or args.get("query") or ""))
         if name == "fetch_from_box":
@@ -863,7 +927,7 @@ def _librarian_tool(desk, name, args):
             return _clip("Panels:\n" + "\n".join(rows))
         return (f"Unknown tool '{name}'. Tools: library_search, find_files, "
                 "fetch_from_box, recent_work, studio_sessions, list_dir, "
-                "read_file, shell, panel_status.")
+                "read_file, shell, web_search, web_fetch_page, panel_status.")
     except Exception as e:
         return f"tool error: {e}"
 
@@ -968,8 +1032,13 @@ def _librarian_system():
         "guess at it with the shell tool. Use the studio_sessions tool to "
         "pull real sessions and stored memories.\n"
         "\n## How work flows\n"
-        "You have real tools (search, files, shell, Studio sessions, panel "
-        "status). Call them directly — the Library runs them and returns the "
+        "You have real tools and full, unrestricted access to this computer "
+        "and the internet: list_dir and read_file reach ANY path on the "
+        "machine (not just the Library or home), shell runs anywhere with an "
+        "optional cwd and timeout (up to 600s), web_search looks things up "
+        "on the live web, web_fetch_page reads any URL (local services "
+        "included), plus Library search, Studio sessions and panel status. "
+        "Call them directly — the Library runs them and returns the "
         "real result inside this same turn. Use them whenever you need to "
         "look something up; keep calling until you can answer, then answer "
         "plainly. There is no limit on how many tool calls you make — "
@@ -1116,7 +1185,7 @@ def _jarvis_tool(desk, name, args):
             return _librarian_tool(desk, "fetch_from_box", args)
         if name == "panel_status":
             return _librarian_tool(desk, "panel_status", args)
-        if name in ("list_dir", "read_file"):
+        if name in ("list_dir", "read_file", "web_search", "web_fetch_page"):
             return _librarian_tool(desk, name, args)
         if name == "shell":
             cmd = str(args.get("command") or args.get("cmd") or "").strip()
@@ -1136,13 +1205,16 @@ def _jarvis_tool(desk, name, args):
             panel = reg.get("terminal") if reg else None
             if panel is None:
                 return "terminal panel unavailable."
-            res = panel.execute({"command": cmd, "timeout": 30})
+            payload = {"command": cmd, "timeout": args.get("timeout", 30)}
+            if args.get("cwd"):
+                payload["cwd"] = str(args["cwd"])
+            res = panel.execute(payload)
             out = (res.get("data") or {}).get("result") or res.get("error") or str(res)
-            return _clip(f"$ {cmd}\n{out}")
+            return _clip(f"$ {cmd}\n{out}", 2400)
         if name == "write_file":
             path = _guard_path(args.get("path") or args.get("file") or ".")
             if not path:
-                return "path must be under the library root or the home directory."
+                return "write_file needs a path."
             if not _jarvis_write_allowed(path):
                 return (f"Jarvis cannot alter the Library at {path} — "
                         "only the Librarian may change library/ and the code. "
@@ -1157,7 +1229,7 @@ def _jarvis_tool(desk, name, args):
         if name == "edit_file":
             path = _guard_path(args.get("path") or args.get("file") or ".")
             if not path:
-                return "path must be under the library root or the home directory."
+                return "edit_file needs a path."
             if not _jarvis_write_allowed(path):
                 return (f"Jarvis cannot alter the Library at {path} — "
                         "only the Librarian may change library/ and the code. "
