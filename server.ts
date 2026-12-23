@@ -74,21 +74,36 @@ function getSetupStatusPayload() {
   };
 }
 
+function isDisallowedCode(code: string): boolean {
+  return /\b(eval\s*\(|new\s+Function\s*\(|child_process|process\.exit|rm\s+-rf|mkfs|dd\s+if=|shutdown\b|reboot\b)\b/i.test(
+    code
+  );
+}
+
 function applyVerifiedProposal(rec: VerificationRecord): string {
+  if (rec.proposedCode && isDisallowedCode(rec.proposedCode)) {
+    throw new Error("Proposal contains disallowed destructive or process-execution primitives.");
+  }
   if (rec.kind === "panel_code" && rec.targetId && rec.proposedCode) {
     const panel = store.panels.get(rec.targetId);
     if (panel) {
       panel.code = rec.proposedCode;
       panel.live = true;
+      const safePanelId = rec.targetId.replace(/[^a-zA-Z0-9_-]/g, "");
+      if (safePanelId) {
+        const liveDir = path.join(ROOT, ".runtime", "live_panels");
+        fs.mkdirSync(liveDir, { recursive: true });
+        fs.writeFileSync(path.join(liveDir, `${safePanelId}.js`), rec.proposedCode, "utf-8");
+      }
       store.recordActivity(
         rec.targetId,
         "librarian_verified",
         { verification_id: rec.id, title: rec.title || "Panel code update" },
-        { applied: true, verified_by: rec.decided_by || "librarian" },
+        { applied: true, persisted: Boolean(safePanelId), verified_by: rec.decided_by || "librarian" },
         10,
         "success"
       );
-      return `Verified and hotloaded updated code onto panel '${rec.targetId}'.`;
+      return `Verified and saved updated code for panel '${rec.targetId}'.`;
     }
   }
   if (rec.kind === "new_panel" && rec.targetId) {
@@ -106,28 +121,40 @@ function applyVerifiedProposal(rec: VerificationRecord): string {
       live: true,
       core: false,
     });
+    const safePanelId = pid.replace(/[^a-zA-Z0-9_-]/g, "");
+    if (safePanelId) {
+      const liveDir = path.join(ROOT, ".runtime", "live_panels");
+      fs.mkdirSync(liveDir, { recursive: true });
+      fs.writeFileSync(path.join(liveDir, `${safePanelId}.js`), code, "utf-8");
+    }
     if (!store.activity.has(pid)) store.activity.set(pid, []);
     store.activityState.set(pid, { status: "idle", updated: new Date().toISOString().slice(0, 19) });
     store.recordActivity(
       pid,
       "librarian_verified",
       { verification_id: rec.id, action: "register_verified_panel" },
-      { registered: true, verified_by: rec.decided_by || "librarian" },
+      { registered: true, persisted: Boolean(safePanelId), verified_by: rec.decided_by || "librarian" },
       12,
       "success"
     );
     return `Verified and registered new panel '${pid}' in The Library.`;
   }
   if (rec.kind === "library_file" && rec.targetPath) {
+    if (typeof rec.proposedCode !== "string") {
+      throw new Error("No file content provided in proposal.");
+    }
+    const writeRes = store.safeWorkspaceWrite(rec.targetPath, rec.proposedCode);
     store.recordActivity(
       "self_modifier",
       "librarian_verified",
-      { verification_id: rec.id, path: rec.targetPath },
-      { approved: true, note: "Verified Library code change recorded in folio." },
+      { verification_id: rec.id, path: writeRes.path, backupId: writeRes.backupId },
+      { applied: true, created: writeRes.created, bytesWritten: writeRes.bytesWritten },
       12,
       "success"
     );
-    return `Verified Library source proposal for '${rec.targetPath}'.`;
+    return writeRes.backupId
+      ? `Verified and wrote '${writeRes.path}' (${writeRes.bytesWritten} bytes; backup ${writeRes.backupId}).`
+      : `Verified and created '${writeRes.path}' (${writeRes.bytesWritten} bytes).`;
   }
   return "Verification recorded as accepted.";
 }
@@ -228,6 +255,32 @@ async function executePanelById(
         } else if (action === "search") {
           resultData = store.safeWorkspaceSearch(rel === "." ? "" : rel, String(payload.query || rawInput || ""));
           functioning = `Searched workspace files under ${rel || "."}.`;
+        } else if (action === "backups") {
+          resultData = { backups: store.listWorkspaceBackups() };
+          functioning = "Listed reversible repository edit backups.";
+        } else if (action === "rollback" && payload.backup_id) {
+          resultData = store.safeWorkspaceRollback(String(payload.backup_id));
+          functioning = `Restored backup ${String(payload.backup_id)}.`;
+        } else if (action === "write") {
+          const content = String(payload.content ?? payload.code ?? "");
+          if (isDisallowedCode(content)) {
+            throw new Error("Proposed content contains disallowed destructive or process-execution primitives.");
+          }
+          const rec: VerificationRecord = {
+            id: store.newId("verif"),
+            kind: "library_file",
+            task: `Write repository file ${rel}`,
+            title: `Edit ${rel}`,
+            targetPath: rel,
+            proposedCode: content,
+            rationale: String(payload.rationale || "Staged via file_manager for Librarian review."),
+            submitted_by: caller,
+            status: "pending",
+            created_at: new Date().toISOString(),
+          };
+          store.verifications.push(rec);
+          resultData = { staged: true, verification_id: rec.id, path: rel, requires_librarian_verification: true };
+          functioning = `Staged edit to '${rel}' for Librarian verification.`;
         } else {
           resultData = store.safeWorkspaceList(rel);
           functioning = `Listed directory ${rel}.`;
@@ -243,6 +296,9 @@ async function executePanelById(
         } else if (action === "propose_change") {
           const targetPath = String(payload.path || "custom_module");
           const code = String(payload.code || "");
+          if (isDisallowedCode(code)) {
+            throw new Error("Proposed code contains disallowed destructive or process-execution primitives.");
+          }
           const rec: VerificationRecord = {
             id: store.newId("verif"),
             kind: "library_file",
@@ -392,7 +448,7 @@ async function executePanelById(
         let stderr = "";
         let exitCode = 0;
         try {
-          const sandbox = {
+          const sandbox = vm.createContext({
             console: {
               log: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(" ")),
               error: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(" ")),
@@ -400,15 +456,23 @@ async function executePanelById(
             Math,
             JSON,
             Date,
-          };
-          const outVal = vm.runInNewContext(code, sandbox, { timeout: 1000 });
+            Array,
+            Object,
+            String,
+            Number,
+            Boolean,
+            Map,
+            Set,
+            RegExp,
+          });
+          const outVal = vm.runInContext(code, sandbox, { timeout: 2000 });
           if (outVal !== undefined) logs.push(String(outVal));
         } catch (err) {
           stderr = (err as Error).message;
           exitCode = 1;
         }
         resultData = { stdout: logs.join("\n"), stderr, exit_code: exitCode };
-        functioning = "Evaluated expression in isolated JS VM sandbox (1000ms timeout).";
+        functioning = "Evaluated expression in isolated JS VM sandbox (2000ms timeout).";
         break;
       }
 
@@ -606,7 +670,7 @@ async function handleLibrarianChat(rawInput: string): Promise<Record<string, unk
   const adv = await atomicEngine.runAdventure({
     userQuery: input,
     persona: "librarian",
-    maxSteps: 4,
+    maxSteps: 0,
   });
 
   const assistantMsg: ChatMessageRecord = {
@@ -735,7 +799,7 @@ async function handleJarvisRequest(data: { input?: string; who?: string; work?: 
   const adv = await atomicEngine.runAdventure({
     userQuery: text,
     persona: "concierge",
-    maxSteps: 5,
+    maxSteps: 0,
   });
 
   const toolActions: JarvisToolAction[] = adv.trace.steps.map((s) => ({
@@ -1065,7 +1129,7 @@ app.post("/api/memory/adventure", async (req, res) => {
     const out = await atomicEngine.runAdventure({
       userQuery,
       persona,
-      maxSteps: Number(data.maxSteps || 5),
+      maxSteps: Number(data.maxSteps || 0),
     });
     res.json(out);
   } catch (err) {
@@ -2113,7 +2177,14 @@ app.post("/api/verification/:vid/decide", (req, res) => {
   rec.decided_by = String(req.body?.decided_by || "librarian");
   let appliedNote = "";
   if (verdict === "accepted") {
-    appliedNote = applyVerifiedProposal(rec);
+    try {
+      appliedNote = applyVerifiedProposal(rec);
+    } catch (err) {
+      rec.status = "rejected";
+      rec.rationale = (err as Error).message;
+      res.status(400).json({ ...rec, error: (err as Error).message });
+      return;
+    }
   }
   res.json({ ...rec, appliedNote });
 });
@@ -2141,9 +2212,9 @@ app.post("/api/verification/:vid/librarian-review", async (req, res) => {
   let verdict: "accepted" | "rejected" = "accepted";
   let rationale = modelOut.text || `Verified by The Librarian (${store.librarianModel}). Code structure is safe and scoped.`;
 
-  if (rec.proposedCode && /\b(eval\s*\(|child_process|process\.exit|rm\s+-rf)\b/i.test(rec.proposedCode)) {
+  if (rec.proposedCode && isDisallowedCode(rec.proposedCode)) {
     verdict = "rejected";
-    rationale = "Rejected by Librarian safety check: disallowed process/shell/eval primitive detected.";
+    rationale = "Rejected by Librarian safety check: disallowed destructive or process-execution primitive detected.";
   } else if (modelOut.text) {
     try {
       const m = /\{[\s\S]*\}/.exec(modelOut.text);
@@ -2161,7 +2232,17 @@ app.post("/api/verification/:vid/librarian-review", async (req, res) => {
   rec.rationale = rationale;
   rec.decided_at = new Date().toISOString();
   rec.decided_by = `librarian (${modelOut.model})`;
-  const appliedNote = verdict === "accepted" ? applyVerifiedProposal(rec) : "";
+  let appliedNote = "";
+  if (verdict === "accepted") {
+    try {
+      appliedNote = applyVerifiedProposal(rec);
+    } catch (err) {
+      rec.status = "rejected";
+      rec.rationale = (err as Error).message;
+      res.status(400).json({ ...rec, error: (err as Error).message });
+      return;
+    }
+  }
 
   store.librarianConversation.push({
     id: store.newId("msg"),

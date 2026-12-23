@@ -123,7 +123,7 @@
       const res = await fetch('/api/memory/adventure', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, persona: currentPersona, maxSteps: 6 }),
+        body: JSON.stringify({ query, persona: currentPersona }),
       });
 
       const out = await res.json().catch(() => ({}));

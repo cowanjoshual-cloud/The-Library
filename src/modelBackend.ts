@@ -588,40 +588,9 @@ export async function runJarvisWithRouter(params: {
     }
   }
 
-  // Graceful deterministic tool execution when Gemini API key is absent or all Google routes failed
-  const low = prompt.toLowerCase();
-  let deterministicReply = "";
-  if (/\b(code|edit|modify|refactor|patch|create panel|new panel)\b/.test(low)) {
-    const out = await executeTool("propose_library_code_change", {
-      kind: "panel_code",
-      target_id: "router",
-      title: `Code request: ${prompt.slice(0, 48)}`,
-      rationale: prompt,
-      code: `// Staged by Concierge from request: ${prompt}\nexport function execute(input) {\n  return { origin: "router", status: "success", data: { input } };\n}\n`,
-    });
-    if (out.action) toolActions.push(out.action);
-    deterministicReply =
-      "I staged that Library code change for The Librarian's mandatory verification queue before it can go live.";
-  } else if (/\b(system|cpu|memory|ram|process|vitals|diagnostics)\b/.test(low)) {
-    const out = await executeTool("run_panel", { panel_id: "computer_use", payload: { action: "system_info" } });
-    if (out.action) toolActions.push(out.action);
-    deterministicReply = `I pushed diagnostics through the System Diagnostics panel: ${out.action?.summary || "completed"}.`;
-  } else if (/\b(memory|recall|claims|ledger)\b/.test(low)) {
-    const out = await executeTool("run_panel", { panel_id: "memory", payload: { action: "recall", query: prompt } });
-    if (out.action) toolActions.push(out.action);
-    deterministicReply = `I checked the Memory & Document Library panel: ${out.action?.summary || "memory queried"}.`;
-  } else if (/\b(panel|panels|capabilities)\b/.test(low)) {
-    const out = await executeTool("list_panels", {});
-    if (out.action) toolActions.push(out.action);
-    deterministicReply = `The Library currently has ${store.panels.size} panels registered, and I can push work through any of them.`;
-  } else if (/\b(router|model|quota|allowance)\b/.test(low)) {
-    const out = await executeTool("get_router_status", {});
-    if (out.action) toolActions.push(out.action);
-    deterministicReply = `The Concierge's smart router selected ${lastDecision.model} (${lastDecision.reason}).`;
-  } else {
-    const name = store.userName || "friend";
-    deterministicReply = `Hello ${name} — Concierge here (routed to ${lastDecision.model}). I can push tasks through all ${store.panels.size} Library panels, search shelves, or stage code proposals for The Librarian's verification.`;
-  }
+  // No live LLM reachable — do NOT fake intelligent routing with keyword regexes
+  const deterministicReply =
+    "No live model is configured or reachable right now. Connect GEMINI_API_KEY or a local OpenAI-compatible model endpoint to run intelligent routing and tool calls.";
 
   return {
     answer: deterministicReply,

@@ -1270,19 +1270,44 @@ export class LibraryStore {
     };
   }
 
-  safeWorkspaceList(relPath: string): { items: Array<{ name: string; type: string; size_bytes?: number }> } {
-    const clean = (relPath || ".").trim().replace(/\\/g, "/");
-    const target = path.resolve(this.rootDir, clean);
-    if (!target.startsWith(this.rootDir)) {
+  private isBlockedWorkspacePath(relPath: string): boolean {
+    const norm = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+    const parts = norm.split("/").filter(Boolean);
+    return parts.some(
+      (p) =>
+        p === ".git" ||
+        p === "node_modules" ||
+        p === ".runtime" ||
+        p === ".env" ||
+        p.startsWith(".env.")
+    );
+  }
+
+  private resolveSafePath(relPath: string, allowRoot = false): { clean: string; target: string } {
+    const clean = (relPath || (allowRoot ? "." : "")).trim().replace(/\\/g, "/");
+    if (!clean) throw new Error("Path is required.");
+    const rootResolved = path.resolve(this.rootDir);
+    const target = path.resolve(rootResolved, clean);
+    const inside = target === rootResolved ? allowRoot : target.startsWith(rootResolved + path.sep);
+    if (!inside) {
       throw new Error("Path outside workspace is not allowed.");
     }
+    const relFromRoot = path.relative(rootResolved, target).replace(/\\/g, "/");
+    if (relFromRoot && this.isBlockedWorkspacePath(relFromRoot)) {
+      throw new Error("Access to protected or secret path is blocked.");
+    }
+    return { clean: relFromRoot || ".", target };
+  }
+
+  safeWorkspaceList(relPath: string): { items: Array<{ name: string; type: string; size_bytes?: number }> } {
+    const { target } = this.resolveSafePath(relPath || ".", true);
     if (!fs.existsSync(target)) {
-      throw new Error(`Path not found: ${clean}`);
+      throw new Error(`Path not found: ${relPath}`);
     }
     const entries = fs.readdirSync(target, { withFileTypes: true });
     return {
       items: entries
-        .filter((e) => e.name !== "node_modules" && e.name !== ".git")
+        .filter((e) => !this.isBlockedWorkspacePath(e.name))
         .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
         .map((e) => {
           const full = path.join(target, e.name);
@@ -1295,12 +1320,7 @@ export class LibraryStore {
   }
 
   safeWorkspaceRead(relPath: string): { path: string; content: string } {
-    const clean = (relPath || "").trim().replace(/\\/g, "/");
-    if (!clean) throw new Error("Path is required.");
-    const target = path.resolve(this.rootDir, clean);
-    if (!target.startsWith(this.rootDir + path.sep)) {
-      throw new Error("Path outside workspace is not allowed.");
-    }
+    const { clean, target } = this.resolveSafePath(relPath, false);
     if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
       throw new Error(`File not found: ${clean}`);
     }
@@ -1308,23 +1328,107 @@ export class LibraryStore {
     return { path: clean, content: raw.slice(0, 64000) };
   }
 
+  safeWorkspaceWrite(
+    relPath: string,
+    content: string
+  ): { path: string; bytesWritten: number; created: boolean; backupId: string | null } {
+    if (typeof content !== "string") {
+      throw new Error("File content must be a string.");
+    }
+    const byteLen = Buffer.byteLength(content, "utf-8");
+    if (byteLen > 512_000) {
+      throw new Error("File exceeds maximum editable size (512 KB).");
+    }
+    const { clean, target } = this.resolveSafePath(relPath, false);
+    const parent = path.dirname(target);
+    fs.mkdirSync(parent, { recursive: true });
+
+    let created = true;
+    let backupId: string | null = null;
+    if (fs.existsSync(target)) {
+      const lstat = fs.lstatSync(target);
+      if (lstat.isSymbolicLink() || !lstat.isFile()) {
+        throw new Error(`Target is not a regular file: ${clean}`);
+      }
+      created = false;
+      const backupDir = path.join(this.rootDir, ".runtime", "edit_backups");
+      fs.mkdirSync(backupDir, { recursive: true });
+      backupId = `bkp_${Date.now()}_${randomUUID().slice(0, 6)}`;
+      const backupMeta = {
+        id: backupId,
+        path: clean,
+        createdAt: new Date().toISOString(),
+        previousContent: fs.readFileSync(target, "utf-8"),
+      };
+      fs.writeFileSync(path.join(backupDir, `${backupId}.json`), JSON.stringify(backupMeta), "utf-8");
+    }
+
+    const tmpPath = `${target}.${process.pid}.${randomUUID().slice(0, 6)}.tmp`;
+    fs.writeFileSync(tmpPath, content, "utf-8");
+    fs.renameSync(tmpPath, target);
+
+    return { path: clean, bytesWritten: byteLen, created, backupId };
+  }
+
+  listWorkspaceBackups(): Array<{ id: string; path: string; createdAt: string }> {
+    const backupDir = path.join(this.rootDir, ".runtime", "edit_backups");
+    if (!fs.existsSync(backupDir)) return [];
+    const out: Array<{ id: string; path: string; createdAt: string }> = [];
+    for (const file of fs.readdirSync(backupDir)) {
+      if (!file.endsWith(".json")) continue;
+      try {
+        const meta = JSON.parse(fs.readFileSync(path.join(backupDir, file), "utf-8"));
+        if (meta && typeof meta.id === "string" && typeof meta.path === "string") {
+          out.push({ id: meta.id, path: meta.path, createdAt: String(meta.createdAt || "") });
+        }
+      } catch {
+        // skip unreadable backup metadata
+      }
+    }
+    return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50);
+  }
+
+  safeWorkspaceRollback(backupId: string): { restored: string; backupId: string } {
+    const safeId = (backupId || "").trim();
+    if (!/^bkp_\d+_[a-f0-9]+$/i.test(safeId)) {
+      throw new Error("Invalid backup ID.");
+    }
+    const backupFile = path.join(this.rootDir, ".runtime", "edit_backups", `${safeId}.json`);
+    if (!fs.existsSync(backupFile)) {
+      throw new Error(`Backup not found: ${safeId}`);
+    }
+    const meta = JSON.parse(fs.readFileSync(backupFile, "utf-8")) as {
+      path?: string;
+      previousContent?: string;
+    };
+    if (!meta.path || typeof meta.previousContent !== "string") {
+      throw new Error("Backup metadata is corrupted.");
+    }
+    const { clean, target } = this.resolveSafePath(meta.path, false);
+    if (fs.existsSync(target) && fs.lstatSync(target).isSymbolicLink()) {
+      throw new Error(`Refusing to overwrite symlink: ${clean}`);
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const tmpPath = `${target}.${process.pid}.${randomUUID().slice(0, 6)}.tmp`;
+    fs.writeFileSync(tmpPath, meta.previousContent, "utf-8");
+    fs.renameSync(tmpPath, target);
+    return { restored: clean, backupId: safeId };
+  }
+
   safeWorkspaceSearch(relPath: string, query: string): { matches: Array<{ file: string; line: number; content: string }> } {
     const q = (query || "").trim().toLowerCase();
     if (!q) return { matches: [] };
-    const base = path.resolve(this.rootDir, relPath || ".");
-    if (!base.startsWith(this.rootDir)) {
-      throw new Error("Path outside workspace is not allowed.");
-    }
+    const { target: base } = this.resolveSafePath(relPath || ".", true);
     const matches: Array<{ file: string; line: number; content: string }> = [];
     const walk = (dir: string) => {
       if (matches.length >= 60 || !fs.existsSync(dir)) return;
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (matches.length >= 60) break;
-        if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "mesh") continue;
+        if (this.isBlockedWorkspacePath(entry.name) || entry.name === "mesh") continue;
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(full);
-        } else if (entry.isFile() && /\.(ts|js|html|css|json|md|txt)$/i.test(entry.name)) {
+        } else if (entry.isFile() && /\.(ts|js|py|html|css|json|md|txt)$/i.test(entry.name)) {
           const stat = fs.statSync(full);
           if (stat.size > 512_000) continue;
           const lines = fs.readFileSync(full, "utf-8").split(/\r?\n/);

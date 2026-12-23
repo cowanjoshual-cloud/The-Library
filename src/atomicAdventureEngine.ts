@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import type { LibraryStore } from "./libraryStore.ts";
 import type { JarvisSmartRouter } from "./smartRouter.ts";
 import type { TieredMemorySystem, WorkingTrace, WorkingStep } from "./tieredMemory.ts";
@@ -64,30 +65,21 @@ export class AtomicAdventureEngine {
         if (!cleanArg) {
           return { outputSnippet: "No file path specified", discoveredFacts: [], status: "error" };
         }
-        const rel = cleanArg.replace(/^[/~]+/, "");
-        const targetPath = path.resolve(this.rootDir, rel);
-
-        // Security check: restrict within applet directory
-        if (!targetPath.startsWith(this.rootDir)) {
-          return { outputSnippet: `Blocked access outside workspace: ${cleanArg}`, discoveredFacts: [], status: "error" };
-        }
-
         try {
-          if (!fs.existsSync(targetPath)) {
-            return { outputSnippet: `File not found: ${rel}`, discoveredFacts: [], status: "error" };
+          const rel = cleanArg.replace(/^[/~]+/, "");
+          const rootResolved = path.resolve(this.rootDir);
+          const targetPath = path.resolve(rootResolved, rel);
+          if (targetPath !== rootResolved && !targetPath.startsWith(rootResolved + path.sep)) {
+            return { outputSnippet: `Blocked access outside workspace: ${cleanArg}`, discoveredFacts: [], status: "error" };
           }
-          const stat = fs.statSync(targetPath);
-          if (stat.isDirectory()) {
-            const files = fs.readdirSync(targetPath).slice(0, 20);
-            const fact = `Directory ${rel} contains: ${files.join(", ")}`;
-            return {
-              outputSnippet: fact,
-              discoveredFacts: [fact],
-              status: "success",
-            };
+          if (fs.existsSync(targetPath) && fs.statSync(targetPath).isDirectory()) {
+            const listed = this.store.safeWorkspaceList(rel);
+            const names = listed.items.slice(0, 20).map((i) => i.name);
+            const fact = `Directory ${rel} contains: ${names.join(", ")}`;
+            return { outputSnippet: fact, discoveredFacts: [fact], status: "success" };
           }
-
-          const raw = fs.readFileSync(targetPath, "utf-8");
+          const read = this.store.safeWorkspaceRead(rel);
+          const raw = read.content;
           const snippet = raw.slice(0, 800);
           const fact = `Read ${rel} (${raw.length} bytes): ${snippet.slice(0, 160).replace(/\s+/g, " ")}…`;
           return {
@@ -271,24 +263,29 @@ export class AtomicAdventureEngine {
         }
 
         try {
-          // Safe evaluation or syntax validation of JS snippet
-          let evalResult: any = null;
-          const safeFn = new Function("Math", "JSON", "Date", "Array", "Object", "console", `
-            let output = null;
-            try {
-              output = (function() {
-                ${code.includes("return") ? code : `return (${code});`}
-              })();
-            } catch (err) {
-              output = String(err);
-            }
-            return output;
-          `);
-
-          const fakeConsole = { log: (...args: any[]) => args.join(" ") };
-          evalResult = safeFn(Math, JSON, Date, Array, Object, fakeConsole);
-
-          const fact = `Code Sandbox Result: ${JSON.stringify(evalResult)}`;
+          const logs: string[] = [];
+          const sandbox = vm.createContext({
+            Math,
+            JSON,
+            Date,
+            Array,
+            Object,
+            String,
+            Number,
+            Boolean,
+            Map,
+            Set,
+            RegExp,
+            console: {
+              log: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(" ")),
+              error: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(" ")),
+            },
+          });
+          const evalResult = vm.runInContext(code, sandbox, { timeout: 1500 });
+          const summary = logs.length
+            ? `${logs.join(" | ")}${evalResult !== undefined ? ` => ${JSON.stringify(evalResult)}` : ""}`
+            : JSON.stringify(evalResult);
+          const fact = `Code Sandbox Result: ${summary}`;
           return {
             outputSnippet: fact,
             discoveredFacts: [fact],
@@ -314,61 +311,149 @@ export class AtomicAdventureEngine {
   }
 
   // =========================================================================
-  // Atomic Next-Step Decider (Context < 200 tokens)
+  // Dynamic Soul Reload & Write-First State Snapshot
+  // =========================================================================
+  private loadSoulIdentity(): string {
+    try {
+      const soulPath = path.join(this.rootDir, "LIBRARIAN_SOUL.md");
+      if (fs.existsSync(soulPath)) {
+        const raw = fs.readFileSync(soulPath, "utf-8");
+        return raw.slice(0, 480).replace(/\s+/g, " ").trim();
+      }
+    } catch {
+      // fall back to minimal identity line
+    }
+    return "You are The Librarian directing The Library through stateless, write-first atomic room transitions.";
+  }
+
+  private persistSoulState(state: {
+    traceId: string;
+    persona: string;
+    location: string;
+    stepIndex: number;
+    lastStep: string;
+    nextNeed: string;
+  }): void {
+    try {
+      const dir = path.join(this.rootDir, ".runtime");
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = path.join(dir, `soul_state.${process.pid}.tmp`);
+      fs.writeFileSync(
+        tmp,
+        JSON.stringify({ ...state, updatedAt: new Date().toISOString() }, null, 2),
+        "utf-8"
+      );
+      fs.renameSync(tmp, path.join(dir, "soul_state.json"));
+    } catch {
+      // keep transition non-fatal if runtime dir is momentarily unavailable
+    }
+  }
+
+  // =========================================================================
+  // Pure Atomic LLM Next-Step Decider (Zero Keyword Routing)
+  // Every room transition is a fresh, stateless, single-turn LLM call.
   // =========================================================================
   private async decideNextStep(
     userQuery: string,
-    trace: WorkingTrace
-  ): Promise<{ panel: string; arg: string; reason: string; prompt: string; tokensIn: number }> {
+    trace: WorkingTrace,
+    persona: "concierge" | "librarian",
+    soulSnapshot: string,
+    nextNeed: string,
+    loopWarning?: string
+  ): Promise<{
+    panel: string;
+    arg: string;
+    reason: string;
+    prompt: string;
+    tokensIn: number;
+    modelUsed: string;
+    providerUsed: string;
+    llmAvailable: boolean;
+  }> {
     const priorStepsText = trace.steps
-      .map((s) => `- Step ${s.stepIndex} [${s.panel}]: ${s.outputSnippet.slice(0, 100)}`)
+      .slice(-6)
+      .map((s) => `- Step ${s.stepIndex} [${s.panel}](${(s.inputSnippet || "").slice(0, 40)}): ${s.outputSnippet.slice(0, 120)}`)
       .join("\n");
 
-    const factsText = trace.distilledFacts.slice(-4).map((f) => `- ${f}`).join("\n");
+    const factsText = trace.distilledFacts.slice(-6).map((f) => `- ${f}`).join("\n");
 
-    // Pre-pack ultra-concise relevant Tier 3 claims only when precision gate clears
-    const ambientPack = trace.steps.length === 0
-      ? this.memory.packContext(userQuery, {
-          tokenBudget: 95,
-          maxItems: 3,
-          threshold: 0.34,
-          includeFolios: false,
-          reinforce: false,
-        })
-      : null;
+    // Write-before-read memory recall tailored to the current transition's next need
+    const recallQuery = trace.steps.length === 0 ? userQuery : nextNeed || userQuery;
+    const recallPack = this.memory.packContext(recallQuery, {
+      tokenBudget: 160,
+      maxItems: 4,
+      threshold: 0.25,
+      includeFolios: true,
+      reinforce: false,
+    });
 
-    const ambientBlock =
-      ambientPack && !ambientPack.abstained
-        ? `High-Confidence Memory (${ambientPack.tokensUsed}t):\n${ambientPack.packedText}\n`
+    const memoryBlock =
+      recallPack && !recallPack.abstained
+        ? `Retrieved Memory (${recallPack.tokensUsed}t):\n${recallPack.packedText}\n`
         : "";
 
+    const lastRoom = trace.steps.length ? trace.steps[trace.steps.length - 1].panel : "entrance";
+
     const prompt =
-      `You are the Library Route Navigator. Select the single next atomic panel for the sequential thought stream.\n` +
-      `User Query: "${userQuery}"\n` +
-      ambientBlock +
-      (priorStepsText ? `Completed Steps:\n${priorStepsText}\n` : "") +
-      (factsText ? `Facts Recalled/Found:\n${factsText}\n` : "") +
-      `Available Atomic Panels:\n` +
-      `- memory_recall (arg: search terms for prior claims or folios)\n` +
+      `Identity (reloaded): ${soulSnapshot}\n` +
+      `Persona: ${persona} | Current Room: ${lastRoom} | Step: ${trace.steps.length + 1}\n` +
+      `User Goal: "${userQuery}"\n` +
+      `Next Need: ${nextNeed}\n` +
+      (loopWarning ? `Notice: ${loopWarning}\n` : "") +
+      memoryBlock +
+      (priorStepsText ? `Recent Steps:\n${priorStepsText}\n` : "") +
+      (factsText ? `Distilled Facts:\n${factsText}\n` : "") +
+      `Available Rooms (choose ONE):\n` +
+      `- memory_recall (arg: focused search terms for claims or folios)\n` +
       `- file_read (arg: workspace file path or directory)\n` +
-      `- web_search (arg: search keywords to query live web/encyclopedia)\n` +
-      `- web_fetch (arg: full http/https URL to extract page content)\n` +
-      `- code_sandbox (arg: JavaScript expression or snippet to evaluate)\n` +
+      `- web_search (arg: search query for web/encyclopedia lookup)\n` +
+      `- web_fetch (arg: full http/https URL to extract)\n` +
+      `- code_sandbox (arg: isolated JavaScript expression or snippet)\n` +
       `- system_status (arg: "models" | "panels" | "memory")\n` +
-      `- memory_commit (arg: "claim_key=verified fact")\n` +
-      `- synthesize_answer (arg: "ready" when sufficient facts exist to answer)\n\n` +
-      `Respond with ONLY a single valid JSON object: {"panel": "...", "arg": "...", "reason": "..."}`;
+      `- memory_commit (arg: "claim_key=verified concise fact")\n` +
+      `- synthesize_answer (arg: "ready" once you have verified evidence to answer)\n\n` +
+      `Respond ONLY with valid JSON: {"panel": "...", "arg": "...", "reason": "...", "next_need": "..."}`;
 
     const tokensIn = Math.ceil(prompt.length / 4);
+    const systemInstruction =
+      "You are The Library's atomic room navigator. Every turn is stateless. Decide the single smartest next room from the available list and return ONLY valid JSON.";
 
-    // Fast call via Free-tier Gemini 3.5 Flash-Lite or fallback
+    // 1. Prefer the user's configured Librarian model (local uncensored OpenAI-compatible / Ollama / chosen model)
+    if (persona === "librarian") {
+      try {
+        const out = await callLibrarianModel(this.store, systemInstruction, prompt);
+        if (out.text && out.provider !== "local-fallback") {
+          const jsonMatch = out.text.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[0]);
+            if (parsed && typeof parsed.panel === "string") {
+              return {
+                panel: parsed.panel.trim(),
+                arg: String(parsed.arg || ""),
+                reason: String(parsed.reason || ""),
+                prompt,
+                tokensIn,
+                modelUsed: out.model,
+                providerUsed: out.provider,
+                llmAvailable: true,
+              };
+            }
+          }
+        }
+      } catch {
+        // fall through to Gemini route if configured
+      }
+    }
+
+    // 2. Fresh stateless single-turn call via Gemini API
     try {
       const ai = getGeminiClient();
       if (ai) {
+        const model = persona === "librarian" ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
         const interaction = await ai.interactions.create({
-          model: "gemini-3.5-flash-lite",
+          model,
           input: prompt,
-          system_instruction: "You are an atomic JSON router. Return ONLY valid JSON, no markdown blocks.",
+          system_instruction: systemInstruction,
           store: false,
         });
         const text = (interaction.output_text || "").trim();
@@ -377,55 +462,37 @@ export class AtomicAdventureEngine {
           const parsed = JSON.parse(jsonMatch[0]);
           if (parsed && typeof parsed.panel === "string") {
             return {
-              panel: parsed.panel,
+              panel: parsed.panel.trim(),
               arg: String(parsed.arg || ""),
               reason: String(parsed.reason || ""),
               prompt,
               tokensIn,
+              modelUsed: model,
+              providerUsed: "google",
+              llmAvailable: true,
             };
           }
         }
       }
     } catch {
-      // ignore decider failure and fallback to heuristics
+      // fall through to honest unavailable signal
     }
 
-    // Deterministic Heuristics Fallback if no LLM key
-    if (trace.steps.length === 0) {
-      if (/https?:\/\//i.test(userQuery)) {
-        const urlMatch = userQuery.match(/https?:\/\/[^\s"'<>]+/);
-        return {
-          panel: "web_fetch",
-          arg: urlMatch ? urlMatch[0] : userQuery,
-          reason: "Query contains URL to fetch",
-          prompt,
-          tokensIn,
-        };
-      }
-      if (/model|status|gpu|heartbeat|health/i.test(userQuery)) {
-        return { panel: "system_status", arg: "models", reason: "Query mentions system status", prompt, tokensIn };
-      }
-      if (/search|lookup|google|browse|web|who is|what is/i.test(userQuery) && !/library|shelf|folio|claim/i.test(userQuery)) {
-        return {
-          panel: "web_search",
-          arg: userQuery.replace(/^(search|lookup|web|google)\s+(for\s+)?/i, "").slice(0, 80),
-          reason: "Query asks for external search",
-          prompt,
-          tokensIn,
-        };
-      }
-      if (/file|read|code|package|ts|json/i.test(userQuery)) {
-        const match = userQuery.match(/([a-zA-Z0-9_\-./]+\.[a-zA-Z0-9]+)/);
-        return { panel: "file_read", arg: match ? match[1] : "config/models.json", reason: "Query mentions file", prompt, tokensIn };
-      }
-      return { panel: "memory_recall", arg: userQuery.slice(0, 60), reason: "Check prior memory first", prompt, tokensIn };
-    }
-
-    return { panel: "synthesize_answer", arg: "ready", reason: "Ready to synthesize", prompt, tokensIn };
+    // 3. No live LLM available — do NOT fake navigation with hardcoded keyword regexes
+    return {
+      panel: "synthesize_answer",
+      arg: "no_llm",
+      reason: "No live LLM navigator is configured or reachable for atomic routing.",
+      prompt,
+      tokensIn,
+      modelUsed: "none",
+      providerUsed: "none",
+      llmAvailable: false,
+    };
   }
 
   // =========================================================================
-  // Main Request Pipeline: Single Stream of Thought Run
+  // Main Request Pipeline: Stateless Multi-Hop Atomic Loop (Write -> Recall -> Decide -> Act)
   // =========================================================================
   async runAdventure(params: {
     userQuery: string;
@@ -441,16 +508,89 @@ export class AtomicAdventureEngine {
     maxTokensPerHop: number;
   }> {
     const { userQuery, persona } = params;
-    const maxSteps = Math.min(params.maxSteps || 5, 8);
+    const requestedSteps = Number(params.maxSteps ?? 0);
+    const maxSteps = Number.isFinite(requestedSteps) && requestedSteps > 0 ? Math.floor(requestedSteps) : Infinity;
 
-    // 1. Initialize Active Working Memory Trace (Tier 1)
+    // 1. Write-First: Initialize Working Trace (Tier 1) and persist immediately
     const trace = this.memory.startTrace(userQuery, persona);
+    let lastRoom = "entrance";
+    let lastStepSummary = "Trace opened";
+    let nextNeed = `Understand and plan the first room for: ${userQuery.slice(0, 120)}`;
+    let lastSignature = "";
+    let repeatCount = 0;
+    let navUnavailable = false;
+    let activeModel = "smart-router";
+    let activeProvider = "google";
 
-    // 2. Sequential Single Stream of Thought Loop ("Choose Your Own Adventure")
+    // 2. Pure Stateless Atomic Loop — every hop reloads Soul, writes state, recalls memory, asks the LLM, acts, and records
     for (let i = 0; i < maxSteps; i++) {
-      const decision = await this.decideNextStep(userQuery, trace);
+      const soulSnapshot = this.loadSoulIdentity();
+      this.persistSoulState({
+        traceId: trace.id,
+        persona,
+        location: lastRoom,
+        stepIndex: i + 1,
+        lastStep: lastStepSummary,
+        nextNeed,
+      });
+
+      const loopWarning =
+        repeatCount >= 2
+          ? `You repeated '${lastSignature}' ${repeatCount} times with the same input. Pick a different room or choose synthesize_answer.`
+          : undefined;
+
+      const decision = await this.decideNextStep(
+        userQuery,
+        trace,
+        persona,
+        soulSnapshot,
+        nextNeed,
+        loopWarning
+      );
+      if (decision.modelUsed !== "none") {
+        activeModel = decision.modelUsed;
+        activeProvider = decision.providerUsed;
+      }
+
+      if (!decision.llmAvailable) {
+        navUnavailable = true;
+        break;
+      }
 
       if (decision.panel === "synthesize_answer" || decision.panel === "answer") {
+        this.persistSoulState({
+          traceId: trace.id,
+          persona,
+          location: "synthesis_desk",
+          stepIndex: i + 1,
+          lastStep: decision.reason || "Navigator chose synthesize_answer",
+          nextNeed: "Synthesize verified findings into the final response",
+        });
+        break;
+      }
+
+      const signature = `${decision.panel}::${decision.arg.trim()}`;
+      if (signature === lastSignature) {
+        repeatCount += 1;
+      } else {
+        lastSignature = signature;
+        repeatCount = 1;
+      }
+
+      if (repeatCount >= 3) {
+        this.memory.appendStep(trace.id, {
+          panel: decision.panel,
+          action: "loop_guard_stopped",
+          inputSnippet: decision.arg,
+          outputSnippet: "Stopped repeating identical room transition and moved to synthesis.",
+          discoveredFacts: [],
+          durationMs: 0,
+          status: "error",
+          promptInjected: decision.prompt,
+          tokensIn: decision.tokensIn,
+          tokensOut: 16,
+          totalTokens: decision.tokensIn + 16,
+        });
         break;
       }
 
@@ -461,7 +601,7 @@ export class AtomicAdventureEngine {
       const tokensOut = Math.ceil((actionResult.outputSnippet || "").length / 4);
       const step = this.memory.appendStep(trace.id, {
         panel: decision.panel,
-        action: decision.reason || "atomic_action",
+        action: decision.reason || "atomic_transition",
         inputSnippet: decision.arg,
         outputSnippet: actionResult.outputSnippet,
         discoveredFacts: actionResult.discoveredFacts,
@@ -473,64 +613,67 @@ export class AtomicAdventureEngine {
         totalTokens: decision.tokensIn + tokensOut,
       });
 
+      lastRoom = decision.panel;
+      lastStepSummary = actionResult.outputSnippet.slice(0, 140);
+      nextNeed = decision.reason
+        ? `Following ${decision.panel} (${decision.reason}), decide the next room to fulfill: ${userQuery.slice(0, 100)}`
+        : `After ${decision.panel}, decide whether more evidence is needed or synthesize.`;
+
       if (typeof params.onStep === "function") {
         try {
           params.onStep(step);
         } catch {}
       }
-
-      // Check if file read or memory recall provided sufficient answer
-      if (trace.steps.length >= 2 && actionResult.discoveredFacts.length > 0) {
-        // Continue to synthesize
-        break;
-      }
     }
 
     this.memory.setTraceStatus(trace.id, "synthesizing");
 
-    // 3. Final Answering Step (Context is Sacred: hard-budgeted verified findings!)
+    // 3. Final Answering Step (Fresh Stateless Single-Turn Synthesis grounded in recorded evidence)
     const synthPack = this.memory.packContext(userQuery, {
-      tokenBudget: 120,
-      maxItems: 4,
-      threshold: 0.3,
-      includeFolios: false,
+      tokenBudget: 180,
+      maxItems: 5,
+      threshold: 0.28,
+      includeFolios: true,
       reinforce: true,
     });
-    const uniqueFacts = Array.from(new Set(trace.distilledFacts.map((f) => f.trim()).filter(Boolean))).slice(0, 6);
+    const uniqueFacts = Array.from(new Set(trace.distilledFacts.map((f) => f.trim()).filter(Boolean)));
     const stepFindings = uniqueFacts.length
       ? uniqueFacts.map((f) => `- ${f}`).join("\n")
-      : trace.steps.map((s) => `- ${s.outputSnippet}`).join("\n") || "No external records needed.";
+      : trace.steps.map((s) => `- [${s.panel}] ${s.outputSnippet}`).join("\n") || "No room steps executed.";
 
     const verifiedBlock = [
       stepFindings,
-      !synthPack.abstained && !uniqueFacts.some((f) => f.includes("["))
-        ? `\nRelevant Verified Claims:\n${synthPack.packedText}`
+      !synthPack.abstained && synthPack.packedText
+        ? `\nRelevant Verified Memory:\n${synthPack.packedText}`
         : "",
       synthPack.conflicts.length
         ? `\nNote: ${synthPack.conflicts[0].reason} Prefer the newest verified entry.`
         : "",
     ].filter(Boolean).join("\n");
 
+    const soulFinal = this.loadSoulIdentity();
     const answeringPrompt =
+      `Identity (reloaded): ${soulFinal}\n` +
       `User: ${userQuery}\n\n` +
-      `Verified Library Findings:\n${verifiedBlock}\n\n` +
-      `Give a concise, direct, accurate response grounded strictly in these verified facts. If a conflict note is present, mention it briefly. Do not mention internal tools or JSON.`;
+      `Recorded Room Evidence (${trace.steps.length} atomic hops):\n${verifiedBlock}\n\n` +
+      `Give a direct, clear, accurate answer grounded strictly in the recorded evidence. Preserve uncertainty when facts are missing.`;
 
     let finalAnswer = "";
-    let modelUsed = "smart-router";
-    let providerUsed = "google";
+    let modelUsed = activeModel;
+    let providerUsed = activeProvider;
 
     if (persona === "librarian") {
       const out = await callLibrarianModel(
         this.store,
-        "You are The Librarian of The Library. Speak with quiet mastery, intellectual clarity, and deep memory grounding.",
+        "You are The Librarian of The Library. Speak with clarity and intellectual rigor grounded in recorded evidence.",
         answeringPrompt
       );
-      finalAnswer = out.text || "I have consolidated the relevant findings on the library desk.";
-      modelUsed = out.model;
-      providerUsed = out.provider;
+      if (out.text && out.provider !== "local-fallback") {
+        finalAnswer = out.text;
+        modelUsed = out.model;
+        providerUsed = out.provider;
+      }
     } else {
-      // Concierge
       const ai = getGeminiClient();
       if (ai) {
         try {
@@ -538,23 +681,36 @@ export class AtomicAdventureEngine {
             model: "gemini-4-hydrogen",
             input: answeringPrompt,
             system_instruction:
-              "You are the Concierge, the poised front-desk guide of The Library. You answer clearly, warmly, and directly based on verified memory findings.",
+              "You are the Concierge at the front desk of The Library. Answer clearly, warmly, and directly from the recorded evidence.",
             store: false,
           });
           finalAnswer = (interaction.output_text || "").trim();
           modelUsed = "gemini-4-hydrogen";
+          providerUsed = "google";
         } catch {
-          // fallback to smart router
+          // honest fallback below
         }
-      }
-
-      if (!finalAnswer) {
-        finalAnswer = `[Concierge] ${verifiedBlock ? `Based on the library records:\n${verifiedBlock}` : "Acknowledged at the desk."}`;
       }
     }
 
-    // 4. Complete Trace & Write-First Commit to Tier 2 (Episodic Folio)
+    if (!finalAnswer) {
+      if (navUnavailable) {
+        finalAnswer =
+          "No live LLM navigator is configured or reachable right now, so I did not simulate routing with keyword rules. Connect GEMINI_API_KEY or a local OpenAI-compatible model endpoint to enable intelligent atomic room transitions.";
+      } else {
+        finalAnswer = verifiedBlock
+          ? `Recorded findings (${trace.steps.length} hops):\n${verifiedBlock}`
+          : "No model response was returned for this run.";
+      }
+    }
+
+    // 4. Write-First Commit to Tier 2 (Episodic Folio) & process into durable memory
     const completedTrace = this.memory.finishTrace(trace.id, finalAnswer, modelUsed);
+    try {
+      this.memory.consolidateIdleMemories({ force: true });
+    } catch {
+      // consolidation failure never blocks returning the recorded answer
+    }
 
     this.store.recordActivity(
       persona,
@@ -562,7 +718,7 @@ export class AtomicAdventureEngine {
       { userQuery, steps: completedTrace.steps.length },
       { finalAnswer: finalAnswer.slice(0, 180), model: modelUsed },
       Date.now() - new Date(completedTrace.startedAt).getTime(),
-      "success"
+      navUnavailable ? "error" : "success"
     );
 
     const stepTotals = completedTrace.steps.map((s) => s.totalTokens || 0);
