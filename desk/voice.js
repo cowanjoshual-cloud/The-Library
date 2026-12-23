@@ -16,7 +16,7 @@ function say(text) {
     if(!chunk.trim())continue
     chain=chain.then(async()=>{
       if(!mic||muted||id!==generation)return
-      const response=await fetch('/api/jarvis/speech',{method:'POST',headers:{'Content-Type':'application/json'},
+      const response=await fetch('/api/concierge/speech',{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({text:chunk})})
       if(!response.ok) throw Error('Voice playback unavailable')
       const blob=await response.blob()
@@ -57,7 +57,7 @@ async function toggleVoice(){
     const source=audioCtx.createMediaStreamSource(stream)
     const node=new AudioWorkletNode(audioCtx,'microphone')
     const wsProto=location.protocol==='https:'?'wss://':'ws://'
-    socket=new WebSocket(wsProto+location.host+'/api/jarvis/listen')
+    socket=new WebSocket(wsProto+location.host+'/api/concierge/listen')
     socket.onmessage=e=>{
       const data=JSON.parse(e.data)
       if(data.ready) {

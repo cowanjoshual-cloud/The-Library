@@ -301,7 +301,7 @@ async function continueActiveRun() {
 async function loadSeparatedHistories() {
   try {
     const [jRes, lRes, mRes, cRes, sRes] = await Promise.all([
-      fetch("/api/jarvis/chat").then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/concierge/chat").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/librarian/chat").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/models").then((r) => (r.ok ? r.json() : [])),
       fetch("/api/council").then((r) => (r.ok ? r.json() : null)),
@@ -840,7 +840,7 @@ async function refreshRoom() {
   if (polling) return;
   polling = true;
   try {
-    const res = await fetch("/api/jarvis/status");
+    const res = await fetch("/api/concierge/status");
     if (!res.ok) throw new Error("status failed");
     const state = await res.json();
     if (Array.isArray(state.jobs)) jobs = state.jobs.filter((j) => typeof j?.id === "string");
