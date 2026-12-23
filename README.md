@@ -1,22 +1,24 @@
 # The Library
 
-This repository contains the whole project. Start with the [infrastructure map](INFRASTRUCTURE.md) or [model guide](MODEL_GUIDE.md).
+This repository contains the whole project with one shared front desk (`desk/hub.html`) and unified Concierge + Librarian API contract (`/api/concierge/*`, `/api/memory/adventure`, `/api/network/info`). Start with the [infrastructure map](INFRASTRUCTURE.md) or [model guide](MODEL_GUIDE.md).
 
 | Component | Entry point |
 |---|---|
-| Desktop and host | [Launcher](run_library.sh) and [service](deploy/the-library.service) |
-| Jarvis and the Librarian | [Runtime](library_runtime/) and [panels](library_parts/) |
+| Shared Desk UI | [Front Desk](desk/hub.html) (served at `/` and `/hub` by both `gui.py` and `server.ts`) |
+| Desktop and host (Python) | [Launcher](run_library.sh) and [service](deploy/the-library.service) |
+| Web preview (Node.js) | [Server](server.ts) (`npm run dev`) |
+| Concierge and the Librarian | [Runtime](library_runtime/) and [panels](library_parts/) |
 | Memory | [Architecture](MEMORY_ARCHITECTURE.md) and [evaluations](evals/) |
 | Android and private room | [Mesh setup](mesh/README.md) and [app](mesh/app/) |
 | Peer agents | [Bridge guide](mesh/public/assets/aistudio/README_2dab3089.md) |
 
 Use main for all components. Run Python checks from the repository root. Run Android and Firestore commands inside mesh. Installed services and local data stay on their respective machines.
 
-Jarvis handles quick conversation, speech and progress. The Librarian directs real work, reviews evidence, retries or cross-checks results, and files the outcome. An idle worker draws new work from memory, research and retrieval experiments.
+The Concierge handles quick conversation, speech and progress. The Librarian directs real work, reviews evidence, retries or cross-checks results, and files the outcome. An idle worker draws new work from memory, research and retrieval experiments.
 
-Read [the infrastructure map](INFRASTRUCTURE.md) before editing. Start the desktop with ./run_library.sh. The main entry for a new deployment is gui:app. Use one Uvicorn worker. For a portable setup install fastapi, uvicorn, websockets and optionally vosk. Desktop speech also requires a local Vosk model; report playback uses the made Kokoro voice via audio.cpp (Piper Ryan fallback if unavailable). Choose a provider using LIBRARY_OPENAI_COMPATIBLE_BASE_URL and LIBRARY_LIBRARIAN_MODEL. Jarvis uses Gemini 4 Live through websockets >= 14 with the GEMINI_API_KEY of a Google free-tier project. Set LIBRARY_PROVIDER_ENV to your private provider file. Keep credentials in a local service environment outside the source tree.
+Read [the infrastructure map](INFRASTRUCTURE.md) before editing. Start the desktop with ./run_library.sh. The main entry for a new deployment is gui:app. Use one Uvicorn worker. For a portable setup install fastapi, uvicorn, websockets and optionally vosk. Desktop speech also requires a local Vosk model; report playback uses the made Kokoro voice via audio.cpp (Piper Ryan fallback if unavailable). Choose a provider using LIBRARY_OPENAI_COMPATIBLE_BASE_URL and LIBRARY_LIBRARIAN_MODEL. The Concierge uses Gemini 4 Live through websockets >= 14 with the GEMINI_API_KEY of a Google free-tier project. Set LIBRARY_PROVIDER_ENV to your private provider file. Keep credentials in a local service environment outside the source tree.
 
-The CLI and underlying compatibility router remain available for existing integrations. The Jarvis desktop uses the reviewed workflow.
+The CLI and underlying compatibility router remain available for existing integrations. The Concierge desktop uses the reviewed workflow.
 
 ## 🎛️ Built-in Core Functional Panels
 

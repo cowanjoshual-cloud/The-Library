@@ -1,4 +1,4 @@
-"""Jarvis answers directly unless the user explicitly assigns Librarian work."""
+"""Concierge answers directly unless the user explicitly assigns Librarian work."""
 import json
 import os
 import re
@@ -36,7 +36,7 @@ def request_mode(text, force):
 
 def direct_reply(prompt, emit):
     # Do not play a model's old routing response before checking its transcript.
-    for suffix in ("", "\nAnswer directly as Jarvis. No handoff has been requested."):
+    for suffix in ("", "\nAnswer directly as the Concierge. No handoff has been requested."):
         audio = []
         answer = chat(prompt + suffix, audio.append if emit else None).strip()
         if answer and answer.upper().strip(" .!") != "WORK" and not DEFLECTION.search(answer):
@@ -1247,7 +1247,7 @@ def _jarvis_system():
     """System prompt for Jarvis's direct tool lane: same tools as the
     Librarian minus the right to alter the Library or its code."""
     from .clock import now_line
-    base = ("You are Jarvis, the Library concierge — the voice of The Library. "
+    base = ("You are the Concierge, the front-desk voice of The Library. "
             "You speak directly with Operator and you have real tools (search, "
             "files, shell, Studio sessions, panels). Call them directly — the "
             "Library runs them and returns the real result inside this same "
@@ -1334,7 +1334,7 @@ def _persist_turn(owner, question, answer, folio_id=None):
     records = [
         {"role": "user", "sender": None, "text": question[:TURN_TEXT_CAP], "ts": ts},
         {"role": "assistant",
-         "sender": "Jarvis" if owner == "jarvis" else "Librarian",
+         "sender": "Concierge" if owner == "jarvis" else "Librarian",
          "text": answer[:TURN_TEXT_CAP], "folio_id": folio_id, "ts": ts},
     ]
     try:
@@ -1363,7 +1363,7 @@ def load_chat_history():
             if rec.get("role") == "user":
                 lines.append("User: " + text)
             else:
-                sender = rec.get("sender") or ("Jarvis" if owner == "jarvis" else "Librarian")
+                sender = rec.get("sender") or ("Concierge" if owner == "jarvis" else "Librarian")
                 lines.append(f"{sender}: " + text)
         if lines:
             with LOCK:
@@ -1751,8 +1751,8 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             s = str(item)
             if s.startswith("User: "):
                 messages.append({"role": "user", "content": s[6:]})
-            elif s.startswith("Jarvis: "):
-                messages.append({"role": "assistant", "content": s[8:]})
+            elif s.startswith("Concierge: ") or s.startswith("Jarvis: "):
+                messages.append({"role": "assistant", "content": s.split(": ", 1)[1]})
         messages.append({"role": "user", "content": text})
         answer = ""
         rounds = 0
@@ -1879,14 +1879,14 @@ def respond(desk, text, owner="jarvis", key=None, force=False, emit=None, direct
             # Google Live / local model unreachable: honest fallback.
             _note_model_error(desk, "jarvis tool lane degraded")
             answer = _grounded_fallback(desk, text, collected)
-        HISTORY[owner].extend(("User: " + text[:TURN_TEXT_CAP], "Jarvis: " + answer[:TURN_TEXT_CAP]))
+        HISTORY[owner].extend(("User: " + text[:TURN_TEXT_CAP], "Concierge: " + answer[:TURN_TEXT_CAP]))
         folio_id = _remember(desk, owner, text, answer)
         _persist_turn(owner, text, answer, folio_id=folio_id)
     if tools_run:
-        explanation = ("Jarvis answered directly after running: "
+        explanation = ("Concierge answered directly after running: "
                        + ", ".join(tools_run) + ".")
     else:
-        explanation = "Jarvis answered on the conversation lane (no tool dispatched)."
+        explanation = "Concierge answered on the conversation lane (no tool dispatched)."
     return {"final_answer": answer,
             "folio_id": folio_id,
             "panel_trace": [_trace("jarvis", "chat", explanation,

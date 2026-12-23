@@ -107,8 +107,9 @@ def create(lib):
         # from an already-open tab must NOT unlock autonomous idle work.
         path = request.url.path
         if request.method == "POST" and (
-                path in ("/api/jarvis", "/api/chat",
-                         "/api/jarvis/chat", "/api/librarian/chat",
+                path in ("/api/concierge", "/api/jarvis", "/api/chat",
+                         "/api/concierge/chat", "/api/jarvis/chat",
+                         "/api/librarian/chat", "/api/memory/adventure",
                          "/api/council/message")
                 or path.endswith("/run")
                 or path.startswith("/api/letters")):
@@ -120,6 +121,7 @@ def create(lib):
                     pass
         return await call_next(request)
 
+    @app.post("/api/concierge")
     @app.post("/api/jarvis")
     def message(data: dict):
         text = str(data.get("input") or "").strip()
@@ -133,6 +135,7 @@ def create(lib):
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 503)
 
+    @app.get("/api/concierge/models")
     @app.get("/api/jarvis/models")
     def catalog():
         return lib.catalog.snapshot()
@@ -162,6 +165,7 @@ def create(lib):
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 500)
 
+    @app.get("/api/concierge/chat")
     @app.get("/api/jarvis/chat")
     def jarvis_chat_get():
         from . import concierge
@@ -171,6 +175,7 @@ def create(lib):
             "pendingVerifications": desk.verification.summary().get("items", []),
         }
 
+    @app.post("/api/concierge/chat")
     @app.post("/api/jarvis/chat")
     def jarvis_chat_post(data: dict):
         text = str(data.get("input") or "").strip()
@@ -260,21 +265,26 @@ def create(lib):
 
         return StreamingResponse(gen(), media_type="text/event-stream")
 
+    @app.post("/api/concierge/models")
     @app.post("/api/jarvis/models")
     def refresh():
         from .audits import refresh
         return refresh(desk)
 
+    @app.post("/api/concierge/idle")
     @app.post("/api/jarvis/idle")
     def idle(data: dict):
         desk.pause(bool(data["paused"]))
         return {"paused": desk.pause_file.exists()}
 
+    @app.get("/api/concierge/status")
     @app.get("/api/jarvis/status")
     def status():
         jobs = desk.jobs()
         return {"phase": desk.phase, "provider": desk.provider, "running": desk.running, "mesh": desk.mesh,
-                "open_access": lib.gateway.open_access, "jarvis": assigned("jarvis"),
+                "open_access": lib.gateway.open_access,
+                "concierge": assigned("jarvis"),
+                "jarvis": assigned("jarvis"),
                 "google": google_live.LAST, "librarian": assigned("librarian"),
                 "worker": bool(desk.thread and desk.thread.is_alive()),
                 "idle": desk.interval > 0 and not desk.pause_file.exists(),
@@ -396,6 +406,52 @@ def create(lib):
         if tiers is None:
             return JSONResponse({"error": "tiered memory not wired"}, status_code=502)
         return {"query": q, "perspective": perspective, "results": tiers.recall(q, perspective=perspective, k=k)}
+
+    # -------- Unified Hub endpoints (shared with server.ts / desk/hub.js) ----
+
+    @app.post("/api/memory/adventure")
+    def memory_adventure(data: dict):
+        text = str(data.get("query") or data.get("input") or "").strip()
+        if not text:
+            return JSONResponse({"error": "query required"}, 400)
+        persona = str(data.get("persona") or "concierge").strip().lower()
+        try:
+            if persona == "librarian":
+                out = respond(desk, text, owner="librarian", direct=True)
+            else:
+                out = respond(desk, text, force=False)
+            trace_steps = []
+            for idx, step in enumerate(out.get("panel_trace") or [], start=1):
+                if isinstance(step, dict):
+                    trace_steps.append({
+                        "stepIndex": idx,
+                        "panel": step.get("panel") or step.get("origin") or "step",
+                        "action": step.get("action") or step.get("explanation") or step.get("functioning") or "",
+                    })
+            return {
+                **out,
+                "trace": {"steps": trace_steps},
+                "avgTokensPerHop": None,
+            }
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, 503)
+
+    @app.get("/api/network/info")
+    def network_info():
+        import shutil
+        import subprocess
+        cli_ok = shutil.which("tailscale") is not None
+        is_ts = False
+        if cli_ok:
+            try:
+                proc = subprocess.run(
+                    ["tailscale", "status", "--json"],
+                    capture_output=True, text=True, timeout=2.5, check=False,
+                )
+                is_ts = proc.returncode == 0
+            except Exception:
+                is_ts = False
+        return {"isTailscale": is_ts, "cliAvailable": cli_ok}
 
     # -------- A4: the verification loop — submitted work awaits a verdict ----
 

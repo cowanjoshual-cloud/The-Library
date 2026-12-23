@@ -37,7 +37,7 @@ LOCK = threading.RLock()
 _DUPLICATE_RATIO = 0.90
 
 JARVIS_SYSTEM = (
-    "You are Jarvis, the Library's concierge at the front desk. You are in a "
+    "You are the Concierge at the Library's front desk. You are in a "
     "council room where the user, the Librarian, and other agents are present "
     "and speak at once. Be concise, warm, and useful. Speak to the room, not "
     "only the user. You do not run tools in this room — say what you would do "
@@ -94,7 +94,7 @@ def _persist(messages: List[Dict[str, Any]]) -> None:
 # --------------------------------------------------------------------------
 
 DEFAULT_MEMBERS = [
-    {"id": "jarvis", "name": "Jarvis", "type": "native"},
+    {"id": "jarvis", "name": "Concierge", "type": "native"},
     {"id": "librarian", "name": "The Librarian", "type": "native"},
 ]
 

@@ -72,20 +72,34 @@ def _page(name):
     assets and cached HTML)."""
     text = (Path(BASE) / "desk" / name).read_text(encoding="utf-8")
     desk = Path(BASE) / "desk"
-    for asset in ("hall.css", "hall.js", "scene.css", "scene.js", "reading-room.css",
+    import re
+    for asset in ("hub.css", "hub.js", "hall.css", "hall.js", "scene.css", "scene.js", "reading-room.css",
                   "reading-room.js", "index.css", "index.js", "base.css", "status.css"):
         f = desk / asset
         if f.exists() and f"/{asset}" in text:
-            text = text.replace(f"/{asset}" , f"/{asset}?v={int(f.stat().st_mtime)}")
+            text = re.sub(
+                rf"/{re.escape(asset)}(?:\?v=[^\"'\s>]*)?",
+                f"/{asset}?v={int(f.stat().st_mtime)}",
+                text,
+            )
     return HTMLResponse(text, headers=_NO_STORE)
 
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    """The Library opens at the light hall (static picture, CSS transitions,
-    parchment folios). The Three.js living hall is retired from the default
-    route because it drags on laptops; desk/world.html remains in the tree
-    as a reference asset."""
+    """Serve the unified calm single-column front desk shared with server.ts."""
+    return _page("hub.html")
+
+
+@app.get("/hub", response_class=HTMLResponse)
+def hub():
+    """Unified front desk route."""
+    return _page("hub.html")
+
+
+@app.get("/hall", response_class=HTMLResponse)
+def hall():
+    """The Library light hall view."""
     return _page("hall.html")
 
 
@@ -97,7 +111,7 @@ def classic():
 
 @app.get("/reading-room", response_class=HTMLResponse)
 def reading_room():
-    """The reading room: letters, Jarvis and the Librarian in one room."""
+    """The reading room: letters, Concierge and the Librarian in one room."""
     return _page("reading-room.html")
 
 
