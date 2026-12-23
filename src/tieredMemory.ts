@@ -27,7 +27,7 @@ export interface WorkingStep {
 
 export interface WorkingTrace {
   id: string;
-  persona: "concierge" | "librarian";
+  persona: "concierge" | "librarian" | "council";
   userQuery: string;
   startedAt: string;
   completedAt?: string;
@@ -218,7 +218,7 @@ export class TieredMemorySystem {
   // =========================================================================
   // Tier 1: Active Working Memory (Scratchpad for Single Stream of Thought)
   // =========================================================================
-  startTrace(userQuery: string, persona: "concierge" | "librarian" = "concierge"): WorkingTrace {
+  startTrace(userQuery: string, persona: "concierge" | "librarian" | "council" = "concierge"): WorkingTrace {
     const id = `trace_${Date.now()}_${randomUUID().slice(0, 6)}`;
     const trace: WorkingTrace = {
       id,

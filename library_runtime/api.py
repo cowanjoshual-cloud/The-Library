@@ -669,6 +669,74 @@ def create(lib):
             return JSONResponse(result, 502)
         return result
 
+    @app.post("/api/letters/archive")
+    def letters_archive(data: dict):
+        from .letters import archive as archive_letters
+        raw_ids = data.get("letter_ids") or ([data.get("letter_id")] if data.get("letter_id") else []) or ([data.get("id")] if data.get("id") else [])
+        ids = [str(i) for i in (raw_ids if isinstance(raw_ids, list) else [raw_ids]) if i]
+        if not ids:
+            return JSONResponse({"error": "letter_id or letter_ids required"}, 400)
+        return archive_letters(ids=ids)
+
+    @app.post("/api/letters/restore")
+    def letters_restore(data: dict):
+        from .letters import restore as restore_letters
+        raw_ids = data.get("letter_ids") or ([data.get("letter_id")] if data.get("letter_id") else []) or ([data.get("id")] if data.get("id") else [])
+        ids = [str(i) for i in (raw_ids if isinstance(raw_ids, list) else [raw_ids]) if i]
+        if not ids:
+            return JSONResponse({"error": "letter_id or letter_ids required"}, 400)
+        return restore_letters(ids=ids)
+
+    @app.get("/api/journal/atlas")
+    def journal_atlas():
+        from . import setup as setup_mod
+        from .letters import all_letters as _all_letters
+        setup_snap = setup_mod.status_payload()
+        letters_all = _all_letters()
+        sessions = ms_engine.list_sessions(20)
+        soul_state = None
+        try:
+            sp = ROOT / ".runtime" / "soul_state.json"
+            if sp.exists():
+                soul_state = json.loads(sp.read_text(encoding="utf-8"))
+        except Exception:
+            soul_state = None
+
+        mem_nodes = []
+        memory = getattr(lib, "memory", None)
+        tiers = getattr(memory, "tiers", None)
+        if tiers is not None and hasattr(tiers, "recall"):
+            try:
+                mem_nodes = tiers.recall("", perspective="library", k=24) or []
+            except Exception:
+                mem_nodes = []
+
+        return {
+            "memory": {
+                "semantic": mem_nodes if isinstance(mem_nodes, list) else [],
+                "episodic": [],
+                "working": [],
+            },
+            "router": None,
+            "providers": {
+                "geminiConfigured": setup_snap.get("geminiConfigured", False),
+                "customModelUrl": setup_snap.get("customModelUrl", ""),
+                "librarianModel": setup_snap.get("librarianModel", ""),
+                "keyStatus": setup_snap.get("keyStatus", {}),
+                "discoveredModels": setup_snap.get("discoveredModels", []),
+            },
+            "sessions": sessions,
+            "folios": [],
+            "letters": {
+                "total": len(letters_all),
+                "unread": sum(1 for l in letters_all if l.get("status") == "unread"),
+                "inbox": sum(1 for l in letters_all if l.get("status") != "archived"),
+                "archived": sum(1 for l in letters_all if l.get("status") == "archived"),
+            },
+            "soulState": soul_state,
+            "recentActivities": [],
+        }
+
     return app
 
 

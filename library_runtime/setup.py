@@ -14,7 +14,19 @@ from typing import Any, Dict, List
 
 from .credentials import secret
 
-KEY_NAMES = ("custom_token", "openrouter", "groq", "cerebras", "mistral", "nous")
+KEY_NAMES = (
+    "custom_token",
+    "nvidia",
+    "openrouter",
+    "groq",
+    "cerebras",
+    "mistral",
+    "deepseek",
+    "huggingface",
+    "together",
+    "sambanova",
+    "nous",
+)
 
 
 def _root() -> Path:

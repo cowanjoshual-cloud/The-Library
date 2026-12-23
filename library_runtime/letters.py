@@ -280,6 +280,32 @@ def archive(ids: Optional[List[str]] = None, all_stale: bool = False) -> Dict[st
     return {"archived": sorted(set(archived)), "count": len(set(archived))}
 
 
+def restore(ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Restore archived letter(s) and their thread back to the Inbox.
+
+    Letters are never deleted; restore only flips status from archived to read.
+    """
+    if not ids:
+        return {"restored": [], "count": 0}
+    by_id = {letter["id"]: letter for letter in all_letters()}
+    expanded = set(ids)
+    threads = {by_id[i].get("thread_id") for i in ids if i in by_id}
+    threads.discard(None)
+    if threads:
+        for letter in by_id.values():
+            if letter.get("thread_id") in threads and letter.get("status") == "archived":
+                expanded.add(letter["id"])
+    restored: List[str] = []
+    for letter_id in sorted(expanded):
+        letter = by_id.get(letter_id)
+        if letter is None or letter.get("status") != "archived":
+            continue
+        letter["status"] = "read"
+        save(letter)
+        restored.append(letter_id)
+    return {"restored": restored, "count": len(restored)}
+
+
 def summary() -> Dict[str, Any]:
     """Cheap read for the desk status poll: badge counts + latest letter."""
     letters = all_letters()

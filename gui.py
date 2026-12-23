@@ -87,8 +87,8 @@ def _page(name):
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    """Serve The Library's original light hall as the default root."""
-    return _page("hall.html")
+    """Serve The Library's streamlined Reading Room as the default root."""
+    return _page("reading-room.html")
 
 
 @app.get("/hub", response_class=HTMLResponse)

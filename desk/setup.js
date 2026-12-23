@@ -1,8 +1,23 @@
-/* Shared First-Run Welcome & Served-LLM Setup Wizard */
+/* Shared Simultaneous Multi-Provider Setup Dialog */
 (function () {
   const DEFAULT_LIBRARIAN_MODEL = "gemini-4-hydrogen";
+
+  const PROVIDER_DEFS = [
+    { key: "nvidia", name: "NVIDIA NIM", tier: "Free developer credits", endpoint: "integrate.api.nvidia.com/v1", placeholder: "nvapi-..." },
+    { key: "openrouter", name: "OpenRouter", tier: "Free :free model pool", endpoint: "openrouter.ai/api/v1", placeholder: "sk-or-..." },
+    { key: "groq", name: "Groq", tier: "Fast free tier", endpoint: "api.groq.com/openai/v1", placeholder: "gsk_..." },
+    { key: "cerebras", name: "Cerebras", tier: "High-speed free tier", endpoint: "api.cerebras.ai/v1", placeholder: "csk-..." },
+    { key: "mistral", name: "Mistral", tier: "Free experiment tier", endpoint: "api.mistral.ai/v1", placeholder: "API key" },
+    { key: "deepseek", name: "DeepSeek", tier: "Low-cost open weights", endpoint: "api.deepseek.com/v1", placeholder: "sk-..." },
+    { key: "huggingface", name: "Hugging Face", tier: "Inference router quota", endpoint: "router.huggingface.co/v1", placeholder: "hf_..." },
+    { key: "together", name: "Together AI", tier: "Free starter models", endpoint: "api.together.xyz/v1", placeholder: "API key" },
+    { key: "sambanova", name: "SambaNova", tier: "Free developer tier", endpoint: "api.sambanova.ai/v1", placeholder: "API key" },
+    { key: "nous", name: "Nous Portal", tier: "Hermes uncensored models", endpoint: "inference-api.nousresearch.com/v1", placeholder: "API key" },
+  ];
+
+  const ALL_KEY_NAMES = ["custom_token", ...PROVIDER_DEFS.map((p) => p.key)];
+
   const STATE = {
-    step: 1,
     status: null,
     discoveredModels: [],
     endpoints: [],
@@ -20,7 +35,7 @@
     if (!document.querySelector('link[href*="/desk/setup.css"]')) {
       const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.href = "/desk/setup.css";
+      link.href = "/desk/setup.css?v=2";
       document.head.appendChild(link);
     }
   }
@@ -34,108 +49,114 @@
     wrap.setAttribute("role", "dialog");
     wrap.setAttribute("aria-modal", "true");
     wrap.setAttribute("aria-labelledby", "libSetupTitle");
+
+    const providerCardsHtml = PROVIDER_DEFS.map(
+      (p) => `
+      <div class="lib-provider-row" data-provider="${esc(p.key)}">
+        <div class="lib-provider-top">
+          <div>
+            <div class="lib-provider-name">${esc(p.name)}</div>
+            <div class="lib-provider-meta">${esc(p.tier)} · ${esc(p.endpoint)}</div>
+          </div>
+          <span class="lib-provider-state" id="provState_${esc(p.key)}">Not configured</span>
+        </div>
+        <input id="key_${esc(p.key)}" class="lib-setup-input" type="password" autocomplete="off" placeholder="${esc(p.placeholder)}"/>
+      </div>`
+    ).join("");
+
     wrap.innerHTML = `
       <div class="lib-setup-modal">
         <div class="lib-setup-head">
           <div>
-            <div class="lib-setup-eyebrow">THE LIBRARY · FIRST-RUN SETUP</div>
-            <h2 id="libSetupTitle">Welcome to The Library</h2>
+            <div class="lib-setup-eyebrow">Connections &amp; Models</div>
+            <h2 id="libSetupTitle">Setup</h2>
           </div>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <span id="libSetupStepLabel" class="lib-setup-step-meta">Step 1 of 2</span>
-            <button id="libSetupCloseX" type="button" class="lib-setup-btn secondary compact" hidden>Close</button>
-          </div>
+          <button id="libSetupCloseX" type="button" class="lib-setup-btn secondary compact">Close</button>
         </div>
 
         <div class="lib-setup-body">
-          <!-- Step 1: Operator Name -->
-          <div id="libSetupStep1">
-            <p class="lib-setup-lead">
-              Before opening the stacks, tell the Concierge and The Librarian what to call you. Then select your Librarian model and configure your assistant preferences.
-            </p>
-            <div class="lib-setup-card" style="margin-top:14px;">
+          <div class="lib-setup-card">
+            <div class="lib-setup-grid2">
               <label class="lib-setup-label">
-                <span>YOUR NAME</span>
-                <input id="setupUserName" class="lib-setup-input" type="text" placeholder="Your name (e.g. Operator)" autocomplete="name"/>
+                <span>Your name</span>
+                <input id="setupUserName" class="lib-setup-input" type="text" placeholder="Operator" autocomplete="name"/>
+              </label>
+              <label class="lib-setup-label">
+                <span>Librarian primary model</span>
+                <select id="setupLibrarianSelect" class="lib-setup-select"></select>
               </label>
             </div>
+            <label class="lib-setup-label">
+              <span>Custom model ID override (optional)</span>
+              <input id="setupLibrarianModel" class="lib-setup-input" type="text" placeholder="e.g. nvidia:meta/llama-3.3-70b-instruct or local model id"/>
+            </label>
           </div>
 
-          <!-- Step 2: Librarian Model & Concierge Router Selection -->
-          <div id="libSetupStep2" hidden>
-            <div class="lib-setup-card">
-              <div class="lib-setup-card-head">
-                <div>
-                  <div class="lib-setup-card-title">THE LIBRARIAN · WORKROOM & CODE VERIFIER</div>
-                  <div class="lib-setup-card-sub">Choose your dedicated Librarian model for deep synthesis and code verification.</div>
-                </div>
+          <div class="lib-setup-card">
+            <div class="lib-setup-card-head">
+              <div>
+                <div class="lib-setup-card-title">Google Gemini &amp; Smart Router</div>
+                <div class="lib-setup-card-sub">Concierge uses Google free-tier models. Keys live only in server environment variables.</div>
               </div>
-              <div class="lib-setup-grid2">
-                <label class="lib-setup-label">
-                  <span>PICK LIBRARIAN MODEL</span>
-                  <select id="setupLibrarianSelect" class="lib-setup-select"></select>
-                </label>
-                <label class="lib-setup-label">
-                  <span>CUSTOM / OVERRIDE MODEL ID</span>
-                  <input id="setupLibrarianModel" class="lib-setup-input" type="text" placeholder="e.g. gemini-4-hydrogen or custom-model"/>
-                </label>
-              </div>
+              <span id="setupGeminiState" class="lib-provider-state">Checking…</span>
             </div>
-
-            <div class="lib-setup-card">
-              <div class="lib-setup-card-head">
-                <div>
-                  <div class="lib-setup-card-title">CONCIERGE · GOOGLE FREE-TIER SMART ROUTER</div>
-                  <div class="lib-setup-card-sub">Rotates across Google free models by difficulty and RPM/RPD quota.</div>
-                </div>
-                <span id="setupGeminiState" class="lib-setup-card-sub">Checking server environment…</span>
-              </div>
-              <div id="setupRouterModels" style="display:flex;flex-direction:column;gap:8px;"></div>
-            </div>
-
-            <details class="lib-setup-card lib-setup-details">
-              <summary>Optional Custom Endpoint &amp; Provider Keys (stored server-side only)</summary>
-              <div class="lib-setup-grid2" style="margin-top:10px;">
-                <label class="lib-setup-label">
-                  <span>CUSTOM OPENAI-COMPATIBLE URL</span>
-                  <input id="setupCustomUrl" class="lib-setup-input" type="text" placeholder="http://127.0.0.1:8000/v1"/>
-                </label>
-                <label class="lib-setup-label">
-                  <span>CUSTOM API BEARER TOKEN</span>
-                  <input id="key_custom_token" class="lib-setup-input" type="password" autocomplete="off" placeholder="Optional token"/>
-                </label>
-                <label class="lib-setup-label">
-                  <span>OPENROUTER API KEY</span>
-                  <input id="key_openrouter" class="lib-setup-input" type="password" autocomplete="off" placeholder="sk-or-..."/>
-                </label>
-                <label class="lib-setup-label">
-                  <span>GROQ API KEY</span>
-                  <input id="key_groq" class="lib-setup-input" type="password" autocomplete="off" placeholder="gsk_..."/>
-                </label>
-                <label class="lib-setup-label">
-                  <span>CEREBRAS API KEY</span>
-                  <input id="key_cerebras" class="lib-setup-input" type="password" autocomplete="off" placeholder="csk-..."/>
-                </label>
-                <label class="lib-setup-label">
-                  <span>MISTRAL API KEY</span>
-                  <input id="key_mistral" class="lib-setup-input" type="password" autocomplete="off" placeholder="Optional"/>
-                </label>
-                <label class="lib-setup-label">
-                  <span>NOUS / HERMES API KEY</span>
-                  <input id="key_nous" class="lib-setup-input" type="password" autocomplete="off" placeholder="Optional"/>
-                </label>
-              </div>
-            </details>
-
-            <p id="setupErrorMsg" class="lib-setup-err" hidden></p>
+            <div id="setupRouterModels" style="display:flex;flex-direction:column;gap:8px;"></div>
           </div>
+
+          <div class="lib-setup-card">
+            <div class="lib-setup-card-head">
+              <div>
+                <div class="lib-setup-card-title">Local &amp; Self-Hosted Endpoint</div>
+                <div class="lib-setup-card-sub">Connect Ollama, llama.cpp, vLLM, or any OpenAI-compatible LAN endpoint for The Librarian.</div>
+              </div>
+              <button id="setupScanBtn" type="button" class="lib-setup-btn secondary compact">Scan all connections</button>
+            </div>
+            <div class="lib-setup-grid2">
+              <label class="lib-setup-label">
+                <span>OpenAI-compatible base URL</span>
+                <input id="setupCustomUrl" class="lib-setup-input" type="text" placeholder="http://127.0.0.1:8000/v1"/>
+              </label>
+              <label class="lib-setup-label">
+                <span>Ollama URL</span>
+                <input id="setupOllamaUrl" class="lib-setup-input" type="text" placeholder="http://127.0.0.1:11434"/>
+              </label>
+            </div>
+            <label class="lib-setup-label">
+              <span>Optional local bearer token</span>
+              <input id="key_custom_token" class="lib-setup-input" type="password" autocomplete="off" placeholder="Leave blank if not required"/>
+            </label>
+            <div id="setupEndpointsBar" class="lib-setup-endpoints"></div>
+          </div>
+
+          <div class="lib-setup-card">
+            <div class="lib-setup-card-head">
+              <div>
+                <div class="lib-setup-card-title">Cloud &amp; Free-Tier Providers (Simultaneous)</div>
+                <div class="lib-setup-card-sub">Connect as many providers as you want at once. Keys are stored server-side and never sent back to the browser.</div>
+              </div>
+              <span id="setupActiveCount" class="lib-setup-card-sub">0 connected</span>
+            </div>
+            <div class="lib-provider-grid">
+              ${providerCardsHtml}
+            </div>
+          </div>
+
+          <div class="lib-setup-card" id="setupDiscoveredWrap">
+            <div class="lib-setup-card-head">
+              <div class="lib-setup-card-title">Available Models Across Connections</div>
+              <span id="setupScanSummary" class="lib-setup-card-sub"></span>
+            </div>
+            <div id="setupDiscoveredList" class="lib-setup-list"></div>
+          </div>
+
+          <p id="setupErrorMsg" class="lib-setup-err" hidden></p>
         </div>
 
         <div class="lib-setup-foot">
-          <button id="setupBackBtn" type="button" class="lib-setup-btn secondary" hidden>← Back</button>
+          <span class="lib-setup-card-sub">All configured providers remain active simultaneously.</span>
           <div class="lib-setup-foot-right">
-            <button id="setupNextBtn" type="button" class="lib-setup-btn">Continue →</button>
-            <button id="setupFinishBtn" type="button" class="lib-setup-btn" hidden>Finish & Enter Library</button>
+            <button id="setupCloseBtn" type="button" class="lib-setup-btn secondary">Cancel</button>
+            <button id="setupFinishBtn" type="button" class="lib-setup-btn">Save Connections</button>
           </div>
         </div>
       </div>
@@ -144,53 +165,67 @@
     STATE.mounted = true;
 
     wrap.querySelector("#libSetupCloseX").onclick = () => close();
-    wrap.querySelector("#setupBackBtn").onclick = () => showStep(1);
-    wrap.querySelector("#setupNextBtn").onclick = () => {
-      showStep(2);
-      runDiscovery();
-    };
-    const scanBtn = wrap.querySelector("#setupScanBtn");
-    if (scanBtn) scanBtn.onclick = () => runDiscovery();
+    wrap.querySelector("#setupCloseBtn").onclick = () => close();
+    wrap.querySelector("#setupScanBtn").onclick = () => runDiscovery();
     wrap.querySelector("#setupFinishBtn").onclick = () => submitSetup();
     wrap.querySelector("#setupLibrarianSelect").onchange = (e) => {
       if (e.target.value) wrap.querySelector("#setupLibrarianModel").value = e.target.value;
       renderDiscoveredModels();
     };
-    wrap.querySelector("#setupUserName").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        showStep(2);
-        runDiscovery();
-      }
+    wrap.addEventListener("click", (e) => {
+      if (e.target === wrap) close();
     });
-  }
-
-  function showStep(n) {
-    STATE.step = n;
-    const s1 = document.getElementById("libSetupStep1");
-    const s2 = document.getElementById("libSetupStep2");
-    const back = document.getElementById("setupBackBtn");
-    const next = document.getElementById("setupNextBtn");
-    const fin = document.getElementById("setupFinishBtn");
-    const lbl = document.getElementById("libSetupStepLabel");
-    if (s1) s1.hidden = n !== 1;
-    if (s2) s2.hidden = n !== 2;
-    if (back) back.hidden = n !== 2;
-    if (next) next.hidden = n !== 1;
-    if (fin) fin.hidden = n !== 2;
-    if (lbl) lbl.textContent = `Step ${n} of 2`;
-    if (n === 1) {
-      setTimeout(() => document.getElementById("setupUserName")?.focus(), 40);
-    }
   }
 
   function collectKeys() {
     const keys = {};
-    for (const k of ["custom_token", "openrouter", "groq", "cerebras", "mistral", "nous"]) {
+    for (const k of ALL_KEY_NAMES) {
       const el = document.getElementById("key_" + k);
       if (el && el.value.trim()) keys[k] = el.value.trim();
     }
     return keys;
+  }
+
+  function applyStatusToUi(status) {
+    STATE.status = status;
+    const nameEl = document.getElementById("setupUserName");
+    if (nameEl && !nameEl.value && status.userName) nameEl.value = status.userName;
+    const customUrlEl = document.getElementById("setupCustomUrl");
+    if (customUrlEl && !customUrlEl.value && status.customModelUrl) customUrlEl.value = status.customModelUrl;
+    const ollamaEl = document.getElementById("setupOllamaUrl");
+    if (ollamaEl && !ollamaEl.value && status.ollamaUrl) ollamaEl.value = status.ollamaUrl;
+    const libEl = document.getElementById("setupLibrarianModel");
+    if (libEl && status.librarianModel) libEl.value = status.librarianModel;
+
+    const gemEl = document.getElementById("setupGeminiState");
+    if (gemEl) {
+      gemEl.textContent = status.geminiConfigured ? "Configured" : "Key not set in env";
+      gemEl.dataset.ready = status.geminiConfigured ? "yes" : "no";
+    }
+
+    let count = status.geminiConfigured ? 1 : 0;
+    const ks = status.keyStatus || {};
+    for (const p of PROVIDER_DEFS) {
+      const isSet = Boolean(ks[p.key]);
+      if (isSet) count += 1;
+      const badge = document.getElementById("provState_" + p.key);
+      if (badge) {
+        badge.textContent = isSet ? "Configured" : "Not configured";
+        badge.dataset.ready = isSet ? "yes" : "no";
+      }
+      const inp = document.getElementById("key_" + p.key);
+      if (inp && isSet && !inp.value) {
+        inp.placeholder = "Stored on server (enter new key to replace)";
+      }
+    }
+    if (status.customModelUrl) count += 1;
+    const cntEl = document.getElementById("setupActiveCount");
+    if (cntEl) cntEl.textContent = `${count} active connection${count === 1 ? "" : "s"}`;
+
+    STATE.discoveredModels = Array.isArray(status.discoveredModels) ? status.discoveredModels : STATE.discoveredModels;
+    renderRouterModels(status.router);
+    populateLibrarianSelect();
+    renderDiscoveredModels();
   }
 
   function renderRouterModels(routerSnap) {
@@ -207,9 +242,9 @@
       <div class="lib-setup-check-row">
         <label>
           <input type="checkbox" class="setup-router-chk" value="${esc(m.id)}" ${m.enabled !== false ? "checked" : ""}/>
-          <span><strong>${esc(m.label || m.id)}</strong> (${esc(m.id)})</span>
+          <span><strong>${esc(m.label || m.id)}</strong> <small style="color:#bcae92">(${esc(m.id)})</small></span>
         </label>
-        <span class="lib-setup-card-sub">${esc((m.tiers || []).join("/"))} · ${m.rpmLimit} RPM · ${m.rpdLimit} RPD</span>
+        <span class="lib-setup-card-sub">${esc((m.tiers || []).join(" / "))} · ${m.rpmLimit} RPM · ${m.rpdLimit} RPD</span>
       </div>`
       )
       .join("");
@@ -227,7 +262,7 @@
       seen.add(id);
       opts.push({ id, label });
     };
-    addOpt(DEFAULT_LIBRARIAN_MODEL, `Gemini 4 Hydrogen (Default)`);
+    addOpt(DEFAULT_LIBRARIAN_MODEL, "Gemini 4 Hydrogen (Default)");
     addOpt("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite");
     addOpt("gemini-4-live", "Gemini 4 Live");
     for (const m of STATE.discoveredModels) {
@@ -243,6 +278,7 @@
   function renderDiscoveredModels() {
     const epBar = document.getElementById("setupEndpointsBar");
     const list = document.getElementById("setupDiscoveredList");
+    const sum = document.getElementById("setupScanSummary");
     const activeModel = (document.getElementById("setupLibrarianModel")?.value || "").trim();
 
     if (epBar) {
@@ -250,22 +286,23 @@
         ? STATE.endpoints
             .map(
               (ep) =>
-                `<span>${esc(ep.name)}: <strong>${ep.reachable ? "Reachable" : "Offline"}</strong> (${ep.count ?? 0} model${(ep.count ?? 0) === 1 ? "" : "s"})</span>`
+                `<span>${esc(ep.name || ep.url)}: <strong>${ep.reachable ? "Reachable" : "Offline"}</strong></span>`
             )
             .join(" · ")
-        : "<span>Ready to scan local and cloud endpoints.</span>";
+        : "<span>Click Scan all connections to verify endpoints and populate available models.</span>";
     }
+    if (sum) sum.textContent = `${STATE.discoveredModels.length} model${STATE.discoveredModels.length === 1 ? "" : "s"}`;
 
     if (!list) return;
     if (!STATE.discoveredModels.length) {
-      list.innerHTML = `<div class="lib-setup-model-row"><span class="lib-setup-model-meta">No served models discovered yet. Click Scan Served LLMs or enter a custom model ID below.</span></div>`;
+      list.innerHTML = `<div class="lib-setup-model-row"><span class="lib-setup-model-meta">No discovered models yet. Add provider keys or a local URL, then scan.</span></div>`;
       return;
     }
 
     list.innerHTML = STATE.discoveredModels
       .map((m) => {
         const isSel = m.id === activeModel;
-        const statusText = m.status === "reachable" ? "Served / Ready" : m.status === "offline" ? "Offline (Configured)" : "Configured";
+        const statusText = m.status === "reachable" ? "Ready" : m.status === "offline" ? "Offline" : "Configured";
         return `
         <div class="lib-setup-model-row ${isSel ? "selected" : ""}">
           <div class="lib-setup-model-info">
@@ -296,81 +333,40 @@
     if (STATE.scanning) return;
     STATE.scanning = true;
     const scanBtn = document.getElementById("setupScanBtn");
-    const sum = document.getElementById("setupScanSummary");
     const errEl = document.getElementById("setupErrorMsg");
-    if (errEl) errEl.hidden = true;
     if (scanBtn) {
       scanBtn.disabled = true;
       scanBtn.textContent = "Scanning…";
     }
-    if (sum) sum.textContent = "Scanning local and cloud endpoints and Google Gemini free router…";
+    if (errEl) errEl.hidden = true;
     try {
-      const customUrl = document.getElementById("setupCustomUrl")?.value.trim();
-      const r = await fetch("/api/setup/discover", {
+      const resp = await fetch("/api/setup/discover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          customModelUrl: customUrl || undefined,
+          customModelUrl: (document.getElementById("setupCustomUrl")?.value || "").trim(),
+          ollamaUrl: (document.getElementById("setupOllamaUrl")?.value || "").trim(),
           keys: collectKeys(),
         }),
       });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || "Discovery failed");
-      STATE.discoveredModels = d.models || [];
-      STATE.endpoints = d.endpoints || [];
-      if (d.status) applyStatusToForm(d.status, false);
-      const reachableCount = STATE.endpoints.filter((e) => e.reachable).length;
-      if (sum) sum.textContent = `${STATE.discoveredModels.length} models listed across ${reachableCount} reachable endpoint(s).`;
-      populateLibrarianSelect();
-      renderDiscoveredModels();
-    } catch (e) {
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Discovery failed");
+      STATE.endpoints = data.endpoints || [];
+      STATE.discoveredModels = data.models || [];
+      if (data.status) applyStatusToUi(data.status);
+      else renderDiscoveredModels();
+    } catch (err) {
       if (errEl) {
+        errEl.textContent = err.message || "Could not scan connections.";
         errEl.hidden = false;
-        errEl.textContent = e.message || "Scan failed.";
       }
-      if (sum) sum.textContent = "Scan completed with warnings.";
     } finally {
       STATE.scanning = false;
       if (scanBtn) {
         scanBtn.disabled = false;
-        scanBtn.textContent = "Scan Served LLMs";
+        scanBtn.textContent = "Scan all connections";
       }
     }
-  }
-
-  function applyStatusToForm(st, overwriteInputs = true) {
-    STATE.status = st;
-    if (!st) return;
-    if (overwriteInputs) {
-      const u = document.getElementById("setupUserName");
-      const lm = document.getElementById("setupLibrarianModel");
-      const cu = document.getElementById("setupCustomUrl");
-      const fb = document.getElementById("setupLibFallback");
-      if (u && st.userName) u.value = st.userName;
-      if (lm) lm.value = st.librarianModel || DEFAULT_LIBRARIAN_MODEL;
-      if (cu) cu.value = st.customModelUrl || "";
-      if (fb) fb.checked = st.librarianFallbackGemini !== false;
-    }
-    const gemEl = document.getElementById("setupGeminiState");
-    if (gemEl) {
-      gemEl.textContent = st.geminiConfigured
-        ? "Google Gemini key configured on server"
-        : "Server Gemini key not set (deterministic local router active)";
-    }
-    if (st.keyStatus) {
-      for (const [k, isSet] of Object.entries(st.keyStatus)) {
-        const el = document.getElementById("key_" + k);
-        if (el && isSet) el.placeholder = "Configured on server (leave blank to keep)";
-      }
-    }
-    if (Array.isArray(st.discoveredModels) && st.discoveredModels.length && !STATE.discoveredModels.length) {
-      STATE.discoveredModels = st.discoveredModels;
-    }
-    renderRouterModels(st.router);
-    populateLibrarianSelect();
-    renderDiscoveredModels();
-    const closeX = document.getElementById("libSetupCloseX");
-    if (closeX) closeX.hidden = !st.setupCompleted;
   }
 
   async function submitSetup() {
@@ -378,95 +374,71 @@
     STATE.saving = true;
     const fin = document.getElementById("setupFinishBtn");
     const errEl = document.getElementById("setupErrorMsg");
-    if (errEl) errEl.hidden = true;
     if (fin) {
       fin.disabled = true;
       fin.textContent = "Saving…";
     }
+    if (errEl) errEl.hidden = true;
     try {
-      const userName = document.getElementById("setupUserName")?.value.trim() || "Operator";
-      const librarianModel = document.getElementById("setupLibrarianModel")?.value.trim() || DEFAULT_LIBRARIAN_MODEL;
-      const customModelUrl = document.getElementById("setupCustomUrl")?.value.trim() || "";
-      const librarianFallbackGemini = Boolean(document.getElementById("setupLibFallback")?.checked);
-      const enabledRouterModels = Array.from(document.querySelectorAll(".setup-router-chk"))
-        .filter((c) => c.checked)
-        .map((c) => c.value);
-
-      const r = await fetch("/api/setup/complete", {
+      const enabledRouterModels = Array.from(document.querySelectorAll(".setup-router-chk:checked")).map((c) => c.value);
+      const resp = await fetch("/api/setup/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userName,
-          librarianModel,
-          customModelUrl,
-          librarianFallbackGemini,
+          userName: (document.getElementById("setupUserName")?.value || "").trim(),
+          customModelUrl: (document.getElementById("setupCustomUrl")?.value || "").trim(),
+          ollamaUrl: (document.getElementById("setupOllamaUrl")?.value || "").trim(),
+          librarianModel: (document.getElementById("setupLibrarianModel")?.value || "").trim(),
           enabledRouterModels,
           keys: collectKeys(),
         }),
       });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || "Could not complete setup");
-      STATE.status = d.status;
-      close();
-      for (const cb of STATE.onCompleteCallbacks) {
-        try { cb(d.status); } catch {}
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Save failed");
+      if (data.status) applyStatusToUi(data.status);
+      // Clear plaintext inputs after saving server-side
+      for (const k of ALL_KEY_NAMES) {
+        const el = document.getElementById("key_" + k);
+        if (el) el.value = "";
       }
-    } catch (e) {
+      close();
+      STATE.onCompleteCallbacks.forEach((fn) => {
+        try { fn(data.status); } catch (_) {}
+      });
+    } catch (err) {
       if (errEl) {
+        errEl.textContent = err.message || "Could not save connections.";
         errEl.hidden = false;
-        errEl.textContent = e.message || "Failed to save setup.";
       }
     } finally {
       STATE.saving = false;
       if (fin) {
         fin.disabled = false;
-        fin.textContent = "Finish & Enter Library";
+        fin.textContent = "Save Connections";
       }
     }
   }
 
-  function open(step = 1) {
+  async function open() {
     ensureDom();
-    if (STATE.status) applyStatusToForm(STATE.status, true);
-    showStep(step);
-    if (step === 2) runDiscovery();
-    const bd = document.getElementById("libSetupBackdrop");
-    if (bd) bd.classList.add("on");
+    const wrap = document.getElementById("libSetupBackdrop");
+    wrap.classList.add("on");
+    try {
+      const res = await fetch("/api/setup/status");
+      if (res.ok) applyStatusToUi(await res.json());
+    } catch (_) {}
   }
 
   function close() {
-    const bd = document.getElementById("libSetupBackdrop");
-    if (bd) bd.classList.remove("on");
+    const wrap = document.getElementById("libSetupBackdrop");
+    if (wrap) wrap.classList.remove("on");
   }
 
-  async function init(options = {}) {
-    ensureDom();
-    if (typeof options.onComplete === "function") {
-      STATE.onCompleteCallbacks.push(options.onComplete);
+  function init(opts = {}) {
+    if (typeof opts.onComplete === "function") {
+      STATE.onCompleteCallbacks.push(opts.onComplete);
     }
-    try {
-      const r = await fetch("/api/setup/status");
-      if (r.ok) {
-        const st = await r.json();
-        applyStatusToForm(st, true);
-        if (!st.setupCompleted && options.autoOpen !== false) {
-          open(1);
-        }
-        return st;
-      }
-    } catch {
-      // ignore offline
-    }
-    return null;
   }
 
-  window.LibrarySetup = {
-    init,
-    open,
-    close,
-    getStatus: () => STATE.status,
-    onComplete: (cb) => {
-      if (typeof cb === "function") STATE.onCompleteCallbacks.push(cb);
-    },
-  };
+  window.LibrarySetup = { init, open, close };
 })();

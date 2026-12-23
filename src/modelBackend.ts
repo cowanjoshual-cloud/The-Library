@@ -141,6 +141,14 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     tier: string;
   }> = [
     {
+      keyName: "nvidia",
+      provider: "nvidia",
+      endpoint: "https://integrate.api.nvidia.com/v1",
+      defaultModel: "nvidia:meta/llama-3.3-70b-instruct",
+      label: "NVIDIA NIM",
+      tier: "Free Developer Credits",
+    },
+    {
       keyName: "openrouter",
       provider: "openrouter",
       endpoint: "https://openrouter.ai/api/v1",
@@ -171,6 +179,38 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
       defaultModel: "mistral:mistral-small-latest",
       label: "Mistral API",
       tier: "Remote Free Tier",
+    },
+    {
+      keyName: "deepseek",
+      provider: "deepseek",
+      endpoint: "https://api.deepseek.com/v1",
+      defaultModel: "deepseek:deepseek-chat",
+      label: "DeepSeek API",
+      tier: "Remote API",
+    },
+    {
+      keyName: "huggingface",
+      provider: "huggingface",
+      endpoint: "https://router.huggingface.co/v1",
+      defaultModel: "huggingface:meta-llama/Llama-3.3-70B-Instruct",
+      label: "Hugging Face Router",
+      tier: "Free Tier Quota",
+    },
+    {
+      keyName: "together",
+      provider: "together",
+      endpoint: "https://api.together.xyz/v1",
+      defaultModel: "together:meta-llama/Llama-3.3-70B-Instruct-Turbo-Free",
+      label: "Together AI",
+      tier: "Free / Starter Tier",
+    },
+    {
+      keyName: "sambanova",
+      provider: "sambanova",
+      endpoint: "https://api.sambanova.ai/v1",
+      defaultModel: "sambanova:Meta-Llama-3.3-70B-Instruct",
+      label: "SambaNova Cloud",
+      tier: "Free Developer Tier",
     },
     {
       keyName: "nous",
@@ -286,10 +326,15 @@ export async function callLibrarianModel(
   // Provider-prefixed routes
   const providerEndpoints: Record<string, { url: string; key: string }> = {
     "ollama:": { url: `${store.ollamaUrl.replace(/\/+$/, "")}/v1`, key: "ollama" },
+    "nvidia:": { url: "https://integrate.api.nvidia.com/v1", key: store.providerKeys.nvidia || "" },
     "openrouter:": { url: "https://openrouter.ai/api/v1", key: store.providerKeys.openrouter || "" },
     "groq:": { url: "https://api.groq.com/openai/v1", key: store.providerKeys.groq || "" },
     "cerebras:": { url: "https://api.cerebras.ai/v1", key: store.providerKeys.cerebras || "" },
     "mistral:": { url: "https://api.mistral.ai/v1", key: store.providerKeys.mistral || "" },
+    "deepseek:": { url: "https://api.deepseek.com/v1", key: store.providerKeys.deepseek || "" },
+    "huggingface:": { url: "https://router.huggingface.co/v1", key: store.providerKeys.huggingface || "" },
+    "together:": { url: "https://api.together.xyz/v1", key: store.providerKeys.together || "" },
+    "sambanova:": { url: "https://api.sambanova.ai/v1", key: store.providerKeys.sambanova || "" },
     "nous:": { url: "https://inference-api.nousresearch.com/v1", key: store.providerKeys.nous || "" },
   };
 

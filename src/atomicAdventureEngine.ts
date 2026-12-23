@@ -34,6 +34,17 @@ export class AtomicAdventureEngine {
     trace: WorkingTrace
   ): Promise<AtomicActionResult> {
     const cleanArg = String(arg || "").trim();
+    const isLibrarian = trace.persona === "librarian";
+
+    // Strict role separation: only The Librarian may modify files, memory ledger, or execute code
+    if (!isLibrarian && (panel === "file_write" || panel === "memory_commit" || panel === "code_sandbox")) {
+      const msg = `Concierge is read-only for computer and memory mutations. Route "${panel}" to The Librarian.`;
+      return {
+        outputSnippet: msg,
+        discoveredFacts: [],
+        status: "error",
+      };
+    }
 
     switch (panel) {
       case "memory_recall": {
@@ -106,6 +117,39 @@ export class AtomicAdventureEngine {
         const snap = this.memory.getSnapshot();
         const fact = `Memory status: ${snap.tier3ClaimsCount} active claims, ${snap.tier2FoliosCount} folios recorded.`;
         return { outputSnippet: fact, discoveredFacts: [fact], status: "success" };
+      }
+
+      case "file_write": {
+        // Librarian-only live hot-reloadable edit with automatic backup snapshot
+        const sep = cleanArg.indexOf("::");
+        const altSep = sep >= 0 ? sep : cleanArg.indexOf("\n");
+        if (altSep < 0) {
+          return {
+            outputSnippet: 'file_write expects "relative/path::file content"',
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
+        const rawPath = cleanArg.slice(0, altSep).trim();
+        const body = cleanArg.slice(sep >= 0 ? sep + 2 : altSep + 1);
+        if (!rawPath) {
+          return { outputSnippet: "Missing target path for file_write", discoveredFacts: [], status: "error" };
+        }
+        try {
+          const written = this.store.safeWorkspaceWrite(rawPath, body);
+          const fact = `Librarian updated ${written.path} (${written.bytesWritten} bytes, created=${written.created}${written.backupId ? `, backup=${written.backupId}` : ""}).`;
+          return {
+            outputSnippet: fact,
+            discoveredFacts: [fact],
+            status: "success",
+          };
+        } catch (err) {
+          return {
+            outputSnippet: `file_write failed: ${(err as Error).message}`,
+            discoveredFacts: [],
+            status: "error",
+          };
+        }
       }
 
       case "memory_commit": {
@@ -394,9 +438,30 @@ export class AtomicAdventureEngine {
 
     const lastRoom = trace.steps.length ? trace.steps[trace.steps.length - 1].panel : "entrance";
 
+    const roomsList =
+      persona === "librarian"
+        ? `- memory_recall (arg: focused search terms for claims, folios, or past traces)\n` +
+          `- file_read (arg: workspace file path or directory)\n` +
+          `- file_write (arg: "relative/path::complete file content" — automatic backup created)\n` +
+          `- web_search (arg: search query for web/encyclopedia lookup)\n` +
+          `- web_fetch (arg: full http/https URL to extract)\n` +
+          `- code_sandbox (arg: isolated JavaScript expression or snippet)\n` +
+          `- system_status (arg: "models" | "panels" | "memory")\n` +
+          `- memory_commit (arg: "claim_key=verified concise fact")\n` +
+          `- synthesize_answer (arg: "ready" once you have verified evidence to answer)\n\n`
+        : `- memory_recall (arg: focused search terms for claims, folios, or past traces)\n` +
+          `- file_read (arg: workspace file path or directory — READ-ONLY)\n` +
+          `- web_search (arg: search query for web/encyclopedia lookup)\n` +
+          `- web_fetch (arg: full http/https URL to extract)\n` +
+          `- system_status (arg: "models" | "panels" | "memory")\n` +
+          `- synthesize_answer (arg: "ready" once you have verified evidence to answer)\n\n`;
+
     const prompt =
       `Identity (reloaded): ${soulSnapshot}\n` +
       `Persona: ${persona} | Current Room: ${lastRoom} | Step: ${trace.steps.length + 1}\n` +
+      (persona === "librarian"
+        ? `Root Function: Maintain and evolve The Library. You alone may modify files and commit durable claims.\n`
+        : `Role Boundary: Quick chats, read-only files/architecture explanations, web search & extract. Never modify computer files — hand mutations to The Librarian.\n`) +
       `User Goal: "${userQuery}"\n` +
       `Next Need: ${nextNeed}\n` +
       (loopWarning ? `Notice: ${loopWarning}\n` : "") +
@@ -404,19 +469,14 @@ export class AtomicAdventureEngine {
       (priorStepsText ? `Recent Steps:\n${priorStepsText}\n` : "") +
       (factsText ? `Distilled Facts:\n${factsText}\n` : "") +
       `Available Rooms (choose ONE):\n` +
-      `- memory_recall (arg: focused search terms for claims or folios)\n` +
-      `- file_read (arg: workspace file path or directory)\n` +
-      `- web_search (arg: search query for web/encyclopedia lookup)\n` +
-      `- web_fetch (arg: full http/https URL to extract)\n` +
-      `- code_sandbox (arg: isolated JavaScript expression or snippet)\n` +
-      `- system_status (arg: "models" | "panels" | "memory")\n` +
-      `- memory_commit (arg: "claim_key=verified concise fact")\n` +
-      `- synthesize_answer (arg: "ready" once you have verified evidence to answer)\n\n` +
+      roomsList +
       `Respond ONLY with valid JSON: {"panel": "...", "arg": "...", "reason": "...", "next_need": "..."}`;
 
     const tokensIn = Math.ceil(prompt.length / 4);
     const systemInstruction =
-      "You are The Library's atomic room navigator. Every turn is stateless. Decide the single smartest next room from the available list and return ONLY valid JSON.";
+      persona === "librarian"
+        ? "You are The Librarian — root function: maintain and evolve The Library with full memory continuity and live file authority. Every turn is stateless. Choose the smartest next room and return ONLY valid JSON."
+        : "You are Concierge — quick chats, read-only file/code explanation, web search and extract. Never mutate files or memory directly. Every turn is stateless. Choose the smartest next room and return ONLY valid JSON.";
 
     // 1. Prefer the user's configured Librarian model (local uncensored OpenAI-compatible / Ollama / chosen model)
     if (persona === "librarian") {
