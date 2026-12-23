@@ -38,6 +38,75 @@ body {
   overflow-x: hidden;
 }
 
+/* Custom Chunky Brass-Themed Scrollbars (theme-aware) */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: auto;
+    scrollbar-color: #b8942d #121620;
+    scrollbar-color: color-mix(in srgb, var(--gold) 70%, var(--bg-subtle)) var(--bg-card);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 20px;
+  height: 18px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0d1018;
+  background: color-mix(in srgb, var(--bg) 82%, #000000 18%);
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #9a7d25;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--gold) 52%, var(--bg-subtle)),
+    color-mix(in srgb, var(--gold) 76%, var(--bg-subtle)),
+    color-mix(in srgb, var(--gold) 52%, var(--bg-subtle))
+  );
+  border: 1px solid rgba(255, 232, 160, 0.25);
+  border-radius: 8px;
+  min-height: 48px;
+  min-width: 48px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #d4af37;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--gold) 78%, var(--bg-subtle)),
+    color-mix(in srgb, var(--gold) 96%, #ffffff 4%),
+    color-mix(in srgb, var(--gold) 78%, var(--bg-subtle))
+  );
+  border-color: rgba(255, 240, 190, 0.55);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: #e6c24f;
+  background: var(--gold);
+  border-color: #fff3c4;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--bg);
+}
+
+/* Quick Chips Row: wrap cleanly instead of showing a cramped horizontal bar */
+#quickChips {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  row-gap: 6px;
+}
+
 /* Header */
 .hub-header {
   background: rgba(18, 22, 32, 0.85);

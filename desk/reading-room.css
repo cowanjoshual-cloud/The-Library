@@ -219,7 +219,6 @@ a { color: inherit; }
   display: flex;
   flex-direction: column;
   gap: 12px;
-  scrollbar-color: #745f42 transparent;
   padding: 17px clamp(15px, 3vw, 25px);
   background: radial-gradient(ellipse at 50% 32%, #50634a20, transparent 65%);
 }
