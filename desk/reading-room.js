@@ -1740,6 +1740,19 @@ document.querySelectorAll("[data-mode]").forEach((btn) => {
   btn.onclick = () => setMode(btn.dataset.mode, true);
 });
 
+document.querySelectorAll(".chip-btn").forEach((chip) => {
+  chip.onclick = () => {
+    const prompt = chip.getAttribute("data-prompt");
+    if (prompt && $("inp")) {
+      $("inp").value = prompt;
+      if (prompt.toLowerCase().includes("librarian:") || prompt.toLowerCase().includes("optimize")) {
+        setMode("work", true);
+      }
+      $("composer").requestSubmit();
+    }
+  };
+});
+
 $("composer").onsubmit = (e) => {
   e.preventDefault();
   const text = $("inp").value.trim();

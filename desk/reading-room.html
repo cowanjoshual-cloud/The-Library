@@ -228,8 +228,14 @@
         </div>
 
         <form class="composer" id="composer">
+          <div class="quick-chips" style="display:flex;gap:6px;padding:6px 12px 2px;flex-wrap:wrap;">
+            <button type="button" class="chip-btn" data-prompt="Summarize my unread Gmail messages">Gmail Summary</button>
+            <button type="button" class="chip-btn" data-prompt="Check my Google Calendar events for today">Calendar Check</button>
+            <button type="button" class="chip-btn" data-prompt="Search Google Drive for recent files">Search Drive</button>
+            <button type="button" class="chip-btn" data-prompt="Librarian: inspect and optimize knowledge graph">Optimize Graph</button>
+          </div>
           <label class="sr-only" for="inp" id="inputLabel">Message Concierge</label>
-          <textarea id="inp" rows="2" placeholder="Message Concierge…" required></textarea>
+          <textarea id="inp" rows="2" placeholder="Message Concierge or click quick actions above…" required></textarea>
           <div class="compose-row">
             <div class="voice-controls">
               <button class="ghost-btn" id="listen" type="button" aria-pressed="false">
