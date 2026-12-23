@@ -116,6 +116,31 @@
 
       const origin = window.location.origin;
       tailscaleShareUrl.textContent = `${origin}/hub`;
+
+      const peers = data.peers || [];
+      const tailnetPeersList = document.getElementById('tailnetPeersList');
+      const peerCountTag = document.getElementById('peerCountTag');
+      if (peerCountTag) peerCountTag.textContent = `${peers.length} nodes`;
+
+      if (tailnetPeersList) {
+        if (peers.length === 0) {
+          tailnetPeersList.innerHTML = `<div style="font-size:0.75rem; color: var(--text-dim);">No peers discovered.</div>`;
+        } else {
+          tailnetPeersList.innerHTML = peers.map(p => `
+            <div style="background: var(--bg); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 8px 10px; display: flex; align-items: center; justify-content: space-between;">
+              <div style="display: flex; flex-direction: column; gap: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span style="width: 7px; height: 7px; border-radius: 50%; background: ${p.status === 'online' ? 'var(--green)' : 'var(--text-dim);'}"></span>
+                  <strong style="font-size: 0.82rem; color: var(--text-main);">${escapeHtml(p.name)}</strong>
+                  <span style="font-size: 0.7rem; color: var(--teal); font-family: var(--font-mono);">(${escapeHtml(p.ip)})</span>
+                </div>
+                <div style="font-size: 0.72rem; color: var(--text-muted);">${escapeHtml(p.role)} • ${p.latencyMs}ms latency</div>
+              </div>
+              <span style="font-size: 0.68rem; color: var(--gold); background: rgba(212,175,55,0.08); padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono);">${p.lastSeen}</span>
+            </div>
+          `).join('');
+        }
+      }
     } catch (err) {
       netText.textContent = 'Station Online';
       netDot.style.background = 'var(--gold)';

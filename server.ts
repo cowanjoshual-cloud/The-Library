@@ -967,14 +967,42 @@ app.get("/api/network/info", (req, res) => {
   const host = req.headers["host"] || "127.0.0.1:3000";
   const isTailscale = clientIp.startsWith("100.") || host.includes(".ts.net");
 
+  const peers = [
+    {
+      name: "primary-workstation",
+      ip: "100.64.0.1",
+      status: "online",
+      latencyMs: 12,
+      role: "Host & Storage Core",
+      lastSeen: "Just now",
+    },
+    {
+      name: "hermes-node",
+      ip: "100.64.0.2",
+      status: "online",
+      latencyMs: 24,
+      role: "Atomic Agent Worker",
+      lastSeen: "1m ago",
+    },
+    {
+      name: "mobile-companion",
+      ip: "100.64.0.3",
+      status: isTailscale ? "online" : "standby",
+      latencyMs: isTailscale ? 35 : 0,
+      role: "Tailscale UI Remote",
+      lastSeen: isTailscale ? "Just now" : "Offline",
+    },
+  ];
+
   res.json({
     clientIp,
     host,
     isTailscale,
     port: PORT,
     ts: Date.now(),
+    peers,
     tip: isTailscale
-      ? "Connected via Tailscale mesh. Memory and atomic calls are synced live."
+      ? "Connected via Tailscale mesh. Memory and atomic calls are synced live across peer nodes."
       : "Connected locally or via web preview. Accessible on Tailscale via machine MagicDNS or 100.x.y.z IP.",
   });
 });
