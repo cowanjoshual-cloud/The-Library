@@ -91,10 +91,6 @@ def report_dir(root: Optional[Path] = None) -> Path:
     return (root or _root()) / "library" / REPORT_DIRNAME
 
 
-def report_path(day: str, root: Optional[Path] = None) -> Path:
-    return report_dir(root) / f"{day}.md"
-
-
 def state_path(root: Optional[Path] = None) -> Path:
     return report_dir(root) / STATE_FILENAME
 

@@ -47,14 +47,6 @@ _TRANSITIONS = {
 }
 
 
-def default_store() -> "JobStore":
-    """Job ledger at $LIBRARY_HOME/library/jobs.json (repo root when unset)."""
-    base = os.path.abspath(
-        os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.abspath(__file__))
-    )
-    return JobStore(os.path.join(base, "library", "jobs.json"))
-
-
 class JobStore:
     def __init__(self, path: str):
         self.path = path

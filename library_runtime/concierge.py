@@ -473,81 +473,6 @@ def _find_files(q: str, max_hits: int = 25, max_depth: int = 5) -> str:
     return _clip(f"find_files '{q}':\n" + "\n".join(lines[:max_hits]), 1400)
 
 
-def _tool_from(name, arg):
-    args = {}
-    if isinstance(arg, dict):
-        args = arg
-    elif isinstance(arg, str):
-        s = arg.strip()
-        if s.startswith("{"):
-            try:
-                args = json.loads(s)
-            except Exception:
-                args = {}
-        elif s:
-            key = {"shell": "command", "read_file": "path", "list_dir": "path",
-                   "library_search": "q"}.get(name)
-            if key:
-                args = {key: s}
-    return {"name": name, "args": args}
-
-
-def _parse_tool_call(text):
-    """Lenient parse: 'TOOL: name {json}' anywhere in a line, JSON with a
-    tool/function key (nested braces included), or the model's leaked
-    'function=name' tool markup."""
-    if not text:
-        return None
-    for line in text.splitlines():
-        m = re.search(r"\bTOOL:\s*([a-z_]+)\s*(.*)", line, re.I)
-        if m:
-            return _tool_from(m.group(1).lower(), m.group(2))
-    # brace-matched JSON blocks containing a tool/function key
-    i = text.find("{")
-    while i != -1:
-        depth = 0
-        for j in range(i, len(text)):
-            if text[j] == "{":
-                depth += 1
-            elif text[j] == "}":
-                depth -= 1
-                if depth == 0:
-                    chunk = text[i:j + 1]
-                    if '"tool"' in chunk or '"function"' in chunk:
-                        try:
-                            d = json.loads(chunk)
-                            if isinstance(d, dict):
-                                name = str(d.get("tool") or d.get("function") or "").lower()
-                                if name:
-                                    return _tool_from(name, d.get("args") or d.get("arguments") or {})
-                        except Exception:
-                            pass
-                    break
-        i = text.find("{", i + 1)
-    m = re.search(r"function\s*=\s*([a-z_]+)", text, re.I)
-    if m:
-        return _tool_from(m.group(1).lower(), "")
-    return None
-
-
-_PROMISE_RE = re.compile(
-    r"\b(i(?:'|wi)?ll|let me|i(?:'| a)m going to|i need to|i should|i(?:'| a)m about to)\b[^.!?]{0,80}"
-    r"\b(check|look|read|scan|find|pull|run|inspect|see|report|review|verify)\b", re.I)
-
-
-def _is_promise(text):
-    """True when it narrates future work instead of doing it now.
-
-    Observed 2026-12-19: asked for the local_studio sessions it answered "I'll read
-    those three Studio logs … and report back what's there" — with no TOOL line
-    and nothing after it, so the turn ended on a promise and Operator got chatter.
-    """
-    if not text:
-        return False
-    tail = text.strip().splitlines()[-1] if text.strip() else ""
-    return bool(_PROMISE_RE.search(tail)) or bool(_PROMISE_RE.search(text[-220:]))
-
-
 def _studio_sessions(limit=8, query=""):
     """Read local model studio's own session memory straight out of studio.db.
 
@@ -966,15 +891,6 @@ def _grounded_fallback(desk, text, collected=None):
     return _clip("\n".join(lines), 3200)
 
 
-def _strip_tool_calls(text):
-    """Strip raw 'TOOL: ...' markup so it never shows as its spoken answer."""
-    if not text:
-        return text
-    kept = [ln for ln in text.splitlines()
-            if not re.search(r"\bTOOL:", ln, re.I)]
-    return "\n".join(kept).strip()
-
-
 def _librarian_system():
     from pathlib import Path
     from .clock import now_line
@@ -1089,23 +1005,6 @@ _JARVIS_READONLY_FILES = ("EVOLUTION.md", "LIBRARIAN_SOUL.md", "LIBRARIAN_SELF_G
                           "INFRASTRUCTURE.md", "README.md", "HANDOFF.md",
                           "main.py", "gui.py", "gateway.py", "librarian.py",
                           "memory.py", "memory_ledger.py", "soul.py", "server.ts")
-
-
-def _jarvis_guard_path(rel):
-    """Path check for Jarvis file tools: resolves like _guard_path but refuses
-    paths inside the Library root or home-rooted Library/code files."""
-    full = _guard_path(rel)
-    if full is None:
-        return None
-    root = os.path.realpath(_library_root())
-    try:
-        inside = os.path.normcase(os.path.commonpath([root, full])) == os.path.normcase(root)
-    except ValueError:
-        inside = False
-    if inside:
-        # Allow reads anywhere under the Library; writes are gated separately.
-        return full
-    return full
 
 
 def _jarvis_write_allowed(path):

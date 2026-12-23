@@ -53,13 +53,6 @@
   letter-spacing: 0.06em;
   color: #f7ecd2;
 }
-.lib-setup-step-meta {
-  font-family: "Cinzel", Georgia, serif;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: #d6c39a;
-  white-space: nowrap;
-}
 .lib-setup-body {
   flex: 1;
   min-height: 0;
@@ -68,12 +61,6 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-.lib-setup-lead {
-  margin: 0;
-  font-size: 17px;
-  line-height: 1.5;
-  color: #e6dac0;
 }
 .lib-setup-card {
   background: rgba(10, 8, 16, 0.65);
@@ -250,14 +237,6 @@
   font-size: 13px;
   color: #f1a094;
   margin: 0;
-}
-.lib-setup-details summary {
-  cursor: pointer;
-  font-family: "Cinzel", Georgia, serif;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: #dfc074;
-  padding: 4px 0;
 }
 .lib-provider-grid {
   display: grid;

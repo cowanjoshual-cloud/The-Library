@@ -152,7 +152,7 @@ export const SHELF_DEFS: ShelfDef[] = [
     id: "study",
     label: "Study",
     description: "Knowledge pages compiled from folios and guides by domain.",
-    sources: ["library/knowledge", "INFRASTRUCTURE.md", "MEMORY_ARCHITECTURE.md", "README.md"],
+    sources: ["library/knowledge", "INFRASTRUCTURE.md", "README.md"],
   },
   {
     id: "ledger",
@@ -936,7 +936,7 @@ export class LibraryStore {
           : [];
       }
       case "study": {
-        const docs = ["INFRASTRUCTURE.md", "MEMORY_ARCHITECTURE.md", "MODEL_GUIDE.md", "README.md"];
+        const docs = ["INFRASTRUCTURE.md", "README.md"];
         return docs
           .filter((d) => fs.existsSync(path.join(this.rootDir, d)))
           .map((d) => ({

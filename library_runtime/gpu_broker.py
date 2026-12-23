@@ -32,7 +32,6 @@ ROOT = Path(__file__).resolve().parents[1]
 BRAIN_PROFILE_DEFAULT = "brain-q8-me"
 LEASE_TTL_DEFAULT = 3600.0
 HASH_CHUNK = 8 * 1024 * 1024
-_FINGERPRINT_BYTES = 4 * 1024 * 1024
 
 
 def _env_float(name, default):
@@ -121,29 +120,6 @@ def _sha256_file(path):
                 break
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def _fingerprint(paths):
-    """Fast identity when the cache path is unknown: size + head/tail hash."""
-    digest = hashlib.sha256()
-    total = 0
-    for path in paths:
-        try:
-            size = path.stat().st_size
-        except OSError:
-            continue
-        total += size
-        try:
-            with open(path, "rb") as fh:
-                digest.update(fh.read(_FINGERPRINT_BYTES))
-                if size > _FINGERPRINT_BYTES:
-                    fh.seek(max(0, size - _FINGERPRINT_BYTES))
-                    digest.update(fh.read(_FINGERPRINT_BYTES))
-        except OSError:
-            continue
-    return {"files": [{"file": str(p), "bytes": p.stat().st_size if p.exists() else 0}
-                      for p in paths], "total_bytes": total,
-            "sha256_head_tail": digest.hexdigest(), "hash": "fingerprint"}
 
 
 class GpuBroker:

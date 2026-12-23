@@ -340,8 +340,3 @@ class VerificationQueue:
             except (KeyError, ValueError):
                 continue
         return decided
-
-
-def get_queue(desk) -> Optional[VerificationQueue]:
-    """The desk's verification queue, if it has one (fakes may not)."""
-    return getattr(desk, "verification", None)

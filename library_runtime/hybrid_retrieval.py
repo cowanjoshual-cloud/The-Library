@@ -292,13 +292,6 @@ def get_embedder() -> EmbeddingClient:
         return _client
 
 
-def reset_embedder() -> None:
-    """Test/ops hook: drop the singleton so env changes take effect."""
-    global _client
-    with _client_lock:
-        _client = None
-
-
 def status_brief() -> Dict[str, Any]:
     try:
         return get_embedder().status()

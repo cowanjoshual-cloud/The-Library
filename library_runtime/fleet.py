@@ -229,14 +229,6 @@ def _machine_id() -> str:
         return "unknown"
 
 
-def get_machine_id() -> str:
-    """Return the stable machine identifier for the current host.
-    
-    This is the same ID used by fleet discovery for deduplication.
-    Generated from Tailscale identity and persisted in ~/.hermes/machine-id.
-    """
-    return _machine_id()
-
 def _self_ips() -> set:
     """This machine's own tailscale IPs — a peer with one of them IS us."""
     try:

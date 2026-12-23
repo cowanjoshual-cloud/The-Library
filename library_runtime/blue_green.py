@@ -18,7 +18,7 @@ from .upgrade_sandbox import RehearsalError, rehearse, write_driver
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 STATE_DIR = ".blue-green"
-EDITABLE_DIRS = {"library_runtime", "library_parts", "live_panels", "tests", "desk", "config", "deploy", "evals"}
+EDITABLE_DIRS = {"library_runtime", "library_parts", "live_panels", "tests", "desk", "config", "deploy"}
 EDITABLE_SUFFIXES = {".py", ".js", ".css", ".html", ".json", ".md", ".sh", ".service", ".txt", ".spec"}
 ID = re.compile(r"[a-f0-9]{64}")
 MAX_FILES = 800

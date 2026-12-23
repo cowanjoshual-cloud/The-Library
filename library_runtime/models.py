@@ -71,15 +71,6 @@ def _eligible_rows(lib):
     return rows[:3]
 
 
-def _peer_targets(lib):
-    try:
-        snap = lib.catalog.snapshot()
-    except Exception:
-        return []
-    return [r.get("model") or r.get("id") for r in snap.get("models", {}).values()
-            if r.get("state") == "Connected peer"][:2]
-
-
 def brain_chain(lib, chief):
     """Ordered hops for the Librarian's own voice (router-owned, Operator +
     Mercury, 2026-12-17): the chief model, then the operator-set

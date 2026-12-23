@@ -81,17 +81,6 @@ def _route_path(route_id: str) -> Path:
     return _storage_dir() / f"{safe or 'route'}.json"
 
 
-def _step_line(entry) -> Dict[str, Any]:
-    """One route line per folio step — human readable, bounded."""
-    return {
-        "n": len(entry.steps),  # caller fixes; kept for shape parity
-        "panel": str(getattr(entry, "panel_id", "?")),
-        "action": str(getattr(entry, "action", "?")),
-        "summary": str(getattr(entry, "functioning_explanation", "") or "")[:_MAX_STEP_SUMMARY],
-        "ts": _now_iso(),
-    }
-
-
 def record_step(entry, route_id: Optional[str] = None) -> Dict[str, Any]:
     """Write-first hook: one folio step just happened; update the memory side.
 

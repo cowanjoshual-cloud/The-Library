@@ -10,15 +10,12 @@ import { fileURLToPath } from "node:url";
 const execFileAsync = promisify(execFile);
 import express, { type Request, type Response, type NextFunction } from "express";
 import { WebSocketServer, WebSocket } from "ws";
-import { GoogleGenAI } from "@google/genai";
 import { LibraryStore, SHELF_DEFS, type ChatMessageRecord, type FolioStep, type LetterRecord, type VerificationRecord } from "./src/libraryStore.ts";
 import { JarvisSmartRouter } from "./src/smartRouter.ts";
 import {
-  buildPanelToolsCatalog,
   callLibrarianModel,
   discoverServedLlms,
   getGeminiClient,
-  runJarvisWithRouter,
   validateEndpointUrl,
   type JarvisToolAction,
 } from "./src/modelBackend.ts";
@@ -870,24 +867,14 @@ app.use("/src/assets/images", express.static(path.join(ROOT, "src", "assets", "i
 app.get("/", (_req, res) => {
   res.sendFile(path.join(ROOT, "desk", "reading-room.html"));
 });
-app.get("/hub", (_req, res) => {
-  res.sendFile(path.join(ROOT, "desk", "hub.html"));
-});
-app.get("/hall", (_req, res) => {
-  res.sendFile(path.join(ROOT, "desk", "world.html"));
-});
-app.get("/world", (_req, res) => {
-  res.sendFile(path.join(ROOT, "desk", "world.html"));
-});
-app.get("/classic", (_req, res) => {
-  res.sendFile(path.join(ROOT, "desk", "scene.html"));
-});
 app.get("/reading-room", (_req, res) => {
   res.sendFile(path.join(ROOT, "desk", "reading-room.html"));
 });
-app.get("/workshop", (_req, res) => {
-  res.sendFile(path.join(ROOT, "desk", "index.html"));
-});
+for (const legacyPath of ["/hub", "/hall", "/world", "/classic", "/workshop"]) {
+  app.get(legacyPath, (_req, res) => {
+    res.redirect(302, "/");
+  });
+}
 
 // =========================================================================
 // Active Tiered Memory Endpoints (Tier 1 Working, Tier 2 Episodic, Tier 3 Semantic)
@@ -1890,11 +1877,6 @@ app.post("/api/setup/complete", async (req, res) => {
     10,
     "success"
   );
-  res.json({ ok: true, status: getSetupStatusPayload() });
-});
-
-app.post("/api/setup/reset", (_req, res) => {
-  store.setupCompleted = false;
   res.json({ ok: true, status: getSetupStatusPayload() });
 });
 

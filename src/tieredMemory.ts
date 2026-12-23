@@ -293,10 +293,6 @@ export class TieredMemorySystem {
     return this.workingTraces.get(this.activeTraceId) || null;
   }
 
-  getTrace(id: string): WorkingTrace | null {
-    return this.workingTraces.get(id) || null;
-  }
-
   listRecentTraces(limit = 15): WorkingTrace[] {
     return Array.from(this.workingTraces.values())
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
@@ -609,15 +605,6 @@ export class TieredMemorySystem {
     return true;
   }
 
-  supersedeClaim(claimKey: string, newContent: string, sourceRef?: string): MemoryNode {
-    return this.commitClaim({
-      claimKey,
-      content: newContent,
-      kind: "fact",
-      sourceRef: sourceRef || "superseded_update",
-    });
-  }
-
   listSemanticClaims(status?: MemoryNode["status"], limit = 50): MemoryNode[] {
     return this.store.memoryNodes
       .filter((n) => !status || n.status === status)
@@ -772,13 +759,6 @@ export class TieredMemorySystem {
     }, intervalMs);
     if (this.consolidationTimer && typeof this.consolidationTimer.unref === "function") {
       this.consolidationTimer.unref();
-    }
-  }
-
-  stopBackgroundConsolidation(): void {
-    if (this.consolidationTimer) {
-      clearInterval(this.consolidationTimer);
-      this.consolidationTimer = null;
     }
   }
 }

@@ -251,12 +251,6 @@ def _compatible_model_ids(refresh: bool = False) -> List[str]:
     return []
 
 
-def _ollama_models(refresh: bool = False) -> List[str]:
-    """Removed 2026-12-19 (Operator): Ollama is gone from the host. Kept as a
-    seam so callers don't break; always empty."""
-    return []
-
-
 def default_model(refresh: bool = False) -> Optional[str]:
     """Select from the configured provider (Ollama removed 2026-12-19)."""
     if compatible_base_url():

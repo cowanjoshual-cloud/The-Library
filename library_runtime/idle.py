@@ -26,16 +26,6 @@ log = logging.getLogger(__name__)
 # A11: Rate limit — minimum seconds between successful idle folios
 _IDLE_RATE_LIMIT_S = float(os.getenv("LIBRARY_IDLE_RATE_LIMIT_S", "3600"))  # 1 hour
 
-# Failure memory (2026-12-17): a topic that keeps failing must cool down instead
-# of being re-picked every interval. agenda() used to retry the SAME topic on
-# failure forever — jobs.json on 2026-12-17 held 55 idle jobs, 38 failed, and
-# the same three tasks re-queued 5-7x each ("Look for a new agent memory paper"
-# x7, "Review memory organization" x6). After _TOPIC_FAIL_LIMIT failures a topic
-# is suppressed for _TOPIC_BACKOFF_BASE_S, doubling per further failure, capped.
-_TOPIC_BACKOFF_BASE_S = float(os.getenv("LIBRARY_IDLE_TOPIC_BACKOFF_S", "7200"))
-_TOPIC_BACKOFF_CAP_S = float(os.getenv("LIBRARY_IDLE_TOPIC_BACKOFF_CAP_S", "43200"))
-_TOPIC_FAIL_LIMIT = max(1, int(os.getenv("LIBRARY_IDLE_TOPIC_FAIL_LIMIT", "2")))
-
 # A11: Quality gate — topics that produce CONCRETE DELIVERABLES pass; others go to TRACES
 CONCRETE_TOPICS = (
     # Topic 0: Extract durable facts about operator → file memory claim (concrete)
@@ -147,41 +137,6 @@ def _last_idle_activity(lib, previous):
     return latest
 
 
-def _topic_index(text):
-    head = str(text)[:220]
-    for i, (topic_text, _concrete) in enumerate(CONCRETE_TOPICS):
-        if topic_text[:40] in head:
-            return i
-    return None
-
-
-def _topic_stats(idle_history):
-    """Per-topic attempt/failure counts and last-seen epochs."""
-    stats = [{"attempts": 0, "failures": 0, "last_attempt": 0.0,
-              "last_failure": 0.0} for _ in CONCRETE_TOPICS]
-    for job in idle_history or []:
-        idx = _topic_index((job.get("payload") or {}).get("text", ""))
-        if idx is None:
-            continue
-        stat = stats[idx]
-        stat["attempts"] += 1
-        stamp = _job_epoch(job)
-        stat["last_attempt"] = max(stat["last_attempt"], stamp)
-        if job.get("status") == "failed":
-            stat["failures"] += 1
-            stat["last_failure"] = max(stat["last_failure"], stamp)
-    return stats
-
-
-def _cooling_until(stat):
-    """Epoch a failed topic stays suppressed, or 0 when it is eligible."""
-    if stat["failures"] < _TOPIC_FAIL_LIMIT:
-        return 0.0
-    over = stat["failures"] - _TOPIC_FAIL_LIMIT + 1
-    return stat["last_failure"] + min(_TOPIC_BACKOFF_CAP_S,
-                                      _TOPIC_BACKOFF_BASE_S * (2 ** (over - 1)))
-
-
 def agenda(lib, previous):
     """Build the next idle task, or "" when there is no real material.
 
@@ -240,7 +195,7 @@ TRACES_DIRNAME = "traces"
 
 # Directories newest_touch() skips when looking for model-written code changes.
 _TOUCH_SKIP = {".git", "node_modules", "__pycache__", ".pytest_cache", "sessions",
-               "library", "loras", "trials", "evals"}
+               "library", "loras"}
 
 
 def topic_kind(text) -> str:
@@ -725,32 +680,3 @@ def note_artifact_in_folio(root: str, entry_id: str, artifact: str) -> bool:
         return True
     except OSError:
         return False
-
-
-def should_demote_to_traces(result: dict) -> bool:
-    """A11: Determine if an idle result is low-value and should go to TRACES.
-
-    Low-value = no concrete deliverable produced (no file created, no folio filed,
-    no fix applied, no gap list generated, no supersession, no trial code).
-    """
-    final = str(result.get("final_answer", "")).lower()
-    # Success indicators: concrete deliverables mentioned in result
-    concrete_markers = (
-        "created", "filed", "fixed", "applied", "generated", "implemented",
-        "supersession", "archive_cold", "gap list", "trial", "verified",
-        "exit_code.*0", "saved", "moved", "updated", "added"
-    )
-    # Failure/low-value indicators: only exploration, no concrete change
-    low_value_markers = (
-        "only exploration", "no concrete", "evidence shows only", "truncated before",
-        "steps_count.*0", "missing from the evidence", "specific gap:",
-        "requires searching", "never used", "not executed"
-    )
-    for m in low_value_markers:
-        if m in final:
-            return True
-    for m in concrete_markers:
-        if m in final:
-            return False
-    # Default: if unclear, demote (safer to TRACES than pollute folios)
-    return True

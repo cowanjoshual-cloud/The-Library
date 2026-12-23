@@ -37,15 +37,6 @@ A failed tool with a cause outside the work itself (a missing binary, no network
 A verified negative is a real result: when successful tool evidence shows something is absent (0 rows, empty directories, no matching logs), state that finding explicitly with its evidence and accept — do not keep searching forever for data that is not there."""
 
 
-def _review_rounds(rounds):
-    """Unbounded review rounds (Operator, 2026-12-20): the Librarian keeps reviewing
-    until the work is accepted. No cap on rounds — loop detection and forced
-    escalation break loops, not the task."""
-    if rounds:
-        return int(rounds)
-    return 0  # 0 = unlimited; the while True loop in coordinate() runs until accepted
-
-
 def host_facts(lib):
     """Filesystem-probed host facts for the accept-review prompt.
 
@@ -90,87 +81,6 @@ def host_facts(lib):
 def _evidence_cites(rows, limit=400):
     return "; ".join(r["panel"] + "/" + r["tool"] + ": "
                      + compact(str(r["result"]), limit) for r in rows)
-
-
-# Read-only evidence tools: proves exploration, never a deliverable change.
-_READ_ONLY_TOOLS = {"file_read", "list_source", "read_source", "list_dir", "list_files"}
-# Goal words that demand a change/deliverable, not exploration.
-_CHANGE_GOAL = re.compile(
-    r"\b(fix|implement|patch|change|add|edit|update|build|create|write|modify|"
-    r"refactor|repair|dedupe|ground|upgrade|remove|replace)\b", re.I)
-
-
-def _exhaustion_self_review(lib, book, chief, evidence, prior_report):
-    """Final Librarian self-review when review rounds run out.
-
-    Design rule (Operator, 2026-12-13, reaffirmed 2026-12-14): the review/accept
-    step must never hard-fail on a round limit. With concrete successful
-    evidence the Librarian decides itself on that evidence — one final
-    accept/blocked call, no new dispatch — and if even that call is
-    unreachable (brain chain dead at the final step too) it accepts
-    deterministically on the cited evidence. Without concrete evidence it
-    blocks naming the specific gap. The preset "Review limit reached" string
-    is never the final outcome.
-    """
-    concrete = [r for r in evidence if r["ok"] and r["tool"] != "assessment"]
-    if not concrete:
-        seen = _evidence_cites(evidence, 200) or "no evidence rows were collected"
-        report = ("Review rounds exhausted with no concrete successful evidence; "
-                  "the work was not accepted. Evidence collected: " + seen + ". "
-                  "Re-run with a working tool path or a reachable brain chain.")
-        if prior_report and prior_report != "Review limit reached. Work was not accepted.":
-            report += " Prior stop: " + prior_report
-        try:
-            book.save("librarian", "final_self_review", {"model": chief},
-                      {"decision": "blocked", "reason": "no concrete evidence"})
-        except Exception:
-            pass
-        return False, report
-    cites = _evidence_cites(concrete[-3:], 400)
-    # Operator patch 2026-12-14 (Operator lifted the Librarian-only rule): retries
-    # A2/A3/B2 false-accepted on repeated file_read summaries with zero code
-    # change. Deterministic relevance guard — when EVERY concrete row is a
-    # read-only tool and the goal demands a change, block specifically
-    # without consulting the model. Legitimate read/research goals (no change
-    # verb) still fall through to the model review below.
-    goal = str(getattr(getattr(book, "entry", None), "user_prompt", "") or "")
-    if _CHANGE_GOAL.search(goal) and all(r.get("tool") in _READ_ONLY_TOOLS for r in concrete):
-        report = ("Final self-review blocked: only exploratory/read evidence exists "
-                  "and no edit, test, or other deliverable evidence for this goal. "
-                  "Evidence: " + cites + ". The specific gap: nothing was changed "
-                  "or verified — dispatch the work (edits plus tests), do not "
-                  "re-read the files.")
-        try:
-            book.save("librarian", "final_self_review", {"model": chief},
-                      {"decision": "blocked", "reason": "exploratory-only evidence on a change goal"})
-        except Exception:
-            pass
-        return False, report
-    prompt = (RULES + "\nFINAL SELF-REVIEW. Review rounds are exhausted; no new "
-              "dispatch is allowed. Goal: " + goal[:600] + "\n"
-              "Decide only accept or blocked, on the "
-              "evidence below alone. The evidence must MATCH the goal: reads and "
-              "listings prove exploration only, never a change. Accept only if it "
-              "concretely supports the "
-              "goal; otherwise block naming the specific gap.\nEvidence:\n" + cites)
-    decision, text = "accept", ""
-    try:
-        choice = ask_brain(lib, chief, prompt, 550)
-        if isinstance(choice, dict) and choice.get("decision") == "blocked":
-            decision = "blocked"
-        text = str(choice.get("report") or "") if isinstance(choice, dict) else ""
-    except Exception as exc:  # BrainChainExhausted included
-        text = ("final review model unreachable (" + str(exc)[:160]
-                + "); decided on the evidence directly")
-    try:
-        book.save("librarian", "final_self_review", {"model": chief},
-                  {"decision": decision, "report": text[:500]})
-    except Exception:
-        pass
-    if decision == "blocked":
-        return False, (text or "Final self-review blocked on the evidence.") + "\nEvidence: " + cites
-    report = text or "Accepted on final Librarian self-review after review-round exhaustion."
-    return True, report + "\nEvidence: " + cites
 
 
 def coordinate(lib, entry, checkpoint, model=None, progress=None, rounds=None, deadline=None):

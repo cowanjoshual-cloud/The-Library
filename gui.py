@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 
 from main import TheLibrary
 
@@ -73,8 +73,8 @@ def _page(name):
     text = (Path(BASE) / "desk" / name).read_text(encoding="utf-8")
     desk = Path(BASE) / "desk"
     import re
-    for asset in ("hub.css", "hub.js", "hall.css", "hall.js", "scene.css", "scene.js", "reading-room.css",
-                  "reading-room.js", "index.css", "index.js", "base.css", "status.css"):
+    for asset in ("reading-room.css", "reading-room.js", "setup.css", "setup.js",
+                  "journal-atlas.js", "live.js", "voice.js", "pcm.js"):
         f = desk / asset
         if f.exists() and f"/{asset}" in text:
             text = re.sub(
@@ -91,22 +91,22 @@ def index():
     return _page("reading-room.html")
 
 
-@app.get("/hub", response_class=HTMLResponse)
+@app.get("/hub")
 def hub():
-    """Unified front desk route."""
-    return _page("hub.html")
+    """Legacy route redirected to Reading Room."""
+    return RedirectResponse("/", status_code=302)
 
 
-@app.get("/hall", response_class=HTMLResponse)
+@app.get("/hall")
 def hall():
-    """The Library light hall view."""
-    return _page("hall.html")
+    """Legacy route redirected to Reading Room."""
+    return RedirectResponse("/", status_code=302)
 
 
-@app.get("/classic", response_class=HTMLResponse)
+@app.get("/classic")
 def classic():
-    """The original flat scene, kept for comparison."""
-    return _page("scene.html")
+    """Legacy route redirected to Reading Room."""
+    return RedirectResponse("/", status_code=302)
 
 
 @app.get("/reading-room", response_class=HTMLResponse)
@@ -115,9 +115,10 @@ def reading_room():
     return _page("reading-room.html")
 
 
-@app.get("/workshop", response_class=HTMLResponse)
+@app.get("/workshop")
 def workshop():
-    return _page("index.html")
+    """Legacy route redirected to Reading Room."""
+    return RedirectResponse("/", status_code=302)
 
 
 @app.get("/api/health")
@@ -125,10 +126,10 @@ def health():
     return {"status": "ok", "panels": len(_panels()), "entries": len(_entries())}
 
 
-@app.get("/status", response_class=HTMLResponse)
+@app.get("/status")
 def status_page():
-    """Fleet status board: live probes of the Library's world (L-53)."""
-    return _page("status.html")
+    """Legacy route redirected to Reading Room."""
+    return RedirectResponse("/", status_code=302)
 
 
 @app.get("/api/status")
