@@ -110,7 +110,7 @@ def create(lib):
                 path in ("/api/concierge", "/api/jarvis", "/api/chat",
                          "/api/concierge/chat", "/api/jarvis/chat",
                          "/api/librarian/chat", "/api/memory/adventure",
-                         "/api/council/message")
+                         "/api/memory/multistream", "/api/council/message")
                 or path.endswith("/run")
                 or path.startswith("/api/letters")):
             note = getattr(getattr(request.app.state, "desk", None), "note_access", None)
@@ -435,6 +435,106 @@ def create(lib):
             }
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 503)
+
+    # -------- Unified Multi-Stream Atomic Session Engine --------------------
+    from .multi_stream import MultiStreamEngine
+    ms_engine = MultiStreamEngine(ROOT)
+
+    @app.post("/api/memory/multistream")
+    async def memory_multistream(req: Request):
+        from fastapi.responses import StreamingResponse
+        data = await req.json()
+        text = str(data.get("query") or data.get("input") or "").strip()
+        if not text:
+            return JSONResponse({"error": "query required"}, 400)
+        persona = "librarian" if str(data.get("persona") or "concierge").strip().lower() == "librarian" else "concierge"
+        accept = req.headers.get("accept", "")
+        wants_sse = str(req.query_params.get("stream") or "") == "1" or "text/event-stream" in accept
+        max_waves = int(data.get("maxWaves") or 0)
+        default_ckpt = 3 if wants_sse else 0
+        raw_ckpt = data.get("checkpointEveryWaves")
+        ckpt_waves = int(raw_ckpt) if raw_ckpt is not None else default_ckpt
+
+        if wants_sse:
+            def gen():
+                import queue as _q
+                events: _q.Queue = _q.Queue()
+                active_id = {"id": None}
+
+                def on_event(ev):
+                    if ev.get("type") == "session_started":
+                        active_id["id"] = ev.get("sessionId")
+                    events.put((ev.get("type", "message"), ev))
+
+                def runner():
+                    try:
+                        out = ms_engine.run_session(
+                            desk,
+                            text,
+                            persona=persona,
+                            max_waves=max_waves,
+                            checkpoint_every_waves=ckpt_waves,
+                            on_event=on_event,
+                        )
+                        events.put(("done", out))
+                    except Exception as exc:
+                        events.put(("error", {"error": str(exc)[:300]}))
+                    finally:
+                        events.put(("_end", None))
+
+                threading.Thread(target=runner, daemon=True).start()
+                try:
+                    while True:
+                        ev_name, payload = events.get()
+                        if ev_name == "_end":
+                            break
+                        yield f"event: {ev_name}\ndata: {json.dumps(payload, default=str)}\n\n"
+                finally:
+                    if active_id["id"]:
+                        ms_engine.stop_session(active_id["id"])
+
+            return StreamingResponse(
+                gen(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+
+        try:
+            return await asyncio.to_thread(
+                ms_engine.run_session,
+                desk,
+                text,
+                persona,
+                max_waves,
+                ckpt_waves,
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, 500)
+
+    @app.get("/api/memory/multistream/sessions")
+    def memory_multistream_sessions(limit: int = 20):
+        return {"sessions": ms_engine.list_sessions(limit)}
+
+    @app.get("/api/memory/multistream/sessions/{session_id}")
+    def memory_multistream_get(session_id: str):
+        sess = ms_engine.get_session(session_id)
+        if sess is None:
+            return JSONResponse({"error": "Session not found"}, 404)
+        return sess
+
+    @app.post("/api/memory/multistream/sessions/{session_id}/stop")
+    def memory_multistream_stop(session_id: str):
+        res = ms_engine.stop_session(session_id)
+        if res.get("status") == "not_found":
+            return JSONResponse({"error": "Session not found"}, 404)
+        return res
+
+    @app.post("/api/memory/multistream/sessions/{session_id}/continue")
+    def memory_multistream_continue(session_id: str):
+        res = ms_engine.continue_session(session_id)
+        if res.get("status") == "not_found":
+            return JSONResponse({"error": "Session not found"}, 404)
+        return res
 
     @app.get("/api/network/info")
     def network_info():

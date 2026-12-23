@@ -24,6 +24,7 @@ import {
 } from "./src/modelBackend.ts";
 import { TieredMemorySystem } from "./src/tieredMemory.ts";
 import { AtomicAdventureEngine } from "./src/atomicAdventureEngine.ts";
+import { MultiStreamAtomicEngine } from "./src/multiStreamEngine.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,6 +41,7 @@ const smartRouter = new JarvisSmartRouter();
 const tieredMemory = new TieredMemorySystem(store, ROOT);
 tieredMemory.startBackgroundConsolidation(30000);
 const atomicEngine = new AtomicAdventureEngine(store, smartRouter, tieredMemory);
+const multiStreamEngine = new MultiStreamAtomicEngine(store, tieredMemory, atomicEngine, ROOT);
 const app = express();
 app.use(express.json({ limit: "2mb" }));
 
@@ -1135,6 +1137,116 @@ app.post("/api/memory/adventure", async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+});
+
+// Multi-Stream Atomic Session Engine (parallel waves + recursive memory refinement)
+app.post("/api/memory/multistream", async (req, res) => {
+  const data = req.body || {};
+  const userQuery = String(data.query || data.input || "").trim();
+  if (!userQuery) {
+    res.status(400).json({ error: "query required" });
+    return;
+  }
+  const persona = String(data.persona || "concierge").toLowerCase() === "librarian" ? "librarian" : "concierge";
+  const wantsSse = String(req.query.stream || "") === "1" || String(req.headers.accept || "").includes("text/event-stream");
+  const maxStepsPerStream = Number(data.maxStepsPerStream || data.maxSteps || 0);
+  const maxWaves = Number(data.maxWaves || 0);
+  const reqCheckpoint = Number(data.checkpointEveryWaves ?? (wantsSse ? 3 : 0));
+  const checkpointEveryWaves = Number.isFinite(reqCheckpoint) && reqCheckpoint > 0 ? Math.floor(reqCheckpoint) : 0;
+
+  if (wantsSse) {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    let closed = false;
+    let activeSessionId: string | null = null;
+    req.on("close", () => {
+      closed = true;
+      if (activeSessionId) {
+        multiStreamEngine.stopSession(activeSessionId);
+      }
+    });
+    const sendEvent = (event: string, payload: unknown) => {
+      if (closed) return;
+      try {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+      } catch {
+        closed = true;
+      }
+    };
+
+    try {
+      const out = await multiStreamEngine.runSession({
+        userQuery,
+        persona,
+        maxStepsPerStream,
+        maxWaves,
+        checkpointEveryWaves,
+        onEvent: (ev) => {
+          if (ev.type === "session_started") {
+            activeSessionId = ev.sessionId;
+          }
+          sendEvent(ev.type, ev);
+        },
+      });
+      activeSessionId = null;
+      sendEvent("done", out);
+    } catch (err) {
+      activeSessionId = null;
+      sendEvent("error", { error: (err as Error).message });
+    } finally {
+      if (!closed) res.end();
+    }
+    return;
+  }
+
+  try {
+    const out = await multiStreamEngine.runSession({
+      userQuery,
+      persona,
+      maxStepsPerStream,
+      maxWaves,
+      checkpointEveryWaves,
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.get("/api/memory/multistream/sessions", (req, res) => {
+  const limit = Math.min(Math.max(1, Number(req.query.limit || 20)), 50);
+  res.json({ sessions: multiStreamEngine.listSessions(limit) });
+});
+
+app.get("/api/memory/multistream/sessions/:id", (req, res) => {
+  const session = multiStreamEngine.getSession(req.params.id);
+  if (!session) {
+    res.status(404).json({ error: "Session not found" });
+    return;
+  }
+  res.json(session);
+});
+
+app.post("/api/memory/multistream/sessions/:id/stop", (req, res) => {
+  const result = multiStreamEngine.stopSession(req.params.id);
+  if (result.status === "not_found") {
+    res.status(404).json({ error: "Session not found" });
+    return;
+  }
+  res.json(result);
+});
+
+app.post("/api/memory/multistream/sessions/:id/continue", (req, res) => {
+  const result = multiStreamEngine.continueSession(req.params.id);
+  if (result.status === "not_found") {
+    res.status(404).json({ error: "Session not found" });
+    return;
+  }
+  res.json(result);
 });
 
 app.get("/api/memory/events", (req, res) => {

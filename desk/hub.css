@@ -424,6 +424,58 @@ body {
   cursor: not-allowed;
 }
 
+.hub-stop-btn {
+  background: transparent;
+  color: #f09b9b;
+  border: 1px solid rgba(240, 155, 155, 0.35);
+  padding: 12px 16px;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.hub-stop-btn:hover {
+  background: rgba(240, 155, 155, 0.12);
+  border-color: #f09b9b;
+}
+
+.hub-stop-btn[hidden] {
+  display: none;
+}
+
+.hub-live-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-family: var(--font-mono);
+}
+
+.hub-checkpoint {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(212, 175, 55, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-main);
+}
+
+.hub-checkpoint-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .hub-input-footer {
   display: flex;
   align-items: center;

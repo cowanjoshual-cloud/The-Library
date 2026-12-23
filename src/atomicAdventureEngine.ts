@@ -498,6 +498,7 @@ export class AtomicAdventureEngine {
     userQuery: string;
     persona: "concierge" | "librarian";
     maxSteps?: number;
+    signal?: AbortSignal;
     onStep?: (step: WorkingStep) => void;
   }): Promise<{
     final_answer: string;
@@ -507,7 +508,7 @@ export class AtomicAdventureEngine {
     avgTokensPerHop: number;
     maxTokensPerHop: number;
   }> {
-    const { userQuery, persona } = params;
+    const { userQuery, persona, signal } = params;
     const requestedSteps = Number(params.maxSteps ?? 0);
     const maxSteps = Number.isFinite(requestedSteps) && requestedSteps > 0 ? Math.floor(requestedSteps) : Infinity;
 
@@ -524,6 +525,23 @@ export class AtomicAdventureEngine {
 
     // 2. Pure Stateless Atomic Loop — every hop reloads Soul, writes state, recalls memory, asks the LLM, acts, and records
     for (let i = 0; i < maxSteps; i++) {
+      if (signal?.aborted) {
+        this.memory.appendStep(trace.id, {
+          panel: lastRoom,
+          action: "aborted_by_user",
+          inputSnippet: "",
+          outputSnippet: "Stream aborted cleanly at user request.",
+          discoveredFacts: [],
+          durationMs: 0,
+          status: "error",
+          promptInjected: "",
+          tokensIn: 0,
+          tokensOut: 8,
+          totalTokens: 8,
+        });
+        break;
+      }
+
       const soulSnapshot = this.loadSoulIdentity();
       this.persistSoulState({
         traceId: trace.id,
