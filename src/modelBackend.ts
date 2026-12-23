@@ -63,36 +63,100 @@ export async function discoverServedLlms(store: LibraryStore): Promise<{
     models.push(item);
   };
 
-  // 1. Register custom OpenAI-compatible endpoint profile if configured
-  if (store.customModelUrl) {
-    pushModel({
-      id: store.librarianModel || "custom-model",
-      label: `Custom Endpoint (${store.librarianModel || "custom-model"})`,
-      provider: "custom",
-      endpoint: store.customModelUrl,
-      status: "configured",
-      tier: "Custom Endpoint",
-      recommendedFor: "librarian",
-      details: `Configured custom API endpoint at ${store.customModelUrl}`,
-    });
-    endpoints.push({ name: "Custom API Endpoint", url: store.customModelUrl, reachable: false, count: 0 });
-  }
-
-  // 2. Register Ollama Local profile if configured
-  const ollamaParsed = validateEndpointUrl(store.ollamaUrl);
+  // 1. Actively probe Ollama Local (default port 11434 or configured store.ollamaUrl)
+  const ollamaBaseUrl = (store.ollamaUrl && store.ollamaUrl.trim()) ? store.ollamaUrl.trim() : "http://127.0.0.1:11434";
+  const ollamaParsed = validateEndpointUrl(ollamaBaseUrl);
   if (ollamaParsed) {
     const obase = ollamaParsed.toString().replace(/\/+$/, "");
-    endpoints.push({ name: "Ollama Local", url: obase, reachable: false, count: 0 });
-    pushModel({
-      id: "ollama:llama3",
-      label: "Llama 3 (Ollama Local)",
-      provider: "ollama",
-      endpoint: `${obase}/v1`,
-      status: "configured",
-      tier: "Local Ollama · Profile",
-      recommendedFor: "librarian",
-      details: `Configured Ollama at ${obase}`,
-    });
+    try {
+      const res = await fetch(`${obase}/api/tags`, { signal: AbortSignal.timeout(1200) });
+      if (res.ok) {
+        const data = (await res.json()) as { models?: Array<{ name: string; details?: { parameter_size?: string; family?: string } }> };
+        const rawList = Array.isArray(data?.models) ? data.models : [];
+        if (rawList.length > 0) {
+          endpoints.push({ name: `Ollama Local (${obase})`, url: obase, reachable: true, count: rawList.length });
+          for (const m of rawList) {
+            pushModel({
+              id: `ollama:${m.name}`,
+              label: `${m.name} (Ollama)`,
+              provider: "ollama",
+              endpoint: `${obase}/v1`,
+              status: "reachable",
+              tier: `Local Ollama · ${m.details?.parameter_size || "Running"}`,
+              recommendedFor: "librarian",
+              details: `Detected live model running locally via Ollama at ${obase}`,
+            });
+          }
+        } else {
+          endpoints.push({ name: `Ollama Local (${obase})`, url: obase, reachable: true, count: 0 });
+        }
+      } else {
+        endpoints.push({ name: `Ollama Local (${obase})`, url: obase, reachable: false, count: 0 });
+      }
+    } catch {
+      endpoints.push({ name: `Ollama Local (${obase})`, url: obase, reachable: false, count: 0 });
+    }
+  }
+
+  // 2. Actively probe LM Studio Local (default port 1234)
+  try {
+    const lmRes = await fetch("http://127.0.0.1:1234/v1/models", { signal: AbortSignal.timeout(1200) });
+    if (lmRes.ok) {
+      const lmData = (await lmRes.json()) as { data?: Array<{ id: string }> };
+      const rawList = Array.isArray(lmData?.data) ? lmData.data : [];
+      if (rawList.length > 0) {
+        endpoints.push({ name: "LM Studio Local (1234)", url: "http://127.0.0.1:1234", reachable: true, count: rawList.length });
+        for (const m of rawList) {
+          pushModel({
+            id: `lmstudio:${m.id}`,
+            label: `${m.id} (LM Studio)`,
+            provider: "lmstudio",
+            endpoint: "http://127.0.0.1:1234/v1",
+            status: "reachable",
+            tier: "Local LM Studio",
+            recommendedFor: "librarian",
+            details: "Detected live model running locally via LM Studio",
+          });
+        }
+      }
+    }
+  } catch {
+    // LM Studio not running on port 1234
+  }
+
+  // 3. Register custom OpenAI-compatible endpoint profile if configured
+  if (store.customModelUrl) {
+    const customParsed = validateEndpointUrl(store.customModelUrl);
+    if (customParsed) {
+      const cbase = customParsed.toString().replace(/\/+$/, "");
+      try {
+        const cRes = await fetch(`${cbase}/models`, {
+          signal: AbortSignal.timeout(1200),
+          headers: store.providerKeys.custom_token ? { Authorization: `Bearer ${store.providerKeys.custom_token}` } : {},
+        });
+        if (cRes.ok) {
+          const cData = (await cRes.json()) as { data?: Array<{ id: string }> };
+          const rawList = Array.isArray(cData?.data) ? cData.data : [];
+          endpoints.push({ name: "Custom API Endpoint", url: cbase, reachable: true, count: rawList.length });
+          for (const m of rawList) {
+            pushModel({
+              id: m.id,
+              label: `${m.id} (Custom)`,
+              provider: "custom",
+              endpoint: cbase,
+              status: "reachable",
+              tier: "Custom Endpoint",
+              recommendedFor: "librarian",
+              details: `Discovered model from ${cbase}`,
+            });
+          }
+        } else {
+          endpoints.push({ name: "Custom API Endpoint", url: cbase, reachable: false, count: 0 });
+        }
+      } catch {
+        endpoints.push({ name: "Custom API Endpoint", url: cbase, reachable: false, count: 0 });
+      }
+    }
   }
 
   // 4. Google Gemini Free-Tier Smart Router Pool (Concierge + optional Librarian fallback)

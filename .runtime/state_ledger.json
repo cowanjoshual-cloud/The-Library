@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "savedAt": "2026-12-23T18:53:12.501Z",
+  "savedAt": "2026-12-23T19:24:29.511Z",
   "setup": {
     "setupCompleted": false,
     "userName": "",
@@ -12,7 +12,48 @@
     "librarianFallbackGemini": true,
     "chatModel": "gemini-4-hydrogen",
     "idlePaused": false,
-    "discoveredModels": [],
+    "discoveredModels": [
+      {
+        "id": "gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash-Lite",
+        "provider": "google",
+        "endpoint": "google-ai-studio",
+        "status": "reachable",
+        "tier": "Free Tier · Highest Quota (30 RPM / 1500 RPD)",
+        "recommendedFor": "concierge",
+        "details": "Concierge default high-quota free-tier model for desk routing & conversation"
+      },
+      {
+        "id": "gemini-helium",
+        "label": "Gemini Helium",
+        "provider": "google",
+        "endpoint": "google-ai-studio",
+        "status": "reachable",
+        "tier": "Free Tier · Balanced Step-Up (15 RPM / 1000 RPD)",
+        "recommendedFor": "concierge",
+        "details": "Concierge Smart Router balanced step-up tier"
+      },
+      {
+        "id": "gemini-4-hydrogen",
+        "label": "Gemini 4 Hydrogen",
+        "provider": "google",
+        "endpoint": "google-ai-studio",
+        "status": "reachable",
+        "tier": "Free Tier · Deep Reasoning (15 RPM / 500 RPD)",
+        "recommendedFor": "librarian",
+        "details": "Librarian heavy reasoning & tool-calling tier"
+      },
+      {
+        "id": "gemini-4-live",
+        "label": "Gemini 4 Live",
+        "provider": "google",
+        "endpoint": "google-ai-studio",
+        "status": "reachable",
+        "tier": "Free Tier · Voice/Live (15 RPM / 250 RPD)",
+        "recommendedFor": "concierge",
+        "details": "Concierge Smart Router voice & multimodal front-desk tier"
+      }
+    ],
     "enabledRouterModels": null,
     "providerKeys": {
       "custom_token": "",

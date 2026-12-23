@@ -1,4 +1,4 @@
-/* Shared Simultaneous Multi-Provider Setup Dialog */
+/* Shared Simultaneous Multi-Provider Setup Dialog & Guided First-Run Wizard */
 (function () {
   const DEFAULT_LIBRARIAN_MODEL = "gemini-4-hydrogen";
 
@@ -25,6 +25,9 @@
     saving: false,
     onCompleteCallbacks: [],
     mounted: false,
+    viewMode: "full", // "onboarding" | "full"
+    onboardingStep: 1, // 1: Google SSO, 2: Host Model Scan
+    selectedLocalModel: "",
   };
 
   function esc(s) {
@@ -35,7 +38,7 @@
     if (!document.querySelector('link[href*="/desk/setup.css"]')) {
       const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.href = "/desk/setup.css?v=2";
+      link.href = "/desk/setup.css?v=4";
       document.head.appendChild(link);
     }
   }
@@ -68,126 +71,210 @@
       <div class="lib-setup-modal">
         <div class="lib-setup-head">
           <div>
-            <div class="lib-setup-eyebrow">Connections &amp; Models</div>
+            <div class="lib-setup-eyebrow" id="libSetupEyebrow">Connections &amp; Models</div>
             <h2 id="libSetupTitle">Setup</h2>
           </div>
-          <button id="libSetupCloseX" type="button" class="lib-setup-btn secondary compact">Close</button>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button id="libSetupModeToggle" type="button" class="lib-setup-btn secondary compact">First-Run Wizard</button>
+            <button id="libSetupCloseX" type="button" class="lib-setup-btn secondary compact">Close</button>
+          </div>
         </div>
 
         <div class="lib-setup-body">
-          <div class="lib-setup-card">
-            <div class="lib-setup-card-head">
-              <div>
-                <div class="lib-setup-card-title">Google Account &amp; Workspace Permissions</div>
-                <div class="lib-setup-card-sub">Sign in with Google to pull your name and grant Gmail access (Concierge reads only; The Librarian asks before changing anything).</div>
-              </div>
-              <span id="setupGoogleBadge" class="lib-provider-state">Checking…</span>
+          <!-- ONBOARDING VIEW -->
+          <div id="libOnboardingView" class="lib-onboarding-container" hidden>
+            <div class="lib-onboarding-hero">
+              <span class="lib-onboarding-step-tag" id="onboardingStepTag">Step 1 of 2: Single Sign-On</span>
+              <h2 id="onboardingHeroTitle">Welcome to The Library</h2>
+              <p id="onboardingHeroSub">Sign in with your Google account to authorize your Concierge, secure read-only Gmail access, and link your operator profile.</p>
             </div>
-            <div class="lib-google-row">
-              <div class="lib-google-identity" id="setupGoogleIdentity">
-                <img id="setupGoogleAvatar" class="lib-google-avatar" alt="" hidden referrerpolicy="no-referrer"/>
-                <div>
-                  <div class="lib-google-name" id="setupGoogleName">Not signed in</div>
-                  <div class="lib-google-email" id="setupGoogleEmail">Sign in with Google to link your profile and Gmail.</div>
+
+            <!-- STEP 1: Single Sign-On -->
+            <div id="onboardingStep1" class="lib-onboarding-card centered">
+              <div id="onboardingGsiWrapper" style="display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;"></div>
+              <p id="onboardingAuthErr" class="lib-setup-err" hidden></p>
+              <div class="lib-onboarding-actions">
+                <button type="button" class="lib-link-btn" id="onboardingGuestBtn">Continue as local guest without Google</button>
+              </div>
+            </div>
+
+            <!-- STEP 2: Host Model Scanner -->
+            <div id="onboardingStep2" class="lib-onboarding-card" hidden>
+              <!-- State A: Scanning -->
+              <div id="onboardingScanningState" class="lib-scanner-box">
+                <div class="lib-scanner-pulse"></div>
+                <div class="lib-scanner-title">Scanning Host Computer for AI Servers…</div>
+                <div class="lib-scanner-sub">Probing localhost for running instances of Ollama (port 11434), LM Studio (port 1234), and local OpenAI endpoints.</div>
+              </div>
+
+              <!-- State B: Local Models Found -->
+              <div id="onboardingLocalFoundState" hidden>
+                <div class="lib-setup-eyebrow" style="color:#b8dfb0">Host AI Servers Detected</div>
+                <h3 style="margin:4px 0 6px;font-family:'Cinzel',Georgia,serif;font-size:17px;color:#f7ecd2;" id="onboardingLocalFoundTitle">Found local models on host</h3>
+                <p class="lib-setup-card-sub" style="margin-bottom:12px;">Select which local model The Librarian should use for reasoning, coding, and library modification:</p>
+                <div id="onboardingLocalList" class="lib-local-model-list"></div>
+                <div style="margin-top:14px;display:flex;flex-direction:column;gap:10px;">
+                  <label class="lib-setup-check-row">
+                    <label>
+                      <input type="checkbox" id="onboardingLocalFallbackCheck" checked/>
+                      <span>Keep Google Gemini active as automatic fallback if local server is paused</span>
+                    </label>
+                  </label>
+                  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:6px;">
+                    <button type="button" class="lib-setup-btn" id="onboardingSaveLocalBtn">Set Librarian &amp; Enter The Library</button>
+                    <button type="button" class="lib-link-btn" id="onboardingPreferGoogleBtn">Or use Google Gemini for The Librarian instead</button>
+                  </div>
                 </div>
               </div>
-              <div class="lib-google-actions" id="setupGoogleActions"></div>
-            </div>
-            <div class="lib-setup-grid2">
-              <label class="lib-setup-label">
-                <span>Your name (auto-filled from Google)</span>
-                <input id="setupUserName" class="lib-setup-input" type="text" placeholder="Operator" autocomplete="name"/>
-              </label>
-              <label class="lib-setup-label">
-                <span>Librarian primary model</span>
-                <select id="setupLibrarianSelect" class="lib-setup-select"></select>
-              </label>
-            </div>
-            <label class="lib-setup-label">
-              <span>Custom model ID override (optional)</span>
-              <input id="setupLibrarianModel" class="lib-setup-input" type="text" placeholder="e.g. nvidia:meta/llama-3.3-70b-instruct or local model id"/>
-            </label>
-          </div>
 
-          <div class="lib-setup-card">
-            <div class="lib-setup-card-head">
-              <div>
-                <div class="lib-setup-card-title">Google Gemini &amp; Secure Server Key Access</div>
-                <div class="lib-setup-card-sub">Google Gemini API access is handled strictly server-side for both Concierge and The Librarian (never exposed to or entered in the browser).</div>
+              <!-- State C: No Local Models Found -->
+              <div id="onboardingNoLocalState" hidden>
+                <div style="text-align:center;padding:12px 10px 16px;">
+                  <div class="lib-setup-eyebrow" style="color:#e2c074">No Local AI Servers Detected</div>
+                  <h3 style="margin:4px 0 8px;font-family:'Cinzel',Georgia,serif;font-size:18px;color:#f7ecd2;">No local AI servers found running on this computer</h3>
+                  <p class="lib-setup-card-sub" style="max-width:560px;margin:0 auto 18px;line-height:1.5;">
+                    Neither Ollama nor LM Studio responded on localhost (ports 11434, 1234, 8000). The Librarian needs an AI model to operate. How would you like to configure it?
+                  </p>
+                  <div class="lib-choice-grid">
+                    <div class="lib-choice-card recommended">
+                      <div>
+                        <div class="lib-choice-badge">Recommended · Zero Setup</div>
+                        <div class="lib-choice-title">Use Google for The Librarian</div>
+                        <div class="lib-choice-desc">Runs Gemini 4 Hydrogen server-side for deep reasoning and live code modification, backed by free Gemini 3.5 Flash-Lite quota. Zero local GPU load.</div>
+                      </div>
+                      <button type="button" class="lib-setup-btn" id="onboardingPickGoogleLibrarianBtn">Use Google for Librarian &amp; Finish</button>
+                    </div>
+
+                    <div class="lib-choice-card">
+                      <div>
+                        <div class="lib-choice-badge">Manual Endpoints or Keys</div>
+                        <div class="lib-choice-title">Manual Configuration</div>
+                        <div class="lib-choice-desc">Enter custom host port/LAN URL (e.g. custom Ollama port, LM Studio LAN IP) or cloud API keys (NVIDIA, Groq, OpenRouter, Cerebras, etc.).</div>
+                      </div>
+                      <button type="button" class="lib-setup-btn secondary" id="onboardingOpenManualBtn">Configure Manually</button>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span id="setupGeminiState" class="lib-provider-state">Checking…</span>
-                <button id="setupVerifyGeminiBtn" type="button" class="lib-setup-btn secondary compact">Verify AI Studio Key</button>
-              </div>
             </div>
-            <div class="lib-setup-check-row">
-              <span><strong>Concierge</strong> · Strictly read-only, defaults to Gemini 3.5 Flash-Lite (highest free quota)</span>
-              <span id="setupConciergeGeminiState" class="lib-provider-state">Checking…</span>
-            </div>
-            <div class="lib-setup-check-row">
-              <label>
-                <input id="setupLibrarianFallback" type="checkbox" checked/>
-                <span><strong>The Librarian</strong> · Use server-side Gemini (primary or automatic fallback if local/other models are offline)</span>
-              </label>
-              <span id="setupLibrarianGeminiState" class="lib-provider-state">Checking…</span>
-            </div>
-            <div id="setupGeminiVerifyMsg" class="lib-setup-card-sub" role="status" hidden></div>
-            <div id="setupRouterModels" style="display:flex;flex-direction:column;gap:8px;"></div>
           </div>
 
-          <div class="lib-setup-card">
-            <div class="lib-setup-card-head">
-              <div>
-                <div class="lib-setup-card-title">Local &amp; Self-Hosted Endpoint</div>
-                <div class="lib-setup-card-sub">Connect Ollama, llama.cpp, vLLM, or any OpenAI-compatible LAN endpoint for The Librarian.</div>
+          <!-- FULL SETUP MANAGEMENT VIEW -->
+          <div id="libFullSetupView" style="display:flex;flex-direction:column;gap:16px;">
+            <div class="lib-setup-card">
+              <div class="lib-setup-card-head">
+                <div>
+                  <div class="lib-setup-card-title">Google Account &amp; Workspace Permissions</div>
+                  <div class="lib-setup-card-sub">Sign in with Google to pull your name and grant Gmail access (Concierge reads only; The Librarian asks before changing anything).</div>
+                </div>
+                <span id="setupGoogleBadge" class="lib-provider-state">Checking…</span>
               </div>
-              <button id="setupScanBtn" type="button" class="lib-setup-btn secondary compact">Scan all connections</button>
-            </div>
-            <div class="lib-setup-grid2">
+              <div class="lib-google-row">
+                <div class="lib-google-identity" id="setupGoogleIdentity">
+                  <img id="setupGoogleAvatar" class="lib-google-avatar" alt="" hidden referrerpolicy="no-referrer"/>
+                  <div>
+                    <div class="lib-google-name" id="setupGoogleName">Not signed in</div>
+                    <div class="lib-google-email" id="setupGoogleEmail">Sign in with Google to link your profile and Gmail.</div>
+                  </div>
+                </div>
+                <div class="lib-google-actions" id="setupGoogleActions"></div>
+              </div>
+              <div class="lib-setup-grid2">
+                <label class="lib-setup-label">
+                  <span>Your name (auto-filled from Google)</span>
+                  <input id="setupUserName" class="lib-setup-input" type="text" placeholder="Operator" autocomplete="name"/>
+                </label>
+                <label class="lib-setup-label">
+                  <span>Librarian primary model</span>
+                  <select id="setupLibrarianSelect" class="lib-setup-select"></select>
+                </label>
+              </div>
               <label class="lib-setup-label">
-                <span>OpenAI-compatible base URL</span>
-                <input id="setupCustomUrl" class="lib-setup-input" type="text" placeholder="http://127.0.0.1:8000/v1"/>
-              </label>
-              <label class="lib-setup-label">
-                <span>Ollama URL</span>
-                <input id="setupOllamaUrl" class="lib-setup-input" type="text" placeholder="http://127.0.0.1:11434"/>
+                <span>Custom model ID override (optional)</span>
+                <input id="setupLibrarianModel" class="lib-setup-input" type="text" placeholder="e.g. nvidia:meta/llama-3.3-70b-instruct or local model id"/>
               </label>
             </div>
-            <label class="lib-setup-label">
-              <span>Optional local bearer token</span>
-              <input id="key_custom_token" class="lib-setup-input" type="password" autocomplete="off" placeholder="Leave blank if not required"/>
-            </label>
-            <div id="setupEndpointsBar" class="lib-setup-endpoints"></div>
-          </div>
 
-          <div class="lib-setup-card">
-            <div class="lib-setup-card-head">
-              <div>
-                <div class="lib-setup-card-title">Cloud &amp; Free-Tier Providers (Simultaneous)</div>
-                <div class="lib-setup-card-sub">Connect as many providers as you want at once. Keys are stored server-side and never sent back to the browser.</div>
+            <div class="lib-setup-card">
+              <div class="lib-setup-card-head">
+                <div>
+                  <div class="lib-setup-card-title">Google Gemini &amp; Secure Server Key Access</div>
+                  <div class="lib-setup-card-sub">Google Gemini API access is handled strictly server-side for both Concierge and The Librarian (never exposed to or entered in the browser).</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span id="setupGeminiState" class="lib-provider-state">Checking…</span>
+                  <button id="setupVerifyGeminiBtn" type="button" class="lib-setup-btn secondary compact">Verify AI Studio Key</button>
+                </div>
               </div>
-              <span id="setupActiveCount" class="lib-setup-card-sub">0 connected</span>
+              <div class="lib-setup-check-row">
+                <span><strong>Concierge</strong> · Strictly read-only, defaults to Gemini 3.5 Flash-Lite (highest free quota)</span>
+                <span id="setupConciergeGeminiState" class="lib-provider-state">Checking…</span>
+              </div>
+              <div class="lib-setup-check-row">
+                <label>
+                  <input id="setupLibrarianFallback" type="checkbox" checked/>
+                  <span><strong>The Librarian</strong> · Use server-side Gemini (primary or automatic fallback if local/other models are offline)</span>
+                </label>
+                <span id="setupLibrarianGeminiState" class="lib-provider-state">Checking…</span>
+              </div>
+              <div id="setupGeminiVerifyMsg" class="lib-setup-card-sub" role="status" hidden></div>
+              <div id="setupRouterModels" style="display:flex;flex-direction:column;gap:8px;"></div>
             </div>
-            <div class="lib-provider-grid">
-              ${providerCardsHtml}
-            </div>
-          </div>
 
-          <div class="lib-setup-card" id="setupDiscoveredWrap">
-            <div class="lib-setup-card-head">
-              <div class="lib-setup-card-title">Available Models Across Connections</div>
-              <span id="setupScanSummary" class="lib-setup-card-sub"></span>
+            <div class="lib-setup-card">
+              <div class="lib-setup-card-head">
+                <div>
+                  <div class="lib-setup-card-title">Local &amp; Self-Hosted Endpoint</div>
+                  <div class="lib-setup-card-sub">Connect Ollama, LM Studio, llama.cpp, vLLM, or any OpenAI-compatible LAN endpoint for The Librarian.</div>
+                </div>
+                <button id="setupScanBtn" type="button" class="lib-setup-btn secondary compact">Scan host connections</button>
+              </div>
+              <div class="lib-setup-grid2">
+                <label class="lib-setup-label">
+                  <span>OpenAI-compatible base URL</span>
+                  <input id="setupCustomUrl" class="lib-setup-input" type="text" placeholder="http://127.0.0.1:8000/v1"/>
+                </label>
+                <label class="lib-setup-label">
+                  <span>Ollama URL</span>
+                  <input id="setupOllamaUrl" class="lib-setup-input" type="text" placeholder="http://127.0.0.1:11434"/>
+                </label>
+              </div>
+              <label class="lib-setup-label">
+                <span>Optional local bearer token</span>
+                <input id="key_custom_token" class="lib-setup-input" type="password" autocomplete="off" placeholder="Leave blank if not required"/>
+              </label>
+              <div id="setupEndpointsBar" class="lib-setup-endpoints"></div>
             </div>
-            <div id="setupDiscoveredList" class="lib-setup-list"></div>
-          </div>
 
-          <p id="setupErrorMsg" class="lib-setup-err" hidden></p>
+            <div class="lib-setup-card">
+              <div class="lib-setup-card-head">
+                <div>
+                  <div class="lib-setup-card-title">Cloud &amp; Free-Tier Providers (Simultaneous)</div>
+                  <div class="lib-setup-card-sub">Connect as many providers as you want at once. Keys are stored server-side and never sent back to the browser.</div>
+                </div>
+                <span id="setupActiveCount" class="lib-setup-card-sub">0 connected</span>
+              </div>
+              <div class="lib-provider-grid">
+                ${providerCardsHtml}
+              </div>
+            </div>
+
+            <div class="lib-setup-card" id="setupDiscoveredWrap">
+              <div class="lib-setup-card-head">
+                <div class="lib-setup-card-title">Available Models Across Connections</div>
+                <span id="setupScanSummary" class="lib-setup-card-sub"></span>
+              </div>
+              <div id="setupDiscoveredList" class="lib-setup-list"></div>
+            </div>
+
+            <p id="setupErrorMsg" class="lib-setup-err" hidden></p>
+          </div>
         </div>
 
-        <div class="lib-setup-foot">
-          <span class="lib-setup-card-sub">All configured providers remain active simultaneously.</span>
+        <div class="lib-setup-foot" id="libSetupFoot">
+          <span class="lib-setup-card-sub" id="libSetupFootNote">All configured providers remain active simultaneously.</span>
           <div class="lib-setup-foot-right">
-            <button id="setupCloseBtn" type="button" class="lib-setup-btn secondary">Cancel</button>
+            <button id="setupCloseBtn" type="button" class="lib-setup-btn secondary">Close</button>
             <button id="setupFinishBtn" type="button" class="lib-setup-btn">Save Connections</button>
           </div>
         </div>
@@ -200,7 +287,20 @@
     wrap.querySelector("#setupCloseBtn").onclick = () => close();
     wrap.querySelector("#setupScanBtn").onclick = () => runDiscovery();
     wrap.querySelector("#setupFinishBtn").onclick = () => submitSetup();
-    wrap.querySelector("#setupVerifyGeminiBtn").onclick = () => verifyGeminiConnection();
+    wrap.querySelector("#libSetupModeToggle").onclick = () => {
+      close();
+      if (window.LibraryPortal?.open) {
+        window.LibraryPortal.open();
+      } else {
+        toggleViewMode();
+      }
+    };
+    wrap.querySelector("#onboardingGuestBtn").onclick = () => advanceToHostScan();
+    wrap.querySelector("#onboardingOpenManualBtn").onclick = () => setViewMode("full");
+    wrap.querySelector("#onboardingPreferGoogleBtn").onclick = () => chooseGoogleForLibrarian();
+    wrap.querySelector("#onboardingPickGoogleLibrarianBtn").onclick = () => chooseGoogleForLibrarian();
+    wrap.querySelector("#onboardingSaveLocalBtn").onclick = () => chooseLocalForLibrarian();
+
     wrap.querySelector("#setupUserName").oninput = (e) => {
       e.target.dataset.manualEdit = e.target.value.trim() ? "1" : "";
     };
@@ -213,6 +313,269 @@
     });
   }
 
+  function toggleViewMode() {
+    setViewMode(STATE.viewMode === "onboarding" ? "full" : "onboarding");
+  }
+
+  function setViewMode(mode) {
+    STATE.viewMode = mode;
+    const onbView = document.getElementById("libOnboardingView");
+    const fullView = document.getElementById("libFullSetupView");
+    const toggleBtn = document.getElementById("libSetupModeToggle");
+    const foot = document.getElementById("libSetupFoot");
+    const eyebrow = document.getElementById("libSetupEyebrow");
+    const title = document.getElementById("libSetupTitle");
+
+    if (mode === "onboarding") {
+      if (onbView) onbView.hidden = false;
+      if (fullView) fullView.hidden = true;
+      if (toggleBtn) toggleBtn.textContent = "Manual Settings";
+      if (foot) foot.hidden = true;
+      if (eyebrow) eyebrow.textContent = STATE.onboardingStep === 1 ? "Initial Setup · Step 1 of 2" : "Host Discovery · Step 2 of 2";
+      if (title) title.textContent = "Welcome to The Library";
+      renderOnboardingView();
+    } else {
+      if (onbView) onbView.hidden = true;
+      if (fullView) fullView.hidden = false;
+      if (toggleBtn) toggleBtn.textContent = "First-Run Wizard";
+      if (foot) foot.hidden = false;
+      if (eyebrow) eyebrow.textContent = "Connections & Models";
+      if (title) title.textContent = "The Library · Setup & Model Assignment";
+      if (window.LibraryGoogleAuth?.getState) {
+        renderGoogleAuthSection(window.LibraryGoogleAuth.getState());
+      }
+    }
+  }
+
+  function renderOnboardingView() {
+    const authSnap = window.LibraryGoogleAuth?.getState?.() || null;
+    const step1El = document.getElementById("onboardingStep1");
+    const step2El = document.getElementById("onboardingStep2");
+    const stepTag = document.getElementById("onboardingStepTag");
+    const heroTitle = document.getElementById("onboardingHeroTitle");
+    const heroSub = document.getElementById("onboardingHeroSub");
+    const eyebrow = document.getElementById("libSetupEyebrow");
+
+    if (STATE.onboardingStep === 1) {
+      if (step1El) step1El.hidden = false;
+      if (step2El) step2El.hidden = true;
+      if (stepTag) stepTag.textContent = "Step 1 of 2: Single Sign-On";
+      if (eyebrow) eyebrow.textContent = "Initial Setup · Step 1 of 2";
+      if (heroTitle) heroTitle.textContent = "Welcome to The Library";
+      if (heroSub) heroSub.textContent = "Sign in with your Google account to authorize your Concierge, secure read-only Gmail access, and link your operator profile.";
+      renderOnboardingStep1(authSnap);
+    } else {
+      if (step1El) step1El.hidden = true;
+      if (step2El) step2El.hidden = false;
+      if (stepTag) stepTag.textContent = "Step 2 of 2: Host Model Scan";
+      if (eyebrow) eyebrow.textContent = "Host Discovery · Step 2 of 2";
+      if (heroTitle) heroTitle.textContent = "Scanning Host for AI Models";
+      if (heroSub) heroSub.textContent = "Checking for local running servers (Ollama, LM Studio) to power The Librarian on this computer.";
+      renderOnboardingStep2();
+    }
+  }
+
+  function renderOnboardingStep1(authSnap) {
+    const wrap = document.getElementById("onboardingGsiWrapper");
+    const errEl = document.getElementById("onboardingAuthErr");
+    if (!wrap) return;
+    wrap.replaceChildren();
+
+    if (errEl) {
+      if (authSnap?.lastError) {
+        errEl.textContent = authSnap.lastError;
+        errEl.hidden = false;
+      } else {
+        errEl.hidden = true;
+      }
+    }
+
+    if (authSnap?.user && authSnap?.hasToken) {
+      // User is already signed in
+      const card = document.createElement("div");
+      card.className = "lib-google-row";
+      card.style.width = "100%";
+      card.style.justifyContent = "center";
+      card.style.gap = "18px";
+      const photo = authSnap.profile?.photoUrl || authSnap.user.photoURL;
+      const name = authSnap.profile?.name || authSnap.user.displayName || "Operator";
+      const email = authSnap.profile?.email || authSnap.user.email || "";
+
+      card.innerHTML = `
+        <div class="lib-google-identity">
+          ${photo ? `<img class="lib-google-avatar" src="${esc(photo)}" alt="" referrerpolicy="no-referrer"/>` : ""}
+          <div style="text-align:left;">
+            <div class="lib-google-name">${esc(name)}</div>
+            <div class="lib-google-email">${esc(email)} · Signed in with Google</div>
+          </div>
+        </div>
+      `;
+
+      const nextBtn = document.createElement("button");
+      nextBtn.type = "button";
+      nextBtn.className = "lib-setup-btn";
+      nextBtn.textContent = "Scan Host Computer for Models →";
+      nextBtn.onclick = () => advanceToHostScan();
+
+      const switchBtn = document.createElement("button");
+      switchBtn.type = "button";
+      switchBtn.className = "lib-link-btn";
+      switchBtn.textContent = "Switch Google account";
+      switchBtn.onclick = async () => {
+        await window.LibraryGoogleAuth?.signOut?.();
+      };
+
+      wrap.append(card, nextBtn, switchBtn);
+    } else {
+      // Prompt single sign-on
+      const btn = window.LibraryGoogleAuth?.createSignInButton
+        ? window.LibraryGoogleAuth.createSignInButton(authSnap?.isSigningIn ? "Signing in with Google…" : "Sign in with Google")
+        : null;
+      if (btn) {
+        if (authSnap?.isSigningIn) btn.disabled = true;
+        btn.onclick = async () => {
+          try {
+            await window.LibraryGoogleAuth?.signIn?.();
+            advanceToHostScan();
+          } catch (_) {}
+        };
+        wrap.appendChild(btn);
+      }
+    }
+  }
+
+  function advanceToHostScan() {
+    STATE.onboardingStep = 2;
+    renderOnboardingView();
+    runDiscovery(true);
+  }
+
+  function renderOnboardingStep2() {
+    const scanBox = document.getElementById("onboardingScanningState");
+    const localFoundBox = document.getElementById("onboardingLocalFoundState");
+    const noLocalBox = document.getElementById("onboardingNoLocalState");
+    const listEl = document.getElementById("onboardingLocalList");
+    const foundTitle = document.getElementById("onboardingLocalFoundTitle");
+
+    if (STATE.scanning) {
+      if (scanBox) scanBox.hidden = false;
+      if (localFoundBox) localFoundBox.hidden = true;
+      if (noLocalBox) noLocalBox.hidden = true;
+      return;
+    }
+
+    if (scanBox) scanBox.hidden = true;
+
+    // Filter discovered models for local instances (Ollama, LM Studio, reachable local)
+    const localModels = STATE.discoveredModels.filter(
+      (m) => m.isLocal || m.provider === "ollama" || m.provider === "lmstudio" || (m.status === "reachable" && m.provider === "local")
+    );
+
+    if (localModels.length > 0) {
+      if (localFoundBox) localFoundBox.hidden = false;
+      if (noLocalBox) noLocalBox.hidden = true;
+      if (foundTitle) foundTitle.textContent = `Found ${localModels.length} local model${localModels.length === 1 ? "" : "s"} on host`;
+
+      if (!STATE.selectedLocalModel || !localModels.some((m) => m.id === STATE.selectedLocalModel)) {
+        STATE.selectedLocalModel = localModels[0].id;
+      }
+
+      if (listEl) {
+        listEl.innerHTML = localModels
+          .map((m) => {
+            const isSel = m.id === STATE.selectedLocalModel;
+            return `
+            <label class="lib-local-model-item ${isSel ? "selected" : ""}" data-model-id="${esc(m.id)}">
+              <input type="radio" name="onboardingLocalRadio" value="${esc(m.id)}" ${isSel ? "checked" : ""}/>
+              <div class="lib-local-model-meta-col">
+                <span class="lib-local-model-title">${esc(m.label || m.id)}</span>
+                <span class="lib-local-model-sub">${esc(m.provider)} · ${esc(m.tier || "Local")} · Ready</span>
+              </div>
+            </label>`;
+          })
+          .join("");
+
+        listEl.querySelectorAll(".lib-local-model-item").forEach((label) => {
+          label.onclick = () => {
+            const id = label.getAttribute("data-model-id");
+            if (id) {
+              STATE.selectedLocalModel = id;
+              listEl.querySelectorAll(".lib-local-model-item").forEach((it) => it.classList.remove("selected"));
+              label.classList.add("selected");
+              const rad = label.querySelector("input[type='radio']");
+              if (rad) rad.checked = true;
+            }
+          };
+        });
+      }
+    } else {
+      if (localFoundBox) localFoundBox.hidden = true;
+      if (noLocalBox) noLocalBox.hidden = false;
+    }
+  }
+
+  async function chooseGoogleForLibrarian() {
+    const authState = window.LibraryGoogleAuth?.getState?.();
+    const userName = authState?.profile?.name || authState?.user?.displayName || STATE.status?.userName || "Operator";
+    try {
+      const resp = await fetch("/api/setup/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userName,
+          userEmail: authState?.profile?.email || authState?.user?.email || STATE.status?.userEmail || "",
+          googlePhotoUrl: authState?.profile?.photoUrl || authState?.user?.photoURL || STATE.status?.googlePhotoUrl || "",
+          librarianModel: "gemini-4-hydrogen",
+          librarianFallbackGemini: true,
+          keys: collectKeys(),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Failed to configure Librarian with Google.");
+      if (data.status) applyStatusToUi(data.status);
+      close();
+      STATE.onCompleteCallbacks.forEach((fn) => {
+        try { fn(data.status); } catch (_) {}
+      });
+    } catch (err) {
+      alert(err.message || "Could not save configuration.");
+    }
+  }
+
+  async function chooseLocalForLibrarian() {
+    const selected = STATE.selectedLocalModel;
+    if (!selected) {
+      alert("Please select a local model from the list.");
+      return;
+    }
+    const authState = window.LibraryGoogleAuth?.getState?.();
+    const fallbackChecked = Boolean(document.getElementById("onboardingLocalFallbackCheck")?.checked);
+    const userName = authState?.profile?.name || authState?.user?.displayName || STATE.status?.userName || "Operator";
+    try {
+      const resp = await fetch("/api/setup/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userName,
+          userEmail: authState?.profile?.email || authState?.user?.email || STATE.status?.userEmail || "",
+          googlePhotoUrl: authState?.profile?.photoUrl || authState?.user?.photoURL || STATE.status?.googlePhotoUrl || "",
+          librarianModel: selected,
+          librarianFallbackGemini: fallbackChecked,
+          keys: collectKeys(),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Failed to set Librarian model.");
+      if (data.status) applyStatusToUi(data.status);
+      close();
+      STATE.onCompleteCallbacks.forEach((fn) => {
+        try { fn(data.status); } catch (_) {}
+      });
+    } catch (err) {
+      alert(err.message || "Could not save local model.");
+    }
+  }
+
   function collectKeys() {
     const keys = {};
     for (const k of ALL_KEY_NAMES) {
@@ -223,6 +586,11 @@
   }
 
   function renderGoogleAuthSection(authSnap) {
+    if (STATE.viewMode === "onboarding") {
+      renderOnboardingStep1(authSnap);
+      return;
+    }
+
     const badge = document.getElementById("setupGoogleBadge");
     const nameEl = document.getElementById("setupGoogleName");
     const emailEl = document.getElementById("setupGoogleEmail");
@@ -426,17 +794,19 @@
     const sel = document.getElementById("setupLibrarianSelect");
     const inp = document.getElementById("setupLibrarianModel");
     if (!sel || !inp) return;
-    const current = inp.value.trim() || STATE.status?.librarianModel || DEFAULT_LIBRARIAN_MODEL;
+    const current = (inp.value || STATE.status?.librarianModel || DEFAULT_LIBRARIAN_MODEL).trim();
     const seen = new Set();
     const opts = [];
+
     const addOpt = (id, label) => {
       if (!id || seen.has(id)) return;
       seen.add(id);
-      opts.push({ id, label });
+      opts.push({ id, label: label || id });
     };
-    addOpt("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (Highest Free Quota)");
-    addOpt("gemini-helium", "Gemini Helium (Balanced)");
-    addOpt(DEFAULT_LIBRARIAN_MODEL, "Gemini 4 Hydrogen (Librarian Default)");
+
+    addOpt("gemini-4-hydrogen", "Gemini 4 Hydrogen (Recommended Google Reasoning)");
+    addOpt("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (High Quota)");
+    addOpt("gemini-helium", "Gemini Helium");
     addOpt("gemini-4-live", "Gemini 4 Live");
     for (const m of STATE.discoveredModels) {
       addOpt(m.id, `${m.label || m.id} · ${m.provider}`);
@@ -462,7 +832,7 @@
                 `<span>${esc(ep.name || ep.url)}: <strong>${ep.reachable ? "Reachable" : "Offline"}</strong></span>`
             )
             .join(" · ")
-        : "<span>Click Scan all connections to verify endpoints and populate available models.</span>";
+        : "<span>Click Scan host connections to verify endpoints and populate available models.</span>";
     }
     if (sum) sum.textContent = `${STATE.discoveredModels.length} model${STATE.discoveredModels.length === 1 ? "" : "s"}`;
 
@@ -502,7 +872,7 @@
     });
   }
 
-  async function runDiscovery() {
+  async function runDiscovery(isOnboarding = false) {
     if (STATE.scanning) return;
     STATE.scanning = true;
     const scanBtn = document.getElementById("setupScanBtn");
@@ -512,6 +882,8 @@
       scanBtn.textContent = "Scanning…";
     }
     if (errEl) errEl.hidden = true;
+    if (isOnboarding) renderOnboardingStep2();
+
     try {
       const resp = await fetch("/api/setup/discover", {
         method: "POST",
@@ -537,7 +909,10 @@
       STATE.scanning = false;
       if (scanBtn) {
         scanBtn.disabled = false;
-        scanBtn.textContent = "Scan all connections";
+        scanBtn.textContent = "Scan host connections";
+      }
+      if (isOnboarding || STATE.viewMode === "onboarding") {
+        renderOnboardingStep2();
       }
     }
   }
@@ -609,7 +984,6 @@
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Save failed");
       if (data.status) applyStatusToUi(data.status);
-      // Clear plaintext inputs after saving server-side
       for (const k of ALL_KEY_NAMES) {
         const el = document.getElementById("key_" + k);
         if (el) el.value = "";
@@ -632,17 +1006,34 @@
     }
   }
 
-  async function open() {
+  async function open(opts = {}) {
     ensureDom();
     const wrap = document.getElementById("libSetupBackdrop");
     wrap.classList.add("on");
+
+    const mode = opts.mode || (STATE.status && !STATE.status.setupCompleted ? "onboarding" : "full");
+    setViewMode(mode);
+
     if (window.LibraryGoogleAuth?.init) {
-      window.LibraryGoogleAuth.init().then((snap) => renderGoogleAuthSection(snap)).catch(() => {});
+      window.LibraryGoogleAuth.init()
+        .then((snap) => renderGoogleAuthSection(snap))
+        .catch(() => {});
     }
     try {
       const res = await fetch("/api/setup/status");
-      if (res.ok) applyStatusToUi(await res.json());
+      if (res.ok) {
+        const st = await res.json();
+        applyStatusToUi(st);
+        if (!opts.mode && !st.setupCompleted) {
+          setViewMode("onboarding");
+        }
+      }
     } catch (_) {}
+  }
+
+  function openOnboarding() {
+    STATE.onboardingStep = 1;
+    open({ mode: "onboarding" });
   }
 
   function close() {
@@ -661,5 +1052,5 @@
     }
   }
 
-  window.LibrarySetup = { init, open, close };
+  window.LibrarySetup = { init, open, openOnboarding, close };
 })();

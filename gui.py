@@ -74,7 +74,7 @@ def _page(name):
     desk = Path(BASE) / "desk"
     import re
     for asset in ("reading-room.css", "reading-room.js", "setup.css", "setup.js",
-                  "google-auth.js", "journal-atlas.js", "live.js", "voice.js", "pcm.js"):
+                  "google-auth.js", "portal.css", "portal.js", "journal-atlas.js", "live.js", "voice.js", "pcm.js"):
         f = desk / asset
         if f.exists() and f"/{asset}" in text:
             text = re.sub(

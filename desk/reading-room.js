@@ -1686,12 +1686,30 @@ async function sendLetterReply(event) {
 }
 
 function updateSetupButtonLabel(authSnap, serverName) {
-  const btn = $("openSetup");
-  if (!btn) return;
   const full = authSnap?.profile?.name || authSnap?.user?.displayName || serverName || "";
-  const label = full && full !== "Operator" ? `Setup · ${full.split(/\s+/)[0]}` : "Setup";
-  const span = btn.querySelector("span") || btn;
-  span.textContent = label;
+  const first = full && full !== "Operator" ? full.split(/\s+/)[0] : "";
+  const badge = $("wordmarkUserBadge");
+  const brandBtn = $("brandSetupBtn");
+  if (badge) {
+    if (first) {
+      badge.textContent = first;
+      badge.hidden = false;
+    } else {
+      badge.textContent = "";
+      badge.hidden = true;
+    }
+  }
+  if (brandBtn) {
+    brandBtn.title = full
+      ? `The Library · Operator: ${full} · Click to reassign models & setup`
+      : "The Library · Click to reassign models & setup";
+  }
+  const oldBtn = $("openSetup");
+  if (oldBtn) {
+    const label = first ? `Setup · ${first}` : "Setup";
+    const span = oldBtn.querySelector("span") || oldBtn;
+    span.textContent = label;
+  }
 }
 
 async function refreshRoom() {
@@ -1765,7 +1783,8 @@ async function clearActiveChat() {
 }
 if ($("clearChatBtn")) $("clearChatBtn").onclick = clearActiveChat;
 
-$("openSetup").onclick = () => window.LibrarySetup?.open();
+if ($("brandSetupBtn")) $("brandSetupBtn").onclick = () => window.LibrarySetup?.open();
+if ($("openSetup")) $("openSetup").onclick = () => window.LibrarySetup?.open();
 $("openMailbox").onclick = async () => {
   try {
     await Promise.all([fetchAllLetters(), fetchChangeRequests()]);
@@ -1888,5 +1907,6 @@ window.LibrarySetup?.init({
     updateSetupButtonLabel(window.LibraryGoogleAuth?.getState?.(), status?.userName);
   },
 });
+window.refreshRoom = refreshRoom;
 refreshRoom();
 setInterval(refreshRoom, 3000);

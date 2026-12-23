@@ -166,13 +166,52 @@ def _get_json(url: str, timeout: float = 5.0) -> Any:
         return json.loads(response.read().decode("utf-8"))
 
 
-def _scan_openai_endpoint(base: str) -> tuple[List[Dict[str, str]], bool]:
-    """One OpenAI-compatible /models endpoint -> (model entries, reachable)."""
+def _probe_ollama_endpoint(base: str) -> tuple[List[Dict[str, Any]], bool]:
+    clean = (base or "http://127.0.0.1:11434").rstrip("/")
     try:
-        data = _get_json(base.rstrip("/") + "/models")
-        entries = [{"id": str(m.get("id", "")), "label": str(m.get("id", "")),
-                    "provider": "local"} for m in data.get("data", []) if m.get("id")]
-        return entries, True
+        data = _get_json(f"{clean}/api/tags", timeout=1.5)
+        raw_list = data.get("models") or []
+        models: List[Dict[str, Any]] = []
+        for m in raw_list:
+            name = str(m.get("name") or "").strip()
+            if not name:
+                continue
+            models.append({
+                "id": f"ollama:{name}",
+                "label": f"{name} (Ollama)",
+                "provider": "ollama",
+                "endpoint": f"{clean}/v1",
+                "status": "reachable",
+                "tier": "Local Ollama",
+                "recommendedFor": "librarian",
+                "isLocal": True,
+            })
+        return models, True
+    except Exception:
+        return [], False
+
+
+def _probe_lmstudio_endpoint(base: str = "http://127.0.0.1:1234") -> tuple[List[Dict[str, Any]], bool]:
+    clean = (base or "http://127.0.0.1:1234").rstrip("/")
+    try:
+        data = _get_json(f"{clean}/v1/models", timeout=1.5)
+        raw_list = data.get("data") or []
+        models: List[Dict[str, Any]] = []
+        for m in raw_list:
+            mid = str(m.get("id") or "").strip()
+            if not mid:
+                continue
+            models.append({
+                "id": f"lmstudio:{mid}",
+                "label": f"{mid} (LM Studio)",
+                "provider": "lmstudio",
+                "endpoint": f"{clean}/v1",
+                "status": "reachable",
+                "tier": "Local LM Studio",
+                "recommendedFor": "librarian",
+                "isLocal": True,
+            })
+        return models, True
     except Exception:
         return [], False
 
@@ -190,7 +229,21 @@ def discover(payload: Dict[str, Any]) -> Dict[str, Any]:
     data["provider_keys"] = keys
 
     endpoints: List[Dict[str, Any]] = []
-    models: List[Dict[str, str]] = []
+    models: List[Dict[str, Any]] = []
+
+    # 1. Probe Ollama on host (custom URL or default port 11434)
+    ollama_url = data.get("ollama_url") or "http://127.0.0.1:11434"
+    o_models, o_ok = _probe_ollama_endpoint(ollama_url)
+    endpoints.append({"name": "Ollama Local", "url": ollama_url, "reachable": o_ok, "count": len(o_models)})
+    models.extend(o_models)
+
+    # 2. Probe LM Studio on host (port 1234)
+    lm_models, lm_ok = _probe_lmstudio_endpoint("http://127.0.0.1:1234")
+    if lm_ok or lm_models:
+        endpoints.append({"name": "LM Studio Local", "url": "http://127.0.0.1:1234", "reachable": lm_ok, "count": len(lm_models)})
+        models.extend(lm_models)
+
+    # 3. Custom OpenAI-compatible endpoint
     bases = [data.get("custom_model_url") or ""]
     try:
         from model_defaults import compatible_base_url
@@ -201,8 +254,9 @@ def discover(payload: Dict[str, Any]) -> Dict[str, Any]:
         if not base:
             continue
         entries, reachable = _scan_openai_endpoint(base)
-        endpoints.append({"url": base, "reachable": reachable, "kind": "openai"})
+        endpoints.append({"name": "Custom Endpoint", "url": base, "reachable": reachable, "kind": "openai", "count": len(entries)})
         models.extend(entries)
+
     seen, uniq = set(), []
     for m in models:
         if m["id"] and m["id"] not in seen:

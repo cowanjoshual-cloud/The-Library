@@ -113,6 +113,35 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
   min-width: 0;
 }
 
+.wordmark-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 4px 10px;
+  margin: -4px -10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wordmark-btn:hover {
+  background: rgba(217, 172, 104, 0.08);
+  border-color: rgba(217, 172, 104, 0.32);
+}
+
+.wordmark-btn:hover .wordmark {
+  color: #f7ecd2;
+  text-shadow: 0 0 10px rgba(217, 172, 104, 0.35);
+}
+
+.wordmark-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .wordmark {
   font-family: var(--display);
   font-size: 1rem;
@@ -121,6 +150,20 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
   color: var(--ink);
   white-space: nowrap;
   flex-shrink: 0;
+  transition: color 0.2s ease;
+}
+
+.wordmark-badge {
+  font-family: var(--display);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: rgba(217, 172, 104, 0.12);
+  border: 1px solid rgba(217, 172, 104, 0.3);
+  border-radius: 3px;
+  padding: 2px 7px;
+  line-height: 1.2;
 }
 
 .chamber-tabs {
