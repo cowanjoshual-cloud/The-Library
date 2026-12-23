@@ -26,6 +26,10 @@ library/
 # Sessions are runtime transcript state
 sessions/
 
+# Runtime state ledgers (memory_ledger, state_ledger, blue_green ledger,
+# multi_stream sessions) — host state, never code. Untracked 2026-12-23.
+.runtime/
+
 # Secrets and host configuration (env files, keys, provider credentials)
 .env
 .env.*
