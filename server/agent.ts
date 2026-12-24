@@ -1,6 +1,6 @@
 // server/agent.ts — split out of the former monolithic server.ts (2026-12-23).
 import path from "node:path";
-import { LibraryStore, type ChatMessageRecord, type FolioStep, type LetterRecord } from "../src/libraryStore.ts";
+import { DEFAULT_CHAT_MODEL, LibraryStore, type ChatMessageRecord, type FolioStep, type LetterRecord } from "../src/libraryStore.ts";
 import { callLibrarianModel, discoverServedLlms, getGeminiAudioClient, getGeminiClient, validateEndpointUrl, type JarvisToolAction } from "../src/modelBackend.ts";
 import { atomicEngine, blueGreen, multiStreamEngine, smartRouter, store } from "./context.ts";
 import { errorMessage, readSoulExcerpt, safeJsonStringify, safeString } from "./util.ts";
@@ -16,7 +16,7 @@ export async function askModel(systemInstruction: string, prompt: string, model?
   const targetModel =
     model && model !== "local-librarian" && model.startsWith("gemini-")
       ? model
-      : configured || "gemini-3.5-flash-lite";
+      : configured || DEFAULT_CHAT_MODEL;
   const interaction = await ai.interactions.create({
     model: targetModel,
     input: prompt,

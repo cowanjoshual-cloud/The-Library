@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import express, { type Request, type Response, type NextFunction } from "express";
+import { DEFAULT_CHAT_MODEL } from "../src/libraryStore.ts";
 import { app, store } from "./context.ts";
 import { ROOT } from "./paths.ts";
 import { getSetupStatusPayload } from "./setup.ts";
@@ -96,7 +97,7 @@ app.get("/api/google/config", (_req, res) => {
       firebaseConfig,
       scopes: GOOGLE_OAUTH_SCOPES,
       geminiConfigured: Boolean((process.env.GEMINI_API_KEY || "").trim()),
-      conciergeDefaultModel: "gemini-3.5-flash-lite",
+      conciergeDefaultModel: DEFAULT_CHAT_MODEL,
     });
   } catch (err) {
     sendJsonError(res, 500, errorMessage(err, "Failed to read Google config"));

@@ -3,6 +3,12 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 
+// Single source of truth for the default concierge/chat model. The store's
+// chatModel field, health probes, and status endpoints all reference this so
+// the literal lives in exactly one place (config/models.json "chat_model"
+// still overrides it at seed time).
+export const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
+
 export interface PanelDef {
   id: string;
   name: string;
@@ -331,7 +337,7 @@ export class LibraryStore {
     nous: process.env.NOUS_API_KEY || "",
   };
 
-  chatModel: string = "gemini-3.5-flash-lite";
+  chatModel: string = DEFAULT_CHAT_MODEL;
   routingRules: Record<string, string[]> = {};
   // Optional "difficulty" section of config/routing_rules.json, consumed by
   // JarvisSmartRouter.setDifficultyConfig (shared keyword source, both lanes).

@@ -1,5 +1,6 @@
 // server/council.ts — split out of the former monolithic server.ts (2026-12-23).
 import { callLibrarianModel, discoverServedLlms, getGeminiAudioClient, getGeminiClient, validateEndpointUrl, type JarvisToolAction } from "../src/modelBackend.ts";
+import { DEFAULT_CHAT_MODEL } from "../src/libraryStore.ts";
 import { askModel } from "./agent.ts";
 import { app, smartRouter, store, tieredMemory } from "./context.ts";
 import { errorMessage, getBodyObject, safeJsonStringify, safeString, sendJsonError } from "./util.ts";
@@ -249,7 +250,7 @@ app.post("/api/council/message", async (req, res) => {
           `Table transcript so far:\n${runningLog}`;
 
         let rawOut = "";
-        let usedModel = seat.useLibrarianRouter ? store.librarianModel : store.chatModel || "gemini-3.5-flash-lite";
+        let usedModel = seat.useLibrarianRouter ? store.librarianModel : store.chatModel || DEFAULT_CHAT_MODEL;
         let failedModel = false;
 
         try {
@@ -409,7 +410,7 @@ app.post("/api/council/message", async (req, res) => {
           const fallback = (await askModel(synthSys, synthPrompt)).trim();
           if (fallback) {
             finalSummary = fallback;
-            synthModel = store.chatModel || "gemini-3.5-flash-lite";
+            synthModel = store.chatModel || DEFAULT_CHAT_MODEL;
           }
         } catch {
           // keep default summary when both librarian and fallback synthesis fail

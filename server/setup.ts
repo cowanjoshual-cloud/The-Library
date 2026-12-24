@@ -1,6 +1,7 @@
 // server/setup.ts — split out of the former monolithic server.ts (2026-12-23).
 import http from "node:http";
 import { callLibrarianModel, discoverServedLlms, getGeminiAudioClient, getGeminiClient, validateEndpointUrl, type JarvisToolAction } from "../src/modelBackend.ts";
+import { DEFAULT_CHAT_MODEL } from "../src/libraryStore.ts";
 import { app, smartRouter, store } from "./context.ts";
 import { getFirebasePublicConfig } from "./google.ts";
 import { redactSecrets } from "../src/redaction.ts";
@@ -25,7 +26,7 @@ export function getSetupStatusPayload() {
     customModelUrl: store.customModelUrl,
     ollamaUrl: store.ollamaUrl,
     librarianModel: store.librarianModel,
-    conciergeDefaultModel: "gemini-3.5-flash-lite",
+    conciergeDefaultModel: DEFAULT_CHAT_MODEL,
     librarianFallbackGemini: store.librarianFallbackGemini,
     geminiConfigured,
     conciergeGeminiReady: geminiConfigured,
@@ -107,7 +108,7 @@ app.post("/api/setup/verify-gemini", async (_req, res) => {
       return;
     }
     const probe = await ai.interactions.create({
-      model: "gemini-3.5-flash-lite",
+      model: DEFAULT_CHAT_MODEL,
       input: "Reply with OK.",
       system_instruction: "Health check. Reply briefly.",
       store: false,
@@ -118,7 +119,7 @@ app.post("/api/setup/verify-gemini", async (_req, res) => {
       verified,
       conciergeReady: verified,
       librarianReady: verified && (store.librarianModel.startsWith("gemini-") || store.librarianFallbackGemini),
-      conciergeModel: "gemini-3.5-flash-lite",
+      conciergeModel: DEFAULT_CHAT_MODEL,
       librarianModel: store.librarianModel,
       message: verified
         ? "Server-side Google Gemini API key verified for Concierge and The Librarian."

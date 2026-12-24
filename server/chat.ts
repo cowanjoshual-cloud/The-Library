@@ -1,5 +1,6 @@
 // server/chat.ts — split out of the former monolithic server.ts (2026-12-23).
 import { callLibrarianModel, discoverServedLlms, getGeminiAudioClient, getGeminiClient, validateEndpointUrl, type JarvisToolAction } from "../src/modelBackend.ts";
+import { DEFAULT_CHAT_MODEL } from "../src/libraryStore.ts";
 import { handleJarvisRequest, handleLibrarianChat } from "./agent.ts";
 import { app, smartRouter, store } from "./context.ts";
 import { extractGoogleBearerToken } from "./google.ts";
@@ -169,7 +170,7 @@ app.post("/api/concierge/speech", async (req, res) => {
 app.get("/api/concierge/status", (_req, res) => {
   try {
     const routerSnap = smartRouter.getSnapshot();
-    const lastRoute = routerSnap.recentDecisions[0]?.model || "gemini-3.5-flash-lite";
+    const lastRoute = routerSnap.recentDecisions[0]?.model || DEFAULT_CHAT_MODEL;
     res.json({
       phase: store.phase,
       running: store.running,
