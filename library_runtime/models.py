@@ -11,8 +11,23 @@ def provider():
     if descriptor:
         data = json.loads(Path(descriptor).expanduser().read_text())
         return data["base_url"].rstrip("/"), data.get("api_key")
-    return (os.getenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL", "").strip().rstrip("/") or None,
-            os.getenv("LIBRARY_OPENAI_COMPATIBLE_API_KEY", "").strip() or None)
+    base = os.getenv("LIBRARY_OPENAI_COMPATIBLE_BASE_URL", "").strip().rstrip("/")
+    key = os.getenv("LIBRARY_OPENAI_COMPATIBLE_API_KEY", "").strip() or None
+    if not base:
+        # Onboarding fallback: honour the endpoint a visitor saved through the
+        # setup portal (providers.json custom_model_url + custom_token). Without
+        # this, a first-time user who completes onboarding with a custom URL is
+        # still told "no model provider configured" — the portal is a dead end.
+        try:
+            from . import setup as _setup
+            data = _setup.load()
+            base = str(data.get("custom_model_url") or "").strip().rstrip("/")
+            if base:
+                key = (str((data.get("provider_keys") or {}).get("custom_token") or "").strip()
+                       or key)
+        except Exception:
+            pass
+    return (base or None), key
 
 
 def assigned(role):
