@@ -82,5 +82,18 @@
       "for me",
       "please"
     ]
+  },
+  "difficulty": {
+    "$comment": "Shared difficulty signals for the Node/web lane (JarvisSmartRouter.classifyDifficulty). The Python lane reads only 'rules'; this section is its counterpart so routing keywords stay in one config file for both stacks.",
+    "complex_length": 180,
+    "standard_length": 55,
+    "complex_signals": [
+      "\\b(code|edit|modify|refactor|patch|create panel|new panel|implement|debug|audit|verify|script|algorithm)\\b",
+      "\\b(research|search|web|fetch|url|analyze|compare|summarize all|consolidate|multi|every panel|push)\\b",
+      "\\b(folio|dossier|letter|memory|ledger|schedule|workflow|librarian)\\b"
+    ],
+    "standard_signals": [
+      "\\b(how|why|what|list|check|run|find|tell|explain|show)\\b"
+    ]
   }
 }

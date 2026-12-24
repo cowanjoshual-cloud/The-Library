@@ -4,6 +4,9 @@ Narrow, pattern-based: obvious credential shapes only. This is not a
 general-purpose scrubber; it keeps keys/tokens that tools happen to read
 from being copied into permanent folio Markdown/JSON or the service
 journal, while leaving ordinary content untouched.
+
+This pattern list is canonical: the Node/web lane mirrors it in
+``src/redaction.ts``. Keep the two files in sync when adding shapes.
 """
 from __future__ import annotations
 

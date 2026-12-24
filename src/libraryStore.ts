@@ -333,6 +333,9 @@ export class LibraryStore {
 
   chatModel: string = "gemini-3.5-flash-lite";
   routingRules: Record<string, string[]> = {};
+  // Optional "difficulty" section of config/routing_rules.json, consumed by
+  // JarvisSmartRouter.setDifficultyConfig (shared keyword source, both lanes).
+  routerDifficulty: Record<string, unknown> | null = null;
   idlePaused: boolean = false;
   appearance = {
     accent: "#5b8cff",
@@ -533,11 +536,12 @@ export class LibraryStore {
       this.librarianModel = modelsCfg.chat_model;
     }
 
-    const rulesCfg = readJsonSafe<{ rules?: Record<string, string[]> }>(
+    const rulesCfg = readJsonSafe<{ rules?: Record<string, string[]>; difficulty?: Record<string, unknown> }>(
       path.join(this.rootDir, "config", "routing_rules.json"),
       { rules: {} }
     );
     this.routingRules = rulesCfg.rules || {};
+    this.routerDifficulty = rulesCfg.difficulty || null;
 
     const builtInPanels: Array<Omit<PanelDef, "code" | "live" | "core" | "model_name"> & { core?: boolean }> = [
       {

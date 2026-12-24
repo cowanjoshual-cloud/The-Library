@@ -16,6 +16,13 @@ export interface FreeModelSlot {
   lastLatencyMs: number | null;
 }
 
+export interface DifficultyConfig {
+  complex_length?: number;
+  standard_length?: number;
+  complex_signals?: string[];
+  standard_signals?: string[];
+}
+
 export interface RouteDecision {
   model: string;
   provider: FreeModelSlot["provider"];
@@ -99,6 +106,36 @@ export class JarvisSmartRouter {
 
   readonly history: RouteDecision[] = [];
 
+  // Difficulty signals. Defaults match the historical hardcoded values; the
+  // shared config/routing_rules.json "difficulty" section can override them so
+  // both stacks read their routing keywords from one config file.
+  private complexLength = 180;
+  private standardLength = 55;
+  private complexSignals: RegExp[] = [
+    /\b(code|edit|modify|refactor|patch|create panel|new panel|implement|debug|audit|verify|script|algorithm)\b/,
+    /\b(research|search|web|fetch|url|analyze|compare|summarize all|consolidate|multi|every panel|push)\b/,
+    /\b(folio|dossier|letter|memory|ledger|schedule|workflow|librarian)\b/,
+  ];
+  private standardSignal = /\b(how|why|what|list|check|run|find|tell|explain|show)\b/;
+
+  setDifficultyConfig(cfg?: DifficultyConfig | null): void {
+    if (!cfg) return;
+    if (typeof cfg.complex_length === "number" && cfg.complex_length > 0) this.complexLength = cfg.complex_length;
+    if (typeof cfg.standard_length === "number" && cfg.standard_length > 0) this.standardLength = cfg.standard_length;
+    const compile = (list?: string[]): RegExp[] | null => {
+      if (!Array.isArray(list) || list.length === 0) return null;
+      try {
+        return list.map((s) => new RegExp(s));
+      } catch {
+        return null; // invalid regex in config: keep defaults
+      }
+    };
+    const complex = compile(cfg.complex_signals);
+    if (complex) this.complexSignals = complex;
+    const standard = compile(cfg.standard_signals);
+    if (standard) this.standardSignal = standard[0];
+  }
+
   private pruneSlot(slot: FreeModelSlot, now: number): void {
     const day = todayStamp();
     if (slot.dailyDate !== day) {
@@ -114,15 +151,10 @@ export class JarvisSmartRouter {
     const text = (prompt || "").trim();
     const low = text.toLowerCase();
 
-    const complexSignals = [
-      /\b(code|edit|modify|refactor|patch|create panel|new panel|implement|debug|audit|verify|script|algorithm)\b/,
-      /\b(research|search|web|fetch|url|analyze|compare|summarize all|consolidate|multi|every panel|push)\b/,
-      /\b(folio|dossier|letter|memory|ledger|schedule|workflow|librarian)\b/,
-    ];
-    if (text.length > 180 || complexSignals.some((re) => re.test(low))) {
+    if (text.length > this.complexLength || this.complexSignals.some((re) => re.test(low))) {
       return "complex";
     }
-    if (text.length > 55 || /\b(how|why|what|list|check|run|find|tell|explain|show)\b/.test(low)) {
+    if (text.length > this.standardLength || this.standardSignal.test(low)) {
       return "standard";
     }
     return "light";

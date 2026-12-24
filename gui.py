@@ -424,7 +424,12 @@ async def api_routing_rules_set(req: Request):
         return JSONResponse({"error": "rules must be a JSON object"}, status_code=400)
     try:
         target = config_path("routing_rules.json", write=True)
-        JsonStore(target).write({"rules": rules})
+        # Preserve other top-level sections (e.g. "difficulty" read by the
+        # Node lane's smart router); only the "rules" mapping is replaced.
+        existing = JsonStore(target).read(default=None)
+        payload = dict(existing) if isinstance(existing, dict) else {}
+        payload["rules"] = rules
+        JsonStore(target).write(payload)
         lib.router.rules_path = target
         lib.router.reload_routing_rules()
         return {"ok": True, "rules": lib.router.routing_rules}
