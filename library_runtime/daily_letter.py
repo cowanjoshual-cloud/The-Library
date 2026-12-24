@@ -247,6 +247,30 @@ def fallback_body(d: Dict[str, Any]) -> str:
 
 # --------------------------------------------------------------------- compose
 
+def _has_no_activity() -> bool:
+    """True when the Library has recorded nothing real yet (fresh install):
+    no folio entries, no finished jobs, and no letters on disk."""
+    try:
+        entries = _root() / "library" / "entries"
+        if entries.is_dir() and (any(entries.glob("*.md")) or any(entries.glob("*.json"))):
+            return False
+    except Exception:
+        pass
+    try:
+        jobs = json.loads((_root() / "library" / "jobs.json")
+                          .read_text(encoding="utf-8")).get("jobs", {})
+        if any(j.get("status") == "done" for j in jobs.values()):
+            return False
+    except Exception:
+        pass
+    try:
+        if letters.all_letters():
+            return False
+    except Exception:
+        pass
+    return True
+
+
 def _pending_for(dawn: dt.datetime) -> Optional[Dict[str, Any]]:
     """A daily letter already filed for this dawn (delivered or not)."""
     try:
@@ -279,6 +303,13 @@ def compose(desk, lib=None, force: bool = False) -> Dict[str, Any]:
             return {"skipped": "already-filed", "letter": {
                 "id": existing.get("id"), "deliver_at": existing.get("deliver_at"),
                 "dawn_delivered": existing.get("dawn_delivered")}}
+        quiet = _has_no_activity()
+        if quiet:
+            # A fresh install has nothing real to say: no folios, no finished
+            # jobs, no letters. Composing then files an empty digest letter
+            # seconds after first boot — odd for a first-time visitor. Wait
+            # until the Library has actually recorded something.
+            return {"skipped": "no-activity"}
     d = digest(desk)
     body, composed_by = None, "digest"
     if lib is not None:

@@ -857,13 +857,50 @@ def _librarian_tool(desk, name, args):
         return f"tool error: {e}"
 
 
+def _provider_configured() -> bool:
+    """True when ANY model source is set up: an OpenAI-compatible endpoint,
+    a Gemini API key, or a saved provider key from onboarding. Used to keep
+    the no-model degraded turn honest-but-helpful for a fresh install
+    instead of dumping Library internals at a first-time visitor."""
+    try:
+        from model_defaults import compatible_base_url
+        if compatible_base_url():
+            return True
+    except Exception:
+        pass
+    try:
+        from .credentials import secret
+        if str(secret("GEMINI_API_KEY") or "").strip():
+            return True
+    except Exception:
+        pass
+    try:
+        from . import setup as _setup
+        keys = _setup.load().get("provider_keys") or {}
+        if any(str(v or "").strip() for v in keys.values()):
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _grounded_fallback(desk, text, collected=None):
     """Model unreachable: answer from the Library's own records instead of stalling.
 
     Operator asked for library work/files while Studio was down — a degraded turn
     should still hand him what the stacks actually hold, honestly labelled:
     shelf hits (title + citation), real file paths, and recent folios/letters.
+
+    With NO model source configured at all (fresh install), the stacks dump
+    reads like debugging output to a new visitor — answer with plain setup
+    guidance instead. The dump stays for the configured-but-down case.
     """
+    if not _provider_configured():
+        return ("I don't have a model to speak with yet — no model provider is "
+                "configured on this install. Finish setup (or open Settings) and "
+                "connect one: a Google API key for the Concierge, or an "
+                "OpenAI-compatible endpoint — Ollama, LM Studio, or any /v1 URL — "
+                "for the Librarian. Once that's done I can answer properly.")
     lines = ["My model is unreachable right now, so I read the stacks directly:"]
     if collected:
         lines.extend("Prior observation: " + c for c in collected[-2:])
