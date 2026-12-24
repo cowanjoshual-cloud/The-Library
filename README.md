@@ -1,18 +1,17 @@
 # The Library
 
-This repository contains the whole project with one shared front desk (`desk/hub.html`) and unified Concierge + Librarian API contract (`/api/concierge/*`, `/api/memory/adventure`, `/api/network/info`). Start with the [infrastructure map](INFRASTRUCTURE.md) or [model guide](MODEL_GUIDE.md).
+This repository contains the whole project with one shared front desk (`desk/reading-room.html`) and unified Concierge + Librarian API contract (`/api/concierge/*`, `/api/memory/adventure`, `/api/network/info`). Start with the [infrastructure map](INFRASTRUCTURE.md) or the [librarian self guide](LIBRARIAN_SELF_GUIDE.md).
 
 | Component | Entry point |
 |---|---|
-| Shared Desk UI | [Front Desk](desk/hub.html) (served at `/` and `/hub` by both `gui.py` and `server.ts`) |
+| Shared Desk UI | [Reading Room](desk/reading-room.html) (served at `/` by `gui.py`; `/hub`, `/hall` and `/classic` redirect to it) |
 | Desktop and host (Python) | [Launcher](run_library.sh) and [service](deploy/the-library.service) |
 | Web preview (Node.js) | [Server](server.ts) (`npm run dev`) |
 | Concierge and the Librarian | [Runtime](library_runtime/) and [panels](library_parts/) |
-| Memory | [Architecture](MEMORY_ARCHITECTURE.md) and [evaluations](evals/) |
-| Android and private room | [Mesh setup](mesh/README.md) and [app](mesh/app/) |
-| Peer agents | [Bridge guide](mesh/public/assets/aistudio/README_2dab3089.md) |
+| Memory | Typed ledger in [memory_ledger.py](memory_ledger.py) and episodic folios |
+| Mesh peer bridge | [library_runtime/mesh.py](library_runtime/mesh.py) and [scripts/mesh_model_peer.py](scripts/mesh_model_peer.py) |
 
-Use main for all components. Run Python checks from the repository root. Run Android and Firestore commands inside mesh. Installed services and local data stay on their respective machines.
+Use main for all components. Run Python checks from the repository root. Installed services and local data stay on their respective machines.
 
 The Concierge handles quick conversation, speech and progress. The Librarian directs real work, reviews evidence, retries or cross-checks results, and files the outcome. An idle worker draws new work from memory, research and retrieval experiments.
 
@@ -39,10 +38,10 @@ The CLI and underlying compatibility router remain available for existing integr
 
 ### Start the desktop
 
-Use Python 3.12 on the host. Configure [model providers](MODEL_GUIDE.md) before using Jarvis. Keep settings and credentials off GitHub.
+Use Python 3.12 on the host. Configure model providers (see [.env.example](.env.example)) before using the desk. Keep settings and credentials off GitHub.
 
 ```bash
-git clone https://github.com/example/The-Library.git
+git clone https://github.com/cowanjoshual-cloud/The-Library.git
 cd The-Library
 python3 -m venv .venv
 source .venv/bin/activate
@@ -50,7 +49,7 @@ python -m pip install -r requirements.txt
 ./run_library.sh
 ```
 
-For an existing deployment, update main in place to keep the machine's memory and settings. The [room guide](mesh/README.md) covers the phone and peer agents. The desktop needs local speech assets for microphone input and report playback.
+For an existing deployment, update main in place to keep the machine's memory and settings. The desktop needs local speech assets for microphone input and report playback.
 
 ### Use the compatibility CLI
 
@@ -63,17 +62,13 @@ Commands in the REPL:
 - `/help`: Show command help.
 - `/quit`: Exit.
 
-### Run the offline test suite
+### Run the repo checks
 ```bash
 python3 -m pip install -r requirements-dev.txt
-python3 -m pytest tests/ -q
-(cd mesh/public/assets/aistudio && python3 -m unittest discover -s .)
+python3 -m ruff check .
+python3 -m compileall -q .
 ```
-Validates:
-- Fresh single-message model calls through routing, optimization, memory and final synthesis with simulated responses
-- Human-readable Markdown step verification
-- Query-led episodic recall over source folios; legacy graph traversal is opt-in and experimental
-- Dynamic runtime panel addition and modification
+The pytest suite was deleted on 2026-12-22 by Operator decree; CI gates on ruff and compileall.
 
 ---
 
@@ -113,11 +108,11 @@ Project and Library data are persistent base sources. The Memory panel manages a
 - memory_retract: remove a claim from normal recall while retaining its event history.
 - memory_list / memory_search: inspect the typed ledger, including candidates when requested.
 - memory_feedback: record an explicit helpful/unhelpful judgment linked to the task or folio that used the memory. Its smoothed utility score has only a small bounded effect on ranking.
-- Hybrid retrieval (`LIBRARY_EMBEDDING_BACKEND=http|fastembed`, `LIBRARY_HYBRID=0` disables): dense embeddings rerank — never replace — the lexical candidate pool in typed-claim search, document search, and folio recall (lexical-weighted Reciprocal Rank Fusion; exact filenames/ports/flags stay protected at lexical rank 1). Results carry `dense_score`/`hybrid_score`. Any embedding failure degrades to plain lexical order. See MEMORY_ARCHITECTURE.md.
+- Hybrid retrieval (`LIBRARY_EMBEDDING_BACKEND=http|fastembed`, `LIBRARY_HYBRID=0` disables): dense embeddings rerank — never replace — the lexical candidate pool in typed-claim search, document search, and folio recall (lexical-weighted Reciprocal Rank Fusion; exact filenames/ports/flags stay protected at lexical rank 1). Results carry `dense_score`/`hybrid_score`. Any embedding failure degrades to plain lexical order.
 - Contextual headers (`LIBRARY_CONTEXTUAL_HEADERS=0` disables): a 1–2 sentence session anchor (LLM-generated via the Memory panel's `contextual_headers` pre-fill action, cached in `library/contextual_headers.json`; deterministic metadata anchor as fallback) is prepended to claim/chunk/folio text *before embedding only* — sources are never mutated. Hits carry `contextual_header`/`contextual_header_origin`.
 - Tier-1 core block (`LIBRARY_TIER1=0` disables; `LIBRARY_TIER1_MAX_TOKENS` lowers the cap, clamped to 800): a structured <800-token always-in-context block with slot-addressable state — identity, working location/phase, next need, last step, and one slot per active currently-valid `claim_key` (latest update wins). Only confirmed slotted claims enter it; candidates/unslotted claims stay in the recall lane. Overflow slots are reported under `omitted_slots`, never dropped silently. The Soul panel refreshes `library/core_block.json` in place at every transition (and the Memory panel on confirm/supersede/retract and its `core_block` action); `Notebook.enter` uses the block text in place of the truncated soul slice. Building it never calls a model and any failure degrades to the pre-Tier-1 prompt shape.
 
-Typed memory events are stored in library/memory_records.jsonl when records are created. Episodic folios remain the source record; typed memories are curated, provenance-linked views. A narrow capture path recognizes explicit commands such as “remember that …”, “remember this: …”, and “save this to memory: …” after the folio is persisted, then creates a source-linked candidate. Exact active/candidate duplicates are reused. The candidate is never promoted automatically; confirm it in the Memory panel before normal recall can use it. This intentionally avoids model-inferred personal facts and captures no ordinary statement without an explicit memory command. Operations append lifecycle events rather than deleting earlier claims. Active claims are included by MemoryPanel search and answer; candidate memories require explicit inclusion. Superseded claims can be searched with an as_of time through the ledger API. Claims sharing an explicit claim_key and overlapping validity windows cannot both be confirmed; update a slot by superseding its active claim. Explicit outcome feedback is retained with provenance; retrieval frequency alone does not count as evidence that a memory was useful. The task-level retrieval diagnostic is synthetic and does not measure model answer accuracy or task utility; see MEMORY_RESEARCH.md.
+Typed memory events are stored in library/memory_records.jsonl when records are created. Episodic folios remain the source record; typed memories are curated, provenance-linked views. A narrow capture path recognizes explicit commands such as “remember that …”, “remember this: …”, and “save this to memory: …” after the folio is persisted, then creates a source-linked candidate. Exact active/candidate duplicates are reused. The candidate is never promoted automatically; confirm it in the Memory panel before normal recall can use it. This intentionally avoids model-inferred personal facts and captures no ordinary statement without an explicit memory command. Operations append lifecycle events rather than deleting earlier claims. Active claims are included by MemoryPanel search and answer; candidate memories require explicit inclusion. Superseded claims can be searched with an as_of time through the ledger API. Claims sharing an explicit claim_key and overlapping validity windows cannot both be confirmed; update a slot by superseding its active claim. Explicit outcome feedback is retained with provenance; retrieval frequency alone does not count as evidence that a memory was useful. The task-level retrieval diagnostic is synthetic and does not measure model answer accuracy or task utility.
 
 Additional roots are saved in library/document_sources.json. SQLite FTS5 is used when available, with a lexical fallback otherwise. Search results keep path and chunk provenance.
 
@@ -142,30 +137,7 @@ The Soul panel reloads the Library identity and self-editing guide at every tran
 
 ## 📊 Offline Memory Diagnostics
 
-These diagnostics make retrieval behavior visible without calling a model. They are small engineering checks, not general memory benchmarks.
-
-```bash
-# Task-level evidence, temporal-state, quarantine, abstention, and injection checks
-python3 evals/agentic_memory_eval.py --top-k 5
-
-# Paired stale-decision retrieval diagnostic
-python3 decision_eval.py --top-k 5
-```
-
-The task-level report separates episode-source recall from typed-claim recall, stale-source exposure, candidate quarantine, and whether a query-specific evidence span reaches the prompt budget. It uses synthetic fixtures and does not measure model reasoning or task success.
-
-```bash
-# Title lookup diagnostic over saved folios
-python3 retrieval_eval.py --limit 20 --top-k 5
-
-# Paired current-vs-archived command retrieval
-python3 decision_eval.py --top-k 1
-python3 decision_eval.py --top-k 4
-```
-
-`retrieval_eval.py` measures title lookup only; it does not score answer correctness. `decision_eval.py` uses four synthetic counterfactual pairs and reports source rank, fact recovery, archived-command exposure, and an exact-command replay proxy. The proxy is not an LLM reasoning, command execution, or task-success score.
-
-Observed with the current code: for 8 variants, the current source ranked first in all cases at both top-k 1 and top-k 4. At top-k 4, the older source ranked second in all 8 cases; the replay proxy therefore flags every wider context as ambiguous. This is a useful stale-evidence signal, not evidence that a model would choose the old command. The fixture is deliberately small and cannot support broad performance claims; the model gateway must be connected before model decision quality can be measured.
+The standalone diagnostic scripts (`evals/agentic_memory_eval.py`, `decision_eval.py`, `retrieval_eval.py`) were removed from the repo along with the test suite. Retrieval behavior is inspected through the Memory panel (`memory_search`, `memory_list`) and the runtime evaluation module in [library_runtime/evaluation.py](library_runtime/evaluation.py).
 
 ---
 

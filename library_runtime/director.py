@@ -2,7 +2,6 @@
 import copy
 import json
 import os
-import re
 import time
 from .context import Notebook, compact, panel_brief
 # `ask` is re-exported as a test seam (tests monkeypatch director.ask);

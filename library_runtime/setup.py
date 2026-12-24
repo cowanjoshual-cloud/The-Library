@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List
@@ -214,6 +215,42 @@ def _probe_lmstudio_endpoint(base: str = "http://127.0.0.1:1234") -> tuple[List[
         return models, True
     except Exception:
         return [], False
+
+
+def _scan_openai_endpoint(base: str) -> tuple[List[Dict[str, Any]], bool]:
+    """Probe an OpenAI-compatible /v1/models endpoint; returns (entries, reachable)."""
+    clean = (base or "").rstrip("/")
+    if not clean:
+        return [], False
+    try:
+        data = _get_json(f"{clean}/v1/models", timeout=2.5)
+    except Exception:
+        return [], False
+    raw_list = data.get("data") if isinstance(data, dict) else None
+    models: List[Dict[str, Any]] = []
+    for m in raw_list or []:
+        mid = str(m.get("id") or "").strip()
+        if not mid:
+            continue
+        models.append({
+            "id": f"openai:{mid}",
+            "label": f"{mid} (OpenAI-compatible)",
+            "provider": "openai",
+            "endpoint": f"{clean}/v1",
+            "status": "reachable",
+            "tier": "Custom Endpoint",
+            "recommendedFor": "librarian",
+            "isLocal": _is_loopback(clean),
+        })
+    return models, True
+
+
+def _is_loopback(url: str) -> bool:
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+    except Exception:
+        return False
+    return host in {"localhost", "127.0.0.1", "::1", "[::1]"}
 
 
 def discover(payload: Dict[str, Any]) -> Dict[str, Any]:
