@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from model_defaults import compatible_api_key, compatible_base_url
+from library_runtime.model_defaults import compatible_api_key, compatible_base_url
 
 log = logging.getLogger(__name__)
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from model_defaults import default_model
+from library_runtime.model_defaults import default_model
 import os
 import json
 import re

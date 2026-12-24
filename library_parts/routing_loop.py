@@ -1,12 +1,12 @@
 import hashlib
 import json
 
-from model_defaults import role_model
+from library_runtime.model_defaults import role_model
 from typing import Any, Dict, List, Optional
 
 
 
-from memory import LibraryEntry
+from library_runtime.memory import LibraryEntry
 
 
 def _step_signature(panel_id: str, action: str, payload: Dict[str, Any]) -> str:
@@ -268,7 +268,7 @@ class RoutingLoop:
                     output_data={"status": "dispatching"}
                 )
                 persist("panel_dispatch")
-                import activity
+                from library_runtime import activity
                 activity.set_live(panel.id, "running")
                 try:
                     panel_result = panel.execute(prepared_input, context={"entry_id": entry.id, "caller": "router"})

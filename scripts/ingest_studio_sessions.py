@@ -60,7 +60,7 @@ def index_into_rag(out, root):
         import sys
         sys.path.insert(0, root)
         os.environ.setdefault("LIBRARY_HOME", root)
-        from document_rag import DocumentRAG
+        from library_runtime.document_rag import DocumentRAG
         rag = DocumentRAG(project_root=root, storage_dir=os.path.join(root, "library"))
         n = 0
         for f in sorted(os.listdir(out)):

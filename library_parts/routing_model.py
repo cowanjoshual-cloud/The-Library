@@ -3,9 +3,9 @@ import json
 import re
 
 
-from gateway import ToolGateway
+from library_runtime.gateway import ToolGateway
 
-from memory import LibraryEntry
+from library_runtime.memory import LibraryEntry
 
 class RoutingModel:
     def _reflect_and_decide(

@@ -95,7 +95,7 @@ def panel_truth() -> Tuple[List[str], List[Dict[str, Any]]]:
     active: List[str] = []
     recent: List[Dict[str, Any]] = []
     try:
-        import activity
+        from library_runtime import activity
         state = activity.get_state() or {}
     except Exception:
         return active, recent
@@ -124,7 +124,7 @@ def _signals(desk) -> Dict[str, Any]:
             pass
     # Fallback: read the desk directly (same shape as Heartbeat.signals).
     try:
-        from jobs import OPEN_STATUSES
+        from library_runtime.jobs import OPEN_STATUSES
         queued = sum(1 for j in desk.jobs() if j.get("status") in OPEN_STATUSES)
     except Exception:
         queued = 0

@@ -13,7 +13,7 @@ import time
 import traceback
 import uuid
 from pathlib import Path
-from jobs import (JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES,
+from library_runtime.jobs import (JobStore, QUEUED, WORKING, DISPATCHED, DONE, OPEN_STATUSES,
                   TERMINAL_STATUSES)
 from . import gpu_broker
 from .idle import (agenda, ensure_artifact, topic_kind,

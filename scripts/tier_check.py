@@ -13,7 +13,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from memory_ledger import MemoryLedger  # noqa: E402
+from library_runtime.memory_ledger import MemoryLedger  # noqa: E402
 from library_parts.memory_tiers import TieredMemory  # noqa: E402
 
 passed = 0

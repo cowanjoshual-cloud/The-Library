@@ -38,7 +38,7 @@ def assigned(role):
     if role == "jarvis":
         from .google_live import jarvis_model
         return jarvis_model()
-    from model_defaults import resolve_model
+    from library_runtime.model_defaults import resolve_model
     return resolve_model(role)
 
 
@@ -117,7 +117,7 @@ def ask_brain(lib, model, prompt, limit=500, structured=True):
     is Operator's design rule; panel work keeps its public_task discipline."""
     from .provider_http import generate
     from .mesh import delegate
-    from gateway import ledger_record
+    from library_runtime.gateway import ledger_record
     attempts = []
     for kind, target in brain_chain(lib, model):
         label = target.get("model") if kind == "provider" else target

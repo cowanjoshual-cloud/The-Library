@@ -19,7 +19,7 @@ import os
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-from memory_ledger import MemoryLedger
+from library_runtime.memory_ledger import MemoryLedger
 from library_parts.folios import LibraryEntry, _serialized_memory_method
 from library_parts.tfidf import _TfIdfIndex
 
@@ -80,7 +80,7 @@ class TheLibraryMemory(GraphStorage, GraphWrites, Recall, GraphLinks, GraphEvide
         half_life_hours: float = 48.0,
     ):
         self.lock = threading.RLock()
-        default_home = os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.abspath(__file__))
+        default_home = os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.storage_dir = os.path.abspath(storage_dir or os.path.join(default_home, "library"))
         self.entries_dir = os.path.join(self.storage_dir, "entries")
         self.knowledge_dir = os.path.join(self.storage_dir, "knowledge")

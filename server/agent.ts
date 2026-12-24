@@ -8,18 +8,26 @@ import { errorMessage, readSoulExcerpt, safeJsonStringify, safeString } from "./
 
 export async function askModel(systemInstruction: string, prompt: string, model?: string): Promise<string> {
   const ai = getGeminiClient();
-  const targetModel = model && model !== "local-librarian" && model.startsWith("gemini-") ? model : "gemini-3.5-flash-lite";
-  if (ai) {
-    const interaction = await ai.interactions.create({
-      model: targetModel,
-      input: prompt,
-      system_instruction: systemInstruction,
-      store: false,
-    });
-    const out = interaction.output_text?.trim();
-    if (out) return out;
+  if (!ai) {
+    throw new Error("askModel: no Gemini client configured (missing provider key)");
   }
-  return "";
+  // Fall back to the configured chat model instead of a hardcoded literal.
+  const configured = store.chatModel?.trim();
+  const targetModel =
+    model && model !== "local-librarian" && model.startsWith("gemini-")
+      ? model
+      : configured || "gemini-3.5-flash-lite";
+  const interaction = await ai.interactions.create({
+    model: targetModel,
+    input: prompt,
+    system_instruction: systemInstruction,
+    store: false,
+  });
+  const out = interaction.output_text?.trim();
+  if (!out) {
+    throw new Error(`askModel: ${targetModel} returned an empty response`);
+  }
+  return out;
 }
 
 export function parseHandoff(rawText: string, forceWork: boolean): { work: boolean; text: string; chatOnly: boolean } {

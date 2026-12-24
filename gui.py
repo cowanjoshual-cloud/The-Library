@@ -1,4 +1,4 @@
-from model_defaults import compatible_base_url, default_model, list_models
+from library_runtime.model_defaults import compatible_base_url, default_model, list_models
 """Professional web GUI for The Library agent.
 
 Run:  python3 gui.py   -> http://localhost:8765
@@ -332,7 +332,7 @@ async def api_run_panel(pid: str, req: Request):
 
 @app.get("/api/activity/state")
 def api_activity_state():
-    import activity
+    from library_runtime import activity
     return activity.get_state()
 
 @app.get("/api/fleet/status")
@@ -342,7 +342,7 @@ def api_fleet_status(force: bool = False):
 
 @app.get("/api/activity/{pid}")
 def api_activity_recent(pid: str, limit: int = 50):
-    import activity
+    from library_runtime import activity
     return {"panel": pid, "runs": activity.recent(pid, limit=limit), "state": activity.get_state(pid)}
 
 @app.get("/api/models")
@@ -351,7 +351,7 @@ def api_models():
 
 @app.get("/api/panel/{pid}/code")
 def api_panel_code(pid: str):
-    import hot_panels
+    from library_runtime import hot_panels
     live = hot_panels.read_source(pid)
     if live is not None:
         return {"code": live, "live": True}
@@ -412,7 +412,7 @@ async def api_panel_model_set(pid: str, req: Request):
     return {"ok": True, "model": getattr(panel, "model_name", None)}
 @app.get("/api/panel/{pid}/activity")
 def api_panel_activity(pid: str, limit: int = 50):
-    import activity
+    from library_runtime import activity
     return {"events": activity.recent(pid, limit), "live": activity.get_state(pid)}
 
 

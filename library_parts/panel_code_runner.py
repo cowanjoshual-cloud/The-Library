@@ -3,8 +3,8 @@ from typing import Any, Dict, Optional
 
 import re
 
-from gateway import ToolGateway
-from model_registry import ModelRegistry
+from library_runtime.gateway import ToolGateway
+from library_runtime.model_registry import ModelRegistry
 
 from .panel_base import BasePanel
 

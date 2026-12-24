@@ -4,7 +4,7 @@ from typing import List, Dict, Any
 class LoRAManager:
     """Manages and selects LoRA weights based on context-specific requirements."""
     def __init__(self, base_dir: str = None):
-        home = os.path.abspath(base_dir or os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.abspath(__file__)))
+        home = os.path.abspath(base_dir or os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self.lora_dir = os.path.join(home, "loras")
         if not os.path.exists(self.lora_dir):
             os.makedirs(self.lora_dir, exist_ok=True)

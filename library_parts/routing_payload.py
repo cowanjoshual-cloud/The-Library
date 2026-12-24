@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 import re
 
 
-from memory import LibraryEntry
+from library_runtime.memory import LibraryEntry
 
 class RoutingPayload:
     def _fallback_next_panel(self, entry: LibraryEntry) -> Optional[str]:

@@ -36,7 +36,7 @@ def _guard_path(path: str, action: str) -> Optional[dict]:
     }
 
 def build(registry, gateway, memory, panel_id):
-    from panels import BasePanel
+    from library_runtime.panels import BasePanel
 
     class SelfModifierPanel(BasePanel):
         def __init__(self):

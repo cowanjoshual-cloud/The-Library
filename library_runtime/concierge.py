@@ -863,7 +863,7 @@ def _provider_configured() -> bool:
     the no-model degraded turn honest-but-helpful for a fresh install
     instead of dumping Library internals at a first-time visitor."""
     try:
-        from model_defaults import compatible_base_url
+        from library_runtime.model_defaults import compatible_base_url
         if compatible_base_url():
             return True
     except Exception:

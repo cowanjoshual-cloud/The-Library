@@ -3,7 +3,7 @@ import os
 
 import re
 
-from gateway import ToolGateway
+from library_runtime.gateway import ToolGateway
 
 
 from .panel_base import BasePanel
@@ -148,7 +148,7 @@ class RecordsPanel(BasePanel):
             }
 
         if action in ["flow", "timeline"]:
-            import activity
+            from library_runtime import activity
             recent_ev = []
             for p_id in activity.panel_ids():
                 recent_ev.extend(activity.recent(p_id, limit=10))

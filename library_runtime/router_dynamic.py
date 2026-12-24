@@ -1,11 +1,11 @@
-from model_defaults import role_model
+from library_runtime.model_defaults import role_model
 from typing import Any, Dict, List, Optional
 # Transport hook: test_stateless_router monkeypatches
 # router_dynamic.urllib.request.urlopen — deliberate seam, not dead.
 import urllib.request  # noqa: F401
-from gateway import ToolGateway
-from panels import PanelRegistry
-from memory import LibraryEntry
+from library_runtime.gateway import ToolGateway
+from library_runtime.panels import PanelRegistry
+from library_runtime.memory import LibraryEntry
 
 from library_parts.routing_loop import RoutingLoop
 from library_parts.routing_model import RoutingModel
@@ -30,7 +30,7 @@ class DynamicRouter(RoutingLoop, RoutingModel, RoutingRules, RoutingPayload, Syn
         registry: Optional[PanelRegistry] = None,
         model_name: Optional[str] = None
     ):
-        from model_registry import ModelRegistry
+        from library_runtime.model_registry import ModelRegistry
         self.model_registry = ModelRegistry()
         self.gateway = gateway
         self.registry = registry or PanelRegistry(self.model_registry, self.gateway)

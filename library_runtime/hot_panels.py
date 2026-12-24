@@ -12,7 +12,7 @@ import os
 import sys
 import traceback
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root; this module lives in library_runtime/
 PACKAGED_DIR = os.path.join(HERE, "live_panels")
 LIVE_DIR = os.environ.get("LIBRARY_LIVE_DIR") or PACKAGED_DIR
 
@@ -170,7 +170,7 @@ def apply(panel_id: str, code: str, namespace_ctx: dict):
 def template(panel_id: str, name: str, description: str, capabilities):
     caps = capabilities or []
     return (
-        "from panels import BasePanel\n\n"
+        "from library_runtime.panels import BasePanel\n\n"
         "\n"
         "def build(registry, gateway, memory, panel_id):\n"
         f'    class LivePanel(BasePanel):\n'

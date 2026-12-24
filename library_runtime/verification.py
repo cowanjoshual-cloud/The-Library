@@ -47,7 +47,7 @@ _VERDICTS = ("accepted", "rejected")
 
 # Jobs.py lives at the repo root (the desk imports it top-level).
 try:  # pragma: no cover - import shape depends on sys.path
-    from jobs import OPEN_STATUSES as _OPEN
+    from library_runtime.jobs import OPEN_STATUSES as _OPEN
 except ImportError:  # pragma: no cover
     _OPEN = ("queued", "dispatched", "working")
 

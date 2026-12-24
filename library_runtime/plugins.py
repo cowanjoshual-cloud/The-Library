@@ -4,8 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-import hot_panels
-
+from library_runtime import hot_panels
 _lock = threading.RLock()
 
 
@@ -22,7 +21,7 @@ def editable(lib, pid):
     if not all(k in init for k in fields):
         return None
     args = ", ".join(f"{k}={init[k]}" for k in fields)
-    return (inspect.getsource(inspect.getmodule(cls)).replace("from .panel_base", "from panels") +
+    return (inspect.getsource(inspect.getmodule(cls)).replace("from .panel_base", "from library_runtime.panels") +
             f"\n\ndef build(registry, gateway, memory, panel_id):\n    return {cls.__name__}({args})\n")
 
 

@@ -9,7 +9,7 @@ import re
 import threading
 from typing import Any, Dict
 
-from panels import BasePanel
+from library_runtime.panels import BasePanel
 
 
 class SoulPanel(BasePanel):

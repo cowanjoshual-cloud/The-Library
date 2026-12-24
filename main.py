@@ -6,14 +6,14 @@ import threading
 import time
 from typing import Dict, Any, Optional
 
-from model_registry import ModelRegistry
-from gateway import ToolGateway
-from panels import PanelRegistry, BasePanel, CustomPanel
-from memory import TheLibraryMemory, LibraryEntry
-from lora_manager import LoRAManager
-from session_manager import SessionManager
-from router_dynamic import DynamicRouter
-from document_rag import DocumentRAG
+from library_runtime.model_registry import ModelRegistry
+from library_runtime.gateway import ToolGateway
+from library_runtime.panels import PanelRegistry, BasePanel, CustomPanel
+from library_runtime.memory import TheLibraryMemory, LibraryEntry
+from library_runtime.lora_manager import LoRAManager
+from library_runtime.session_manager import SessionManager
+from library_runtime.router_dynamic import DynamicRouter
+from library_runtime.document_rag import DocumentRAG
 from library_parts.redaction import redact_text
 
 # -- single-instance enforcement -------------------------------------------
@@ -188,7 +188,7 @@ class TheLibrary:
         """Removes a custom extension without modifying core source."""
         if self.panel_registry.is_core_panel(panel_id):
             return False
-        import hot_panels
+        from library_runtime import hot_panels
         hot_panels.remove(panel_id)
         return self.panel_registry.remove(panel_id)
 

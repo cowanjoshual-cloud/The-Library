@@ -3,9 +3,9 @@ import json
 import re
 
 
-from gateway import ToolGateway
+from library_runtime.gateway import ToolGateway
 
-from memory import LibraryEntry
+from library_runtime.memory import LibraryEntry
 
 class Synthesis:
     def _needs_synthesis(self, entry: LibraryEntry, final_answer: str) -> bool:

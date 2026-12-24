@@ -2,8 +2,8 @@ from typing import Any, Dict, List, Optional
 import logging
 import os
 import json
-from gateway import ToolGateway
-from model_registry import ModelRegistry
+from library_runtime.gateway import ToolGateway
+from library_runtime.model_registry import ModelRegistry
 
 from library_parts.panel_base import BasePanel
 from library_parts.panel_manifest import ManifestRegistry, PanelManifest
@@ -85,7 +85,7 @@ class PanelRegistry:
             self.register(RecordsPanel(self.memory, self.gateway))
             self.register(MemoryPanel(self.memory, self.gateway, document_rag=self.document_rag))
             from soul import SoulPanel
-            self.register(SoulPanel(os.path.dirname(os.path.abspath(__file__)), self.memory, document_rag=self.document_rag))
+            self.register(SoulPanel(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), self.memory, document_rag=self.document_rag))
         self.register(RouterPanel(self, self.gateway))
         self.register(BlueGreenPanel(memory=self.memory))
         self.register(LettersPanel(self.memory, self.gateway))
@@ -99,7 +99,7 @@ class PanelRegistry:
 
         # Hot-load any custom live panels created on the fly in live_panels/
         try:
-            import hot_panels
+            from library_runtime import hot_panels
             ctx = {"registry": self.model_registry, "gateway": self.gateway, "memory": self.memory, "document_rag": self.document_rag}
             hot_panels.load_all(self, ctx)
         except Exception:
@@ -115,7 +115,7 @@ class PanelRegistry:
                 _saved = _data.get("panels", {}) if isinstance(_data, dict) else {}
                 if not isinstance(_saved, dict):
                     _saved = {}
-                from model_defaults import compatible_base_url, list_models
+                from library_runtime.model_defaults import compatible_base_url, list_models
                 available = set(list_models()) if compatible_base_url() else None
                 for pid, m in _saved.items():
                     if not isinstance(m, str):
@@ -139,7 +139,7 @@ class PanelRegistry:
         """Creates or hotloads a non-core extension."""
         if self.is_core_panel(panel_id):
             return None, CORE_UPGRADE
-        import hot_panels
+        from library_runtime import hot_panels
         ctx = {"registry": self.model_registry, "gateway": self.gateway, "memory": self.memory, "document_rag": self.document_rag}
         inst, err = hot_panels.create_or_update(
             panel_id=panel_id,

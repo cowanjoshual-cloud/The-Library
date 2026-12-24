@@ -77,7 +77,7 @@ def _clean(value: Any, limit: int) -> str:
 
 def _parse_time(value: Any):
     try:
-        from memory_ledger import _parse_time as _ledger_parse
+        from library_runtime.memory_ledger import _parse_time as _ledger_parse
         return _ledger_parse(str(value))
     except Exception:
         try:

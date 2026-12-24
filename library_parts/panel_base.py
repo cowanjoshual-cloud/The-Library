@@ -19,7 +19,8 @@ class BasePanel:
             if not getattr(_orig, "_activity_wrapped", False):
                 def make(orig):
                     def execute(self, input_data, context=None):
-                        import activity, time as _t
+                        from library_runtime import activity
+                        import time as _t
                         activity.set_live(self.id, "running")
                         t0 = _t.time()
                         try:

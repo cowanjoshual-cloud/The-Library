@@ -1,4 +1,4 @@
-from model_defaults import compatible_base_url, role_model
+from library_runtime.model_defaults import compatible_base_url, role_model
 from typing import Dict, Any
 import os
 

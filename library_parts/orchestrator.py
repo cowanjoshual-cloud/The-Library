@@ -39,7 +39,7 @@ import hashlib
 import os
 from typing import Any, Dict, List, Optional
 
-from memory import LibraryEntry
+from library_runtime.memory import LibraryEntry
 from library_parts import route_store
 
 # Steps that shape the request rather than fulfilling it.
@@ -233,7 +233,7 @@ class Orchestrator:
                 except Exception:
                     pass
 
-            import activity
+            from library_runtime import activity
             activity.set_live(panel.id, "running")
             try:
                 panel_result = panel.execute(prepared_input, context={"entry_id": entry.id, "caller": "orchestrator"})

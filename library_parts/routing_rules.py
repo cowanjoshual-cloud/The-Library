@@ -3,7 +3,7 @@ from typing import Any, Dict, List
 import re
 
 
-from memory import LibraryEntry
+from library_runtime.memory import LibraryEntry
 
 # Trailing conversational filler that is not part of a shell command.
 _CMD_FILLER = [

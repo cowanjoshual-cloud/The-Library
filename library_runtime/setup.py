@@ -84,7 +84,7 @@ def _already_configured() -> bool:
     except Exception:
         pass
     try:
-        from model_defaults import default_model
+        from library_runtime.model_defaults import default_model
         return bool(default_model())
     except Exception:
         return False
@@ -283,7 +283,7 @@ def discover(payload: Dict[str, Any]) -> Dict[str, Any]:
     # 3. Custom OpenAI-compatible endpoint
     bases = [data.get("custom_model_url") or ""]
     try:
-        from model_defaults import compatible_base_url
+        from library_runtime.model_defaults import compatible_base_url
         bases.append(compatible_base_url() or "")
     except Exception:
         pass

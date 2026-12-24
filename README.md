@@ -8,7 +8,7 @@ This repository contains the whole project with one shared front desk (`desk/rea
 | Desktop and host (Python) | [Launcher](run_library.sh) and [service](deploy/the-library.service) |
 | Web preview (Node.js) | [Server](server.ts) (`npm run dev`) |
 | Concierge and the Librarian | [Runtime](library_runtime/) and [panels](library_parts/) |
-| Memory | Typed ledger in [memory_ledger.py](memory_ledger.py) and episodic folios |
+| Memory | Typed ledger in [memory_ledger.py](library_runtime/memory_ledger.py) and episodic folios |
 | Mesh peer bridge | [library_runtime/mesh.py](library_runtime/mesh.py) and [scripts/mesh_model_peer.py](scripts/mesh_model_peer.py) |
 
 Use main for all components. Run Python checks from the repository root. Installed services and local data stay on their respective machines.

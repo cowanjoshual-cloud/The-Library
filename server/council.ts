@@ -249,7 +249,7 @@ app.post("/api/council/message", async (req, res) => {
           `Table transcript so far:\n${runningLog}`;
 
         let rawOut = "";
-        let usedModel = seat.useLibrarianRouter ? store.librarianModel : "gemini-3.5-flash-lite";
+        let usedModel = seat.useLibrarianRouter ? store.librarianModel : store.chatModel || "gemini-3.5-flash-lite";
         let failedModel = false;
 
         try {
@@ -409,7 +409,7 @@ app.post("/api/council/message", async (req, res) => {
           const fallback = (await askModel(synthSys, synthPrompt)).trim();
           if (fallback) {
             finalSummary = fallback;
-            synthModel = "gemini-3.5-flash-lite";
+            synthModel = store.chatModel || "gemini-3.5-flash-lite";
           }
         } catch {
           // keep default summary when both librarian and fallback synthesis fail

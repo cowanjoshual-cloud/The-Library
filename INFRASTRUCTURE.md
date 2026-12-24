@@ -5,7 +5,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 ## Follow a request
 
 1. A desktop send, microphone transcript or direct private-room message reaches library_runtime/concierge.py. Jarvis answers chat directly. Assign Work, /work, or an explicit request to ask the Librarian creates a job. /chat always stays with Jarvis.
-2. library_runtime/queue.py writes the job to jobs.py before dispatch. It prioritizes people ahead of pending initiatives. One main worker owns the Librarian. Voice, chat and status stay available separately.
+2. library_runtime/queue.py writes the job to library_runtime/jobs.py before dispatch. It prioritizes people ahead of pending initiatives. One main worker owns the Librarian. Voice, chat and status stay available separately.
 3. main.py opens the folio. library_runtime/context.py writes before retrieval, rewrites Soul location and loads compact active claims, prior episodes and source excerpts. Each model request is fresh.
 4. library_runtime/director.py asks the Librarian to assign, retry, independently verify, accept or report a blocker. library_runtime/specialists.py defines coding, research, systems, archivist and reviewer. library_runtime/tools.py executes and records their concrete work. Evidence returns to the Librarian before acceptance. Review is a model judgment, not proof of correctness.
 5. The accepted folio enters memory. Failed work stays available for inspection. The desktop shows reports and the private room returns a reply tied to the original request. The room shares its transcript with its members.
@@ -18,16 +18,16 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 | Voice and quick replies | desk/voice.js, desk/pcm.js, library_runtime/voice.py, library_runtime/concierge.py |
 | Desktop, styling and updates | desk/reading-room.html, desk/reading-room.css, desk/reading-room.js, library_runtime/theme.py |
 | Private room, peer work | library_runtime/mesh.py, mesh/public/assets/aistudio/library_appearance.py |
-| Model selection | library_runtime/models.py, model_defaults.py, library_parts/completion.py |
-| Host and web tools | gateway.py, library_parts/host_tools.py, file_tools.py, web_tools.py |
+| Model selection | library_runtime/models.py, library_runtime/model_defaults.py, library_parts/completion.py |
+| Host and web tools | library_runtime/gateway.py, library_parts/host_tools.py, file_tools.py, web_tools.py |
 | Optional isolated calculation | library_runtime/trial_child.py and isolation.py |
 | New runtime panel | library_runtime/plugins.py, live_panels/<id>.py, panels.py |
 | Built-in panel | library_parts/panel_<name>.py |
-| Durable data | memory.py, library_parts/folios.py, graph_storage.py, graph_writes.py |
-| Search and learning | document_rag.py, memory_ledger.py, library_parts/recall.py, graph_evidence.py, tfidf.py |
+| Durable data | library_runtime/memory.py, library_parts/folios.py, graph_storage.py, graph_writes.py |
+| Search and learning | library_runtime/document_rag.py, library_runtime/memory_ledger.py, library_parts/recall.py, graph_evidence.py, tfidf.py |
 | Compilation, archive and datasets | librarian.py, library_parts/panel_consolidation.py, articles.py, graph_links.py, dataset.py, training.py |
 | Letters and the mailbox | library_runtime/letters.py, library_parts/panel_letters.py, desk/reading-room.js |
-| Compatibility router | router_dynamic.py, library_parts/routing_*.py and synthesis.py |
+| Compatibility router | library_runtime/router_dynamic.py, library_parts/routing_*.py and synthesis.py |
 
 ## Model management
 
@@ -78,7 +78,7 @@ the Librarian edits `panels_v2.py` believing it edits the library, or trusts a
 docstring that describes the previous generation.
 
 - **Versions replace, never accumulate.** A new `panels_v2.py` or
-  `router_dynamic.py`-style successor lands in the SAME commit that deletes
+  `library_runtime/router_dynamic.py`-style successor lands in the SAME commit that deletes
   its predecessor. No `_v2`/`_v3` files, no old router beside the new one.
   (Pruned 2026-12-13: panels_v2.py, panels_v3.py, router.py,
   model_discovery.py, lora_training_pipeline.py, dev_runner.py, smoke_test.py,
@@ -90,7 +90,7 @@ docstring that describes the previous generation.
 - **The audit is one command.** Reachability from the entry points
   (launch_library.py, deploy/, tests/) plus textual references; anything
   unreachable and unreferenced is pruned or documented as intentional
-  (live_panels/* is loaded by path through hot_panels.py, and
+  (live_panels/* is loaded by path through library_runtime/hot_panels.py, and
   library_runtime/trial_child.py is launched as a subprocess — both look
   "dead" to an import graph and are alive).
 

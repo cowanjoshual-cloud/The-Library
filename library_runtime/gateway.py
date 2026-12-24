@@ -21,7 +21,7 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
     """
 
     USER_AGENT = "Mozilla/5.0 (TheLibrary-Agent/1.0)"
-    _BASE_DIR = os.path.abspath(os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.abspath(__file__)))
+    _BASE_DIR = os.path.abspath(os.environ.get("LIBRARY_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     AUDIT_LOG = os.path.join(_BASE_DIR, "library", "activity", "gateway_audit.jsonl")
 
     def __init__(self):

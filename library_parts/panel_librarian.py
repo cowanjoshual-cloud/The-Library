@@ -1,7 +1,7 @@
 from typing import Any, Dict, Optional
 
 
-from gateway import ToolGateway
+from library_runtime.gateway import ToolGateway
 
 
 from .panel_base import BasePanel

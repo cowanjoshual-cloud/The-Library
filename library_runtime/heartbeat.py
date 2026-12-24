@@ -138,7 +138,7 @@ class Heartbeat:
             jobs = desk.jobs()
         except Exception:
             jobs = []
-        from jobs import OPEN_STATUSES
+        from library_runtime.jobs import OPEN_STATUSES
         queued = sum(1 for j in jobs if j.get("status") in OPEN_STATUSES)
         running = desk.running
         phase = str(desk.phase or "")

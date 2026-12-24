@@ -1,5 +1,5 @@
 """Each specialist is registered like a regular panel and uses its own model."""
-from panels import BasePanel
+from library_runtime.panels import BasePanel
 from .models import ask
 
 ROLES = {

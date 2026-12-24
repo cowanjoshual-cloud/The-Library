@@ -5,7 +5,7 @@ import datetime
 import hashlib
 import re
 from typing import List, Dict, Any, Optional
-from memory import TheLibraryMemory
+from library_runtime.memory import TheLibraryMemory
 
 class Session:
     def __init__(self, name: str, memory_web: TheLibraryMemory):
