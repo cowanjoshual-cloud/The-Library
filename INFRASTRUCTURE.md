@@ -17,6 +17,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 | --- | --- |
 | Voice and quick replies | desk/voice.js, desk/pcm.js, library_runtime/voice.py, library_runtime/concierge.py |
 | Concierge/Librarian chat lanes | library_runtime/concierge.py (orchestration) + concierge_prompts.py, concierge_local.py, concierge_tools.py, concierge_jarvis.py, concierge_chat.py, concierge_loop.py |
+| HTTP routes | library_runtime/api/__init__.py (app, middleware, mounts) + api/chat.py, api/setup_routes.py, api/google_routes.py, api/system_routes.py, api/memory_routes.py, api/letters_routes.py |
 | Desktop, styling and updates | desk/reading-room.html, desk/reading-room.css, desk/reading-room.js, library_runtime/theme.py |
 | Private room, peer work | library_runtime/mesh.py, mesh/public/assets/aistudio/library_appearance.py |
 | Model selection | library_runtime/models.py, library_runtime/model_defaults.py, library_parts/completion.py |
