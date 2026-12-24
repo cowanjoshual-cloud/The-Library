@@ -3,10 +3,6 @@
 # the checkout (voice-env on the primary node), not a distributable package.
 # Lint/type tooling lives here so editors, CI, and the primary venv agree.
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-q"
-
 [tool.ruff]
 target-version = "py312"
 # Vendored mesh assets are published files, not maintained source;

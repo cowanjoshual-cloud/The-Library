@@ -16,7 +16,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 | Edit | Start here |
 | --- | --- |
 | Voice and quick replies | desk/voice.js, desk/pcm.js, library_runtime/voice.py, library_runtime/concierge.py |
-| Desktop, styling and updates | desk/index.html, desk/jarvis.css, desk/jarvis.js, library_runtime/theme.py |
+| Desktop, styling and updates | desk/reading-room.html, desk/reading-room.css, desk/reading-room.js, library_runtime/theme.py |
 | Private room, peer work | library_runtime/mesh.py, mesh/public/assets/aistudio/library_appearance.py |
 | Model selection | library_runtime/models.py, model_defaults.py, library_parts/completion.py |
 | Host and web tools | gateway.py, library_parts/host_tools.py, file_tools.py, web_tools.py |
@@ -31,7 +31,7 @@ Jarvis is the point of contact. The Librarian is the decision maker. Each specia
 
 ## Model management
 
-Jarvis uses Google Live. The Librarian uses the configured local_studio Qwen4. The specialist team is dynamic. Provider configuration belongs outside this repository. See [the model guide](MODEL_GUIDE.md) for eligibility, benchmark limits, account setup and quota handling.
+Jarvis uses Google Live. The Librarian uses the configured local_studio Qwen4. The specialist team is dynamic. Provider configuration belongs outside this repository.
 
 | Responsibility | Module in library_runtime |
 |---|---|
@@ -41,7 +41,7 @@ Jarvis uses Google Live. The Librarian uses the configured local_studio Qwen4. T
 | Persistent measurements and audit lifecycle | catalog.py, audits.py |
 | Screening and model selection by Qwen | bench.py, assignments.py |
 | Public subtask, local execution and fallback | panel_work.py, specialists.py |
-| Direct evaluation and reproducible regression cases | evaluation.py, ../retrieval_eval.py |
+| Direct evaluation and reproducible regression cases | evaluation.py (in-process self-retrieval check) |
 | GPU arbitration, leases, attestation | gpu_broker.py |
 
 Use the Model catalog button in the sidebar. The desktop view lives in desk/catalog.js and desk/catalog.css. Say “model status” or “refresh models” in a direct Jarvis conversation. An evaluation runs against completed folios and records the actual measured counts. Failed or unfinished runs stay in the journal for inspection.

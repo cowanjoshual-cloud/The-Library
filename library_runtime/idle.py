@@ -490,7 +490,7 @@ def _produce_measure(root: str, lib) -> str | None:
             f"## Weakest sources\n\n"
             + "\n".join(f"- {w.get('source')} · rank {w.get('rank')} · \"{w.get('query','')[:80]}\""
                          for w in res.get("weakest", []))
-            + f"\n\n## Reproduce\n\n`{res.get('reproduce', 'retrieval_eval.py')}`\n")
+            + f"\n\n## Reproduce\n\n`{res.get('reproduce', 'evaluate tool')}`\n")
     if prior:
         body += "\n## Previous report (head)\n\n" + prior + "\n"
     return _write_artifact(root, f"measure-{_stamp()}.md", body)
