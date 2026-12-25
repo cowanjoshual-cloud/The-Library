@@ -161,6 +161,79 @@ def verify_gemini() -> Dict[str, Any]:
     }
 
 
+def verify_key(provider: str, key: str) -> Dict[str, Any]:
+    """Verify a visitor-supplied provider key before saving it (portal NIM flow).
+
+    Calls the provider's model-list endpoint with the key; ok=True only when
+    the provider accepts it. Never stores the key — the caller does that via
+    complete() if it wants to.
+    """
+    provider = (provider or "").strip().lower()
+    key = (key or "").strip()
+    if not key:
+        return {"ok": False, "error": "No key provided."}
+    # OpenAI-compatible chat/completions endpoints that accept a models list
+    # or a cheap completions call: probe /models first, fall back to /models/list.
+    endpoints = {
+        "nvidia": "https://integrate.api.nvidia.com/v1",
+        "openrouter": "https://openrouter.ai/api/v1",
+        "groq": "https://api.groq.com/openai/v1",
+        "cerebras": "https://api.cerebras.ai/v1",
+        "mistral": "https://api.mistral.ai/v1",
+        "deepseek": "https://api.deepseek.com/v1",
+        "huggingface": "https://router.huggingface.co/v1",
+        "together": "https://api.together.xyz/v1",
+        "sambanova": "https://api.sambanova.ai/v1",
+        "nous": "https://inference-api.nousresearch.com/v1",
+    }
+    base = endpoints.get(provider)
+    if not base:
+        return {"ok": False, "error": f"Unknown provider '{provider}'."}
+    # /models alone does not authenticate on every provider (NIM returns a
+    # public list even for a bogus key), so verify with a real completions
+    # call against a known model id and check the HTTP status.
+    probe_model = {
+        "nvidia": "meta/llama-3.3-70b-instruct",
+        "openrouter": "openai/gpt-4o-mini",
+        "groq": "llama-3.1-8b-instant",
+        "cerebras": "llama3.1-8b",
+        "mistral": "mistral-tiny",
+        "deepseek": "deepseek-chat",
+        "huggingface": "meta-llama/Llama-3.1-8B-Instruct",
+        "together": "meta-llama/Llama-3.2-3B-Instruct-Turbo",
+        "sambanova": "Meta-Llama-3.1-8B-Instruct",
+        "nous": "NousResearch/Hermes-3-Llama-3.1-8B",
+    }.get(provider, "")
+    if not probe_model:
+        return {"ok": False, "error": f"No probe model known for '{provider}'."}
+    body = json.dumps({
+        "model": probe_model,
+        "messages": [{"role": "user", "content": "ok"}],
+        "max_tokens": 1,
+        "stream": False,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base}/chat/completions",
+        data=body,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15.0) as resp:
+            if 200 <= resp.status < 300:
+                return {"ok": True, "provider": provider,
+                        "message": f"{provider} accepted the key."}
+            return {"ok": False, "error": f"{provider} returned HTTP {resp.status}."}
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = json.loads(exc.read(400).decode("utf-8", errors="replace")).get("error", {}).get("message", "")
+        except Exception:
+            pass
+        return {"ok": False, "error": f"{provider} rejected the key (HTTP {exc.code}). {detail}".strip()}
+    except Exception as exc:
+        return {"ok": False, "error": f"Could not reach {provider}: {exc}"}
+
+
 def _get_json(url: str, timeout: float = 5.0) -> Any:
     req = urllib.request.Request(url)
     with urllib.request.urlopen(req, timeout=timeout) as response:

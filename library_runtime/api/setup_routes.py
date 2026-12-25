@@ -21,6 +21,39 @@ def mount(app, ctx):
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 500)
 
+    @app.post("/api/setup/verify-key")
+    def setup_verify_key(data: dict):
+        """Check a provider key the visitor typed before it is saved."""
+        try:
+            from .. import setup as _setup
+            return _setup.verify_key(str(data.get("provider") or ""), str(data.get("key") or ""))
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, 500)
+
+    @app.post("/api/setup/run-model")
+    def setup_run_model(data: dict):
+        """Start a local inference server for a GGUF the deep scan found."""
+        try:
+            from .. import deep_scan
+            return deep_scan.run_gguf(
+                str(data.get("path") or ""),
+                port=int(data.get("port") or 8080),
+                model_alias=str(data.get("model") or ""))
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, 500)
+
+    @app.post("/api/setup/deep-scan")
+    def setup_deep_scan(data: dict):
+        """Thorough local-LLM sweep: every well-known inference port on
+        loopback + the host's own subnet, plus GGUF files on disk. Never
+        blocks the wizard on failure — a bad scan returns an empty result."""
+        try:
+            from .. import deep_scan
+            deep = bool(data.get("deep", True))
+            return deep_scan.deep_scan(deep=deep)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, 500)
+
     @app.post("/api/setup/complete")
     def setup_complete(data: dict):
         try:

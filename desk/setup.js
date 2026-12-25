@@ -260,6 +260,17 @@
               </div>
             </div>
 
+            <div class="lib-setup-card" id="setupGgufWrap" hidden>
+              <div class="lib-setup-card-head">
+                <div>
+                  <div class="lib-setup-card-title">Local Model Files Found on Disk</div>
+                  <div class="lib-setup-card-sub">GGUF files were found on this machine. Pick one to serve locally, or keep using your cloud keys.</div>
+                </div>
+              </div>
+              <div id="setupGgufList" class="lib-setup-list"></div>
+              <div id="setupGgufMsg" class="lib-setup-card-sub" style="margin-top:8px;" hidden></div>
+            </div>
+
             <div class="lib-setup-card" id="setupDiscoveredWrap">
               <div class="lib-setup-card-head">
                 <div class="lib-setup-card-title">Available Models Across Connections</div>
@@ -852,6 +863,56 @@
     if (sum) sum.textContent = `${STATE.discoveredModels.length} model${STATE.discoveredModels.length === 1 ? "" : "s"}`;
 
     if (!list) return;
+    // GGUF files found on disk — offer to serve one locally.
+    const ggufList = document.getElementById("setupGgufList");
+    const ggufWrap = document.getElementById("setupGgufWrap");
+    const ggufMsg = document.getElementById("setupGgufMsg");
+    const files = (STATE.deepScan && STATE.deepScan.gguf_files) || [];
+    if (ggufWrap && ggufList) {
+      if (files.length) {
+        ggufWrap.hidden = false;
+        ggufList.innerHTML = files
+          .map((f) => `
+            <div class="lib-setup-model-row">
+              <div class="lib-setup-model-info">
+                <span class="lib-setup-model-name">${esc(f.name)}</span>
+                <span class="lib-setup-model-meta">${f.size_mb} MB · found on disk</span>
+              </div>
+              <button type="button" class="lib-setup-btn compact secondary" data-run-gguf="${esc(f.path)}">Run Locally</button>
+            </div>`)
+          .join("");
+        ggufList.querySelectorAll("[data-run-gguf]").forEach((btn) => {
+          btn.onclick = async () => {
+            btn.disabled = true;
+            btn.textContent = "Starting…";
+            if (ggufMsg) { ggufMsg.hidden = false; ggufMsg.textContent = "Starting local model server…"; ggufMsg.style.color = "#bcae92"; }
+            try {
+              const res = await fetch("/api/setup/run-model", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ path: btn.getAttribute("data-run-gguf") }),
+              });
+              const out = await res.json();
+              if (out?.ok) {
+                if (ggufMsg) { ggufMsg.textContent = `Server running at ${out.base} — scanning…`; ggufMsg.style.color = "#b8dfb0"; }
+                setTimeout(() => runDiscovery(), 4000);
+              } else {
+                if (ggufMsg) { ggufMsg.textContent = out?.error || "Could not start the model server."; ggufMsg.style.color = "#f1a094"; }
+                btn.disabled = false;
+                btn.textContent = "Run Locally";
+              }
+            } catch (_) {
+              if (ggufMsg) { ggufMsg.textContent = "Could not start the model server."; ggufMsg.style.color = "#f1a094"; }
+              btn.disabled = false;
+              btn.textContent = "Run Locally";
+            }
+          };
+        });
+      } else {
+        ggufWrap.hidden = true;
+      }
+    }
+
     if (!STATE.discoveredModels.length) {
       list.innerHTML = `<div class="lib-setup-model-row"><span class="lib-setup-model-meta">No discovered models yet. Add provider keys or a local URL, then scan.</span></div>`;
       return;
@@ -900,17 +961,34 @@
     if (isOnboarding) renderOnboardingStep2();
 
     try {
-      const resp = await fetch("/api/setup/discover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customModelUrl: (document.getElementById("setupCustomUrl")?.value || "").trim(),
-          ollamaUrl: (document.getElementById("setupOllamaUrl")?.value || "").trim(),
-          keys: collectKeys(),
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Discovery failed");
+      // Try the thorough deep scan first (every inference port + GGUF files);
+      // fall back to the classic two-endpoint probe if it is unavailable.
+      let data = null;
+      try {
+        const deepRes = await fetch("/api/setup/deep-scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deep: true }),
+        });
+        if (deepRes.ok) {
+          const deep = await deepRes.json();
+          STATE.deepScan = deep;
+          data = { models: deep.models || [], endpoints: deep.endpoints || [], status: null };
+        }
+      } catch (_) {}
+      if (!data) {
+        const resp = await fetch("/api/setup/discover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customModelUrl: (document.getElementById("setupCustomUrl")?.value || "").trim(),
+            ollamaUrl: (document.getElementById("setupOllamaUrl")?.value || "").trim(),
+            keys: collectKeys(),
+          }),
+        });
+        data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || "Discovery failed");
+      }
       STATE.endpoints = data.endpoints || [];
       STATE.discoveredModels = data.models || [];
       if (data.status) applyStatusToUi(data.status);

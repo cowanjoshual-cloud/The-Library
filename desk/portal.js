@@ -6,6 +6,7 @@
     step: 1, // 1: Google SSO, 2: Host Model Scanner
     discoveredModels: [],
     endpoints: [],
+    deepScan: null,
     selectedLocalModel: "",
     scanning: false,
     entering: false,
@@ -60,6 +61,67 @@
       };
     }
 
+    // "Enter with NVIDIA NIM": inline key capture, then verify the key against
+    // NIM before saving it as the Librarian provider.
+    const nimBtn = portal.querySelector("#portalNimBtn");
+    if (nimBtn) {
+      nimBtn.onclick = () => {
+        const authSnap = window.LibraryGoogleAuth?.getState?.() || null;
+        const userName = authSnap?.profile?.name || authSnap?.user?.displayName || "Operator";
+        const userEmail = authSnap?.profile?.email || authSnap?.user?.email || "";
+        const googlePhotoUrl = authSnap?.profile?.photoUrl || authSnap?.user?.photoURL || "";
+        const host = document.getElementById("portalNoLocalBox");
+        if (!host || document.getElementById("portalNimForm")) return;
+        const form = document.createElement("div");
+        form.id = "portalNimForm";
+        form.style.cssText = "display:flex;gap:6px;margin-top:10px;width:100%;";
+        form.innerHTML = `
+          <input type="password" id="portalNimKeyInput" placeholder="NVIDIA NIM key (nvapi-…)" style="flex:1;min-height:36px;padding:8px 12px;background:#0d0a14;border:1px solid rgba(201,162,77,0.3);color:#f2ead2;border-radius:4px;font-size:13px;"/>
+          <button type="button" class="portal-btn" id="portalNimSaveBtn" style="min-height:36px;">Enter</button>`;
+        host.appendChild(form);
+        const save = async () => {
+          const keyInput = form.querySelector("#portalNimKeyInput");
+          const nimKey = (keyInput?.value || "").trim();
+          const status = document.getElementById("portalRunModelStatus");
+          if (!nimKey) {
+            if (keyInput) keyInput.focus();
+            return;
+          }
+          const btn = form.querySelector("#portalNimSaveBtn");
+          if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+          try {
+            const res = await fetch("/api/setup/verify-key", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ provider: "nvidia", key: nimKey }),
+            });
+            const out = await res.json();
+            if (!out?.ok) throw new Error(out?.error || "NVIDIA rejected the key.");
+            await fetch("/api/setup/complete", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                userName, userEmail, googlePhotoUrl,
+                librarianModel: "nvidia/nemotron-nano-3-50b",
+                librarianFallbackGemini: true,
+                keys: { nvidia: nimKey },
+              }),
+            });
+            localStorage.setItem(PORTAL_STORAGE_KEY, "1");
+            window.location.reload();
+          } catch (err) {
+            if (status) { status.hidden = false; status.textContent = err?.message || "Could not use the NIM key."; }
+            if (btn) { btn.disabled = false; btn.textContent = "Enter"; }
+          }
+        };
+        form.querySelector("#portalNimSaveBtn").onclick = save;
+        form.querySelector("#portalNimKeyInput").addEventListener("keydown", (e) => {
+          if (e.key === "Enter") save();
+        });
+        form.querySelector("#portalNimKeyInput").focus();
+      };
+    }
+
     const saveTokenBtn = portal.querySelector("#portalSaveTokenBtn");
     if (saveTokenBtn) {
       saveTokenBtn.onclick = async () => {
@@ -104,11 +166,45 @@
         advanceToStep2();
       }
     } catch (err) {
+      const auth = window.LibraryGoogleAuth?.getState?.() || null;
+      if (auth?.originIssue) {
+        // The origin-acceptance walkthrough (google-setup.js) is rendered in
+        // renderStep1; re-render it here too so the user lands on it right
+        // after a rejected attempt instead of a dead-end error.
+        const helpHost = document.getElementById("portalGoogleHelp");
+        if (helpHost) {
+          window.LibraryGoogleSetup?.renderInto(helpHost, auth.originIssue, () => triggerSignIn(), () => advanceToStep2());
+        }
+      }
       if (errBox) {
         errBox.textContent = err?.message || "Sign-in failed. Please try again.";
         errBox.hidden = false;
       }
+      showGoogleEscapeHatch();
     }
+  }
+
+  // Any Google failure still leaves a path into the Library: the Guest button
+  // below (already in the portal) plus an explicit link back to the walkthrough.
+  function showGoogleEscapeHatch() {
+    const helpHost = document.getElementById("portalGoogleHelp");
+    if (!helpHost) return;
+    helpHost.hidden = false;
+    helpHost.innerHTML = `
+      <div class="portal-help-card" style="margin-top:8px;">
+        <p style="margin:0 0 8px;line-height:1.5;">Google sign-in is unavailable right now. You can still enter the Library —
+        <strong>Continue as Local Operator</strong> below gives full access, and Google/Gmail powers can be connected later
+        from the setup panel.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="portal-btn secondary" id="escapeGuestBtn" style="min-height:34px;padding:6px 14px;font-size:12px;">Enter Without Google</button>
+          <button type="button" class="portal-link" id="escapeRetryBtn" style="background:none;border:none;padding:6px 0;font-size:12px;color:#e6c476;text-decoration:underline;cursor:pointer;">Retry Google sign-in</button>
+        </div>
+      </div>`;
+    helpHost.querySelector("#escapeGuestBtn").onclick = () => {
+      const guestBtn = document.getElementById("portalGuestBtn");
+      if (guestBtn) guestBtn.click();
+    };
+    helpHost.querySelector("#escapeRetryBtn").onclick = () => triggerSignIn();
   }
 
   function renderStep1() {
@@ -222,16 +318,29 @@
     if (noLocalBox) noLocalBox.hidden = true;
 
     try {
-      const resp = await fetch("/api/setup/discover", {
+      const resp = await fetch("/api/setup/deep-scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ deep: true }),
       });
       const data = await resp.json();
       STATE.discoveredModels = data.models || [];
       STATE.endpoints = data.endpoints || [];
+      STATE.deepScan = data;
     } catch (_) {
-      STATE.discoveredModels = [];
+      // Deep scan unavailable — fall back to the classic two-endpoint probe.
+      try {
+        const resp = await fetch("/api/setup/discover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        const data = await resp.json();
+        STATE.discoveredModels = data.models || [];
+        STATE.endpoints = data.endpoints || [];
+      } catch (_) {
+        STATE.discoveredModels = [];
+      }
     } finally {
       STATE.scanning = false;
       if (scanBox) scanBox.hidden = true;
@@ -281,7 +390,77 @@
       } else {
         if (localFoundBox) localFoundBox.hidden = true;
         if (noLocalBox) noLocalBox.hidden = false;
+        renderGgufOffer();
       }
+    }
+  }
+
+  function renderGgufOffer() {
+    const offer = document.getElementById("portalGgufOffer");
+    const list = document.getElementById("portalGgufList");
+    const files = STATE.deepScan?.gguf_files || [];
+    if (!offer || !list) return;
+    if (!files.length) {
+      offer.hidden = true;
+      return;
+    }
+    offer.hidden = false;
+    list.innerHTML = files
+      .map((f) => `
+        <label class="portal-local-row" data-gguf-path="${esc(f.path)}">
+          <input type="radio" name="portalGgufRadio" value="${esc(f.path)}"/>
+          <div style="display:flex;flex-direction:column;min-width:0;gap:2px;">
+            <span style="font-family:ui-monospace,Menlo,monospace;font-size:13px;color:#f7ecd2;">${esc(f.name)}</span>
+            <span style="font-size:12px;color:#bcae92;">${f.size_mb} MB · found on disk</span>
+          </div>
+        </label>`)
+      .join("");
+    list.querySelectorAll(".portal-local-row").forEach((row) => {
+      row.onclick = () => {
+        list.querySelectorAll(".portal-local-row").forEach((r) => r.classList.remove("selected"));
+        row.classList.add("selected");
+        const rad = row.querySelector("input[type='radio']");
+        if (rad) rad.checked = true;
+      };
+    });
+    if (!list.querySelector(".selected")) {
+      const first = list.querySelector(".portal-local-row");
+      if (first) first.classList.add("selected");
+    }
+    if (!list.querySelector("#portalRunGgufBtn")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "portalRunGgufBtn";
+      btn.className = "portal-btn";
+      btn.style.marginTop = "8px";
+      btn.textContent = "Run This Model Locally";
+      btn.onclick = async () => {
+        const sel = list.querySelector(".portal-local-row.selected");
+        const status = document.getElementById("portalRunModelStatus");
+        if (!sel || !status) return;
+        btn.disabled = true;
+        status.hidden = false;
+        status.textContent = "Starting local model server…";
+        try {
+          const res = await fetch("/api/setup/run-model", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: sel.getAttribute("data-gguf-path"), model: sel.getAttribute("data-gguf-path") }),
+          });
+          const out = await res.json();
+          if (out?.ok) {
+            status.textContent = `Model server running on ${out.base || "localhost"} — picking up model…`;
+            setTimeout(() => runHostScan(), 4000);
+          } else {
+            status.textContent = out?.error || "Could not start the model server.";
+            btn.disabled = false;
+          }
+        } catch (_) {
+          status.textContent = "Could not start the model server.";
+          btn.disabled = false;
+        }
+      };
+      list.after(btn);
     }
   }
 

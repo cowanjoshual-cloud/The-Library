@@ -119,8 +119,8 @@
           <!-- State A: Scanning -->
           <div id="portalScanningBox" class="portal-scan-state">
             <div class="portal-radar"></div>
-            <div class="portal-scan-title">Scanning Host for Running Models…</div>
-            <div class="portal-scan-sub">Probing localhost for running instances of Ollama (11434) and LM Studio (1234).</div>
+            <div class="portal-scan-title">Scanning for Local Models…</div>
+            <div class="portal-scan-sub">Checking every common inference port on this machine (Ollama, LM Studio, vLLM, llama.cpp, Jan, text-generation-webui and more) for a running model server.</div>
           </div>
 
           <!-- State B: Local Models Found -->
@@ -143,7 +143,13 @@
           <div id="portalNoLocalBox" class="portal-section-col" hidden>
             <div class="portal-no-local-head">
               <div class="portal-alert-tag">No Local AI Servers Running</div>
-              <p class="portal-desc">Neither Ollama nor LM Studio responded on localhost. Choose how The Librarian should operate:</p>
+              <p class="portal-desc">No running model server was found on this machine. Choose how The Librarian should operate:</p>
+            </div>
+            <div id="portalGgufOffer" class="portal-section-col" hidden style="margin-bottom:14px;">
+              <div class="portal-section-title">Local Model Files Found</div>
+              <p class="portal-desc" id="portalGgufDesc">These model files were found on this machine. Pick one to serve locally, or use a cloud key below.</p>
+              <div id="portalGgufList" style="display:flex;flex-direction:column;gap:6px;"></div>
+              <div id="portalRunModelStatus" style="font-size:12px;color:#bcae92;margin-top:6px;" hidden></div>
             </div>
 
             <div class="portal-choices">
@@ -154,6 +160,15 @@
                   <div class="portal-choice-desc">Server-side Gemini 4 Hydrogen reasoning and self-modification. Zero local GPU load.</div>
                 </div>
                 <button type="button" class="portal-btn" id="portalEnterWithGoogleBtn">Enter with Google Gemini</button>
+              </div>
+
+              <div class="portal-choice-card">
+                <div>
+                  <div class="portal-choice-badge">Free Cloud Keys</div>
+                  <div class="portal-choice-title">Use a Cloud Model Key</div>
+                  <div class="portal-choice-desc">Paste an NVIDIA NIM key (free developer credits), or any OpenAI-compatible provider key.</div>
+                </div>
+                <button type="button" class="portal-btn" id="portalNimBtn">Enter with NVIDIA NIM</button>
               </div>
 
               <div class="portal-choice-card">

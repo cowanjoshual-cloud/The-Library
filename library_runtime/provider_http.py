@@ -27,7 +27,18 @@ class ProviderError(RuntimeError):
 
 
 def key(provider):
-    return secret(KEYS.get(provider, provider.upper() + "_API_KEY"))
+    token = secret(KEYS.get(provider, provider.upper() + "_API_KEY"))
+    if token:
+        return token
+    # Wizard fallback (2026-12-24): a visitor's provider key saved through the
+    # setup portal (providers.json provider_keys) is honoured here too, so
+    # keys entered in the wizard actually work instead of only env keys.
+    try:
+        from . import setup as _setup
+        data = _setup.load()
+        return str(((data.get("provider_keys") or {}).get(provider) or "")).strip()
+    except Exception:
+        return ""
 
 
 def request(url, auth="", data=None, markdown=False, limits=None):
