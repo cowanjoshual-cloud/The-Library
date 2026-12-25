@@ -41,8 +41,14 @@ class ToolGateway(WebTools, FileTools, Completion, HostTools):
             "computer_use": ["system_info", "process_list", "process_kill", "screen_info", "terminal_execute"],
             "terminal": ["terminal_execute"],
             "system_tools": ["file_read", "file_write", "file_list", "code_execute", "system_info"],
+            # terminal_execute/process_list added 2026-12-24: the Librarian's
+            # 'shell' tool routes through here and hit a 403 Unauthorized in
+            # the 'Greetings' session, so streams could not write or run
+            # anything yet claimed they had. Still gated by the explicit
+            # LIBRARY_ALLOW_TERMINAL_EXECUTION opt-in below.
             "library_core": ["intent_analysis", "ai_completion", "file_read", "file_write", "file_list",
-                             "system_info", "module_reload", "gateway_config"]
+                             "system_info", "module_reload", "gateway_config",
+                             "terminal_execute", "process_list"]
         }
 
     # No control-plane action is implicitly available to every panel.

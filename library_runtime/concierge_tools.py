@@ -178,6 +178,45 @@ _SHELF_STOPWORDS = {
 _FIND_SKIP_DIRS = {"node_modules", ".git", "__pycache__", "vendor", ".cache",
                    ".venv", "dist", "build", "target"}
 
+_SMALLTALK_WORDS_FALLBACK = ["hello", "hey", "hi", "greeting", "how are you", "thank you", "thanks"]
+
+
+def _conversational_words() -> list:
+    """Greeting/small-talk words from config/routing_rules.json (shared with
+    the router so both lanes agree on what counts as small talk)."""
+    try:
+        cfg = json.loads((Path(_library_root()) / "config" / "routing_rules.json").read_text(encoding="utf-8"))
+        words = (cfg.get("rules") or {}).get("conversational") or []
+        if words:
+            return [str(w).lower() for w in words]
+    except Exception:
+        pass
+    return list(_SMALLTALK_WORDS_FALLBACK)
+
+
+def _is_smalltalk(text: str) -> bool:
+    """True for pure greetings/small talk with no task content.
+
+    Operator, 2026-12-24: a 'hi' must never spawn investigation streams or a
+    keyword-search dump of $HOME. Same shape as the router's conversational
+    gate: whole-word match, no '?', at most a few words."""
+    t = (text or "").strip().lower()
+    if not t or "?" in t:
+        return False
+    words = re.findall(r"\b\w+\b", t)
+    if len(words) > 6:
+        return False
+    return any(_greeting_hit(w, t) for w in _conversational_words())
+
+
+def _greeting_hit(word: str, text: str) -> bool:
+    """Whole-word match, but 4+ letter greetings also accept suffixes so
+    'Greetings :))' counts as a greeting ('greetings' != 'greeting' under
+    plain \\b\\b). Short words like 'hi' stay exact so 'high' never matches."""
+    w = re.escape(word)
+    pat = rf"\b{w}\b" if len(word) <= 3 else rf"\b{w}\w*\b"
+    return re.search(pat, text) is not None
+
 
 def _shelf_lines(q: str, per_shelf: int = 3, max_lines: int = 12) -> list:
     """Shelf fan-out search. shelf_api matches substrings, so a whole sentence
@@ -734,6 +773,21 @@ def _grounded_fallback(desk, text, collected=None):
     reads like debugging output to a new visitor — answer with plain setup
     guidance instead. The dump stays for the configured-but-down case.
     """
+    # Operator, 2026-12-24 (post-mortem of the 'Greetings :))' session): a
+    # degraded turn on small talk or on a synthetic stream directive must NOT
+    # dump keyword-search results from $HOME — the 19:05 run answered 'hi'
+    # with find_files hits for 'acknowledge'/'greeting' across unrelated
+    # repos. Small talk gets the polite offer; stream directives get an
+    # honest skip. The stacks dump stays for real task queries with the
+    # model down.
+    text_s = (text or "").strip()
+    if text_s.lower().startswith("[stream:"):
+        return ("Model lane unreachable — skipping this synthetic stream "
+                "directive instead of degrading to a filesystem keyword search.")
+    if _is_smalltalk(text_s):
+        return ("Hello! I'm the Librarian — how may I assist you? "
+                "(My model lane is briefly unreachable, so I'm not doing "
+                "stack work right now.)")
     if not _provider_configured():
         return ("I don't have a model to speak with yet — no model provider is "
                 "configured on this install. Finish setup (or open Settings) and "

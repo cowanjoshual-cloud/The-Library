@@ -25,9 +25,75 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .concierge import local_reply, respond
+from .concierge_tools import _is_smalltalk
 
 MAX_SAVED_SESSIONS = 50
 _DEFAULT_CHECKPOINT_WAVES = 3
+# Operator, 2026-12-24 (post-mortem of the 'Greetings :))' session): 'hi'
+# spawned ten drifting streams over 13 minutes because maxWaves=0 meant
+# unlimited and the refiner only deduped exact objective strings. Guardrails:
+_DEFAULT_MAX_WAVES = 3
+_MAX_SESSION_STREAMS = 10
+
+
+def _local_model_reachable(timeout_s: float = 4.0) -> bool:
+    """Cheap probe of the configured OpenAI-compatible endpoint."""
+    try:
+        from .model_defaults import compatible_base_url
+        base = compatible_base_url()
+        if not base:
+            return False
+        req = urllib.request.Request(base.rstrip("/") + "/v1/models",
+                                     headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+_ARTIFACT_PATH_RE = re.compile(
+    r"(?:[\w.-]+/)+[\w.-]+\.[A-Za-z0-9]{1,8}|[\w.-]+\.(?:jsonl|sqlite3)(?!\w)")
+
+
+def _artifact_check(summary: str, root: Path) -> List[str]:
+    """Claimed-but-missing file paths in a stream summary (artifact-first rule).
+
+    The 19:13 stream reported 'Schema designed and seeded' at
+    library/memory_schema.json and three more files that were never written.
+    Any path a summary names as existing must actually exist."""
+    missing: List[str] = []
+    seen = set()
+    for m in _ARTIFACT_PATH_RE.finditer(summary or ""):
+        p = m.group(0).strip(".,;:()")
+        if p in seen or len(missing) >= 6:
+            continue
+        seen.add(p)
+        candidates = [Path(p)]
+        if not p.startswith("/"):
+            candidates += [root / p, Path.home() / p]
+        if not any(c.exists() for c in candidates):
+            missing.append(p)
+    return missing
+
+
+def _objective_stems(obj: str) -> set:
+    return {w[:5] for w in re.findall(r"[a-z0-9_]+", str(obj).lower()) if len(w) > 3}
+
+
+def _similar_objective(obj: str, seen: set) -> bool:
+    """Fuzzy duplicate check: exact match, or >=30% stem overlap with any
+    previously seen objective. Exact-only dedup let catalog_bootstrap /
+    catalog_enrichment / capability_tagging — three wordings of one task —
+    run back to back in the 'Greetings' session."""
+    t = _objective_stems(obj)
+    if not t:
+        return True
+    for prev in seen:
+        prev_stems = _objective_stems(prev) if isinstance(prev, str) else prev
+        union = len(t | prev_stems)
+        if union and len(t & prev_stems) / union >= 0.3:
+            return True
+    return False
 
 
 def _iso_now() -> str:
@@ -302,6 +368,33 @@ class MultiStreamEngine:
             emit({"type": "stream_completed", "sessionId": session_id, "wave": wave, "record": rec})
             return rec
 
+        # Model-health gate (Operator, 2026-12-24): when the local model is
+        # down, streams must SKIP — never degrade into _grounded_fallback's
+        # keyword dumps of $HOME, which is what turned 'hi' into find_files
+        # hits for 'acknowledge'/'greeting' across unrelated repos.
+        if persona == "librarian" and not _local_model_reachable():
+            rec = {
+                "streamId": plan["id"],
+                "wave": wave,
+                "label": plan["label"],
+                "objective": plan["objective"],
+                "traceId": "",
+                "stepsCount": 0,
+                "avgTokensPerHop": 0,
+                "maxTokensPerHop": 0,
+                "model": "none",
+                "provider": "none",
+                "status": "skipped",
+                "summary": ("Local model unreachable at wave start; stream "
+                            "skipped instead of degrading to stacks keyword "
+                            "search."),
+                "distilledFacts": [],
+                "startedAt": started_at,
+                "completedAt": _iso_now(),
+            }
+            emit({"type": "stream_completed", "sessionId": session_id, "wave": wave, "record": rec})
+            return rec
+
         try:
             stream_prompt = f"[Stream: {plan['label']}] {plan['objective']}\n(Overall user goal: {user_query})"
             if persona == "librarian":
@@ -343,6 +436,15 @@ class MultiStreamEngine:
                 "startedAt": started_at,
                 "completedAt": _iso_now(),
             }
+            # Artifact-first rule: summaries that claim files were written
+            # get checked against the disk before they enter the evidence
+            # pool, so an ungrounded claim can't masquerade as a deliverable.
+            missing = _artifact_check(summary, self.root_dir)
+            if missing:
+                rec["artifactCheck"] = {"missing": missing}
+                rec["summary"] = summary + (
+                    "\n\n⚠ Artifact check: described as written but NOT found "
+                    "on disk: " + ", ".join(missing))
         except Exception as exc:
             rec = {
                 "streamId": plan["id"],
@@ -430,9 +532,8 @@ class MultiStreamEngine:
             if not isinstance(ns, dict):
                 continue
             obj = str(ns.get("objective") or "").strip()
-            norm = obj.lower()
-            if obj and norm not in seen_objectives:
-                seen_objectives.add(norm)
+            if obj and not _similar_objective(obj, seen_objectives):
+                seen_objectives.add(obj)
                 next_streams.append({
                     "id": f"stream_{uuid.uuid4().hex[:6]}",
                     "label": str(ns.get("label") or f"refine_w{wave + 1}").strip()[:40],
@@ -461,7 +562,9 @@ class MultiStreamEngine:
     ) -> Dict[str, Any]:
         user_query = user_query.strip()
         persona = "librarian" if str(persona).lower() == "librarian" else "concierge"
-        max_w = int(max_waves) if max_waves and max_waves > 0 else 0
+        # Unlimited waves only when explicitly requested; the 2026-12-24
+        # 'Greetings' session ran unbounded because maxWaves defaulted to 0.
+        max_w = int(max_waves) if max_waves and int(max_waves) > 0 else _DEFAULT_MAX_WAVES
         ckpt_w = int(checkpoint_every_waves) if checkpoint_every_waves and checkpoint_every_waves > 0 else 0
 
         def emit(ev: Dict[str, Any]) -> None:
@@ -494,6 +597,27 @@ class MultiStreamEngine:
         self._save_sessions()
         emit({"type": "session_started", "sessionId": session_id, "userQuery": user_query, "persona": persona})
 
+        # Small-talk guard (Operator, 2026-12-24): a greeting is answered
+        # politely, not decomposed into investigation streams. 'hi' must get
+        # 'How may I assist you?' — never a wave of self-generated tasks.
+        if _is_smalltalk(user_query):
+            session["status"] = "completed"
+            session["finalAnswer"] = ("Hello! I'm the Librarian — how may I "
+                                      "assist you?")
+            session["completedAt"] = _iso_now()
+            self._save_sessions()
+            emit({"type": "session_completed", "sessionId": session_id,
+                  "totalStreams": 0, "totalHops": 0, "totalRefinedClaims": 0})
+            return {
+                "session": session,
+                "final_answer": session["finalAnswer"],
+                "trace": {"steps": []},
+                "avgTokensPerHop": 0,
+                "maxTokensPerHop": 0,
+                "model": "none",
+                "provider": "none",
+            }
+
         try:
             planned = self._plan_initial_streams(desk, user_query, persona)
             if not planned:
@@ -521,7 +645,9 @@ class MultiStreamEngine:
             combined_steps: List[Dict[str, Any]] = []
 
             wave = 1
-            while current_streams and (max_w == 0 or wave <= max_w) and not ctrl.stop_event.is_set():
+            while (current_streams and (max_w == 0 or wave <= max_w)
+                   and len(session["streams"]) < _MAX_SESSION_STREAMS
+                   and not ctrl.stop_event.is_set()):
                 session["status"] = "running"
                 session["wavesRun"] = wave
                 emit({"type": "wave_planned", "sessionId": session_id, "wave": wave, "streams": current_streams, "model": model})

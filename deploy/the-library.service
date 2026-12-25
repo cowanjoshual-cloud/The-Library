@@ -4,9 +4,16 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/library_project
-Environment=LIBRARY_HOME=%h/library_project
+# Deployment == working copy (the-library deployment dir did not survive to
+# p920; recreated 2026-12-24 from deploy/the-library.service with repo paths).
+WorkingDirectory=%h/The-Library
+Environment=LIBRARY_HOME=%h/The-Library
 Environment=PYTHONUNBUFFERED=1
+# Terminal execution opt-in: the Librarian's shell tool is part of its design
+# (TOOL_SCHEMAS) but the gateway 403'd it in the 2026-12-24 'Greetings'
+# session because this knob defaulted off. Trusted single-user local
+# deployment; remote /api callers still need the library token (401 gate).
+Environment=LIBRARY_ALLOW_TERMINAL_EXECUTION=1
 # LIBRARY_OPEN_ACCESS is deliberately NOT set in the unit: the code default
 # is OFF (secure by default). It stays an explicit per-host choice in
 # ~/.config/the-library/*.env for the single-user deployment — flipping the
@@ -17,7 +24,7 @@ Environment=LIBRARY_ALLOW_OUTSIDE_PROJECT=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=%h/.config/the-library/local_provider.env
 EnvironmentFile=%h/.config/the-library/mesh.env
-ExecStart=%h/.local/share/the-library/voice-env/bin/python %h/library_project/launch_library.py --host 0.0.0.0 --port 8765 --no-access-log
+ExecStart=%h/.local/share/the-library/voice-env/bin/python %h/The-Library/launch_library.py --host 0.0.0.0 --port 8765 --no-access-log
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30

@@ -90,12 +90,20 @@ class RoutingRules:
                 return {"reflection": "System identity question. Answering directly.", "is_complete": True, "synthesis": "I am The Library, running through Ollama with a panel-based routing system. How can I help you?"}
         # Conversational greetings / small talk: whole-word match so 'hi' never triggers inside 'which'/'this'
         greet_words = self.routing_rules.get("conversational", ["hello","hi","hey","how are you","thanks","thank you"])
-        if any(re.search(rf'\b{re.escape(w)}\b', p_lower) for w in greet_words) and ("? " not in entry.user_prompt) and len(entry.user_prompt.split()) <= 6:
+        # 4+ letter greetings also match suffixes ('Greetings' counts), short
+        # ones like 'hi' stay whole-word exact so 'high' never matches.
+        def _greet_hit(word: str) -> bool:
+            w = re.escape(word)
+            pat = rf'\b{w}\b' if len(word) <= 3 else rf'\b{w}\w*\b'
+            return re.search(pat, p_lower) is not None
+        if any(_greet_hit(w) for w in greet_words) and ("? " not in entry.user_prompt) and len(entry.user_prompt.split()) <= 6:
             if not has_opt:
                 return {
                     "reflection": "Simple conversational input. Answering directly without panel routing.",
                     "is_complete": True,
-                    "synthesis": "Hello! I'm The Library. How can I help you today?"
+                    # Operator, 2026-12-24: polite offer of assistance, never
+                    # "what do you need" — a greeting deserves courtesy first.
+                    "synthesis": "Hello! I'm the Librarian of The Library. How may I assist you?"
                 }
 
         # -1. Self-modification intent: rewriting/improving the Library itself.
