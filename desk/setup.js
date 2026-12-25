@@ -93,6 +93,7 @@
             <div id="onboardingStep1" class="lib-onboarding-card centered">
               <div id="onboardingGsiWrapper" style="display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;"></div>
               <p id="onboardingAuthErr" class="lib-setup-err" hidden></p>
+              <div id="onboardingGoogleHelp" style="width:100%;" hidden></div>
               <div class="lib-onboarding-actions">
                 <button type="button" class="lib-link-btn" id="onboardingGuestBtn">Continue as local guest without Google</button>
               </div>
@@ -388,6 +389,20 @@
       } else {
         errEl.hidden = true;
       }
+    }
+
+    // Self-healing walkthrough when Google rejects this origin.
+    const helpHost = document.getElementById("onboardingGoogleHelp");
+    if (helpHost) {
+      window.LibraryGoogleSetup?.renderInto(
+        helpHost,
+        authSnap?.originIssue || null,
+        async () => {
+          await window.LibraryGoogleAuth?.signIn?.();
+          advanceToHostScan();
+        },
+        () => advanceToHostScan()
+      );
     }
 
     if (authSnap?.user && authSnap?.hasToken) {

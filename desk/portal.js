@@ -132,6 +132,17 @@
       }
     }
 
+    // Self-healing walkthrough when Google rejects this origin.
+    const helpHost = document.getElementById("portalGoogleHelp");
+    if (helpHost) {
+      window.LibraryGoogleSetup?.renderInto(
+        helpHost,
+        authSnap?.originIssue || null,
+        () => triggerSignIn(),
+        () => advanceToStep2()
+      );
+    }
+
     if (gsiWrap) {
       if (authSnap?.user && authSnap?.hasToken) {
         // User already authenticated

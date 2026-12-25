@@ -63,6 +63,28 @@ def mount(app, ctx):
             "conciergeDefaultModel": "gemini-3.5-flash-lite",
         }
 
+    @app.get("/api/google/authorize-help")
+    def google_authorize_help():
+        """Direct console links for the self-healing origin-authorization
+        walkthrough: when a browser origin is not in the Firebase project's
+        authorized domains (or the OAuth client's JavaScript origins), Google
+        rejects sign-in. This hands the UI deep links so it can open the right
+        pages for the user instead of dead-ending with an error."""
+        fb = setup_mod.firebase_public_config()
+        if not fb:
+            return {"configured": False}
+        project_id = str(fb.get("projectId") or "").strip()
+        client_id = str(fb.get("oAuthClientId") or "").strip()
+        return {
+            "configured": True,
+            "projectId": project_id,
+            "firebaseConsoleUrl": f"https://console.firebase.google.com/project/{project_id}/authentication/settings",
+            "gcpOAuthClientUrl": (
+                f"https://console.cloud.google.com/apis/credentials/oauthclient/{client_id}?project={project_id}"
+                if client_id else f"https://console.cloud.google.com/apis/credentials?project={project_id}"
+            ),
+        }
+
     @app.get("/api/google/profile")
     def google_profile(req: Request):
         token = _google_token(req)

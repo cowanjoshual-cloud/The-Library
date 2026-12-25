@@ -22,7 +22,28 @@
   let authInitialized = false;
   let initPromise = null;
   let lastError = "";
+  // Set when Google rejects sign-in because the current browser origin is not
+  // in the Firebase project's authorized domains / OAuth client's JavaScript
+  // origins. Drives the self-healing setup walkthrough.
+  let originIssue = null;
   const listeners = new Set();
+
+  function classifyOriginIssue(err) {
+    const msg = String(err?.message || err?.code || "").toLowerCase();
+    if (
+      msg.includes("origin_mismatch") ||
+      msg.includes("unauthorized-domain") ||
+      msg.includes("invalid_origin") ||
+      msg.includes("redirect_uri_mismatch")
+    ) {
+      originIssue = {
+        origin: window.location.origin,
+        hostname: window.location.hostname || "this host",
+      };
+      return true;
+    }
+    return false;
+  }
 
   function snapshot() {
     const needsAuth = !currentUser || !cachedAccessToken;
@@ -43,6 +64,7 @@
       profile: currentProfile,
       lastError,
       scopes: [...configuredScopes],
+      originIssue,
     };
   }
 
@@ -248,6 +270,7 @@
 
     isSigningIn = true;
     lastError = "";
+    originIssue = null;
     notify();
 
     try {
@@ -284,6 +307,7 @@
       }
     } catch (err) {
       cachedAccessToken = null;
+      classifyOriginIssue(err);
       lastError = formatSignInError(err);
       notify();
       throw err;
